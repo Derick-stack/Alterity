@@ -1,11 +1,21 @@
 import { getDayKey, getState, logHabit, update, useHabitFreeze, subscribe } from '../store.js';
 import { habitChain, habitDateKey, isScheduled, lastTwelveWeeks, weekKey } from '../habit-utils.js';
-import { $, $$, h, toast } from '../ui.js';
+import { $, $$, h, saved, toast } from '../ui.js';
 
+const PRESETS = ['10-min walk', 'Stretch', 'Read 1 chapter', 'No phone 30m before bed', 'Pray 5 minutes', 'Drink 8 glasses of water', 'Journal 3 lines', 'In bed by 10:30'];
 const weekdays = [['Sun', 0], ['Mon', 1], ['Tue', 2], ['Wed', 3], ['Thu', 4], ['Fri', 5], ['Sat', 6]];
 
 export function initHabits() {
   let editingId = '';
+  // 0 = today, 1 = yesterday. Catching up is limited to yesterday so the record stays honest.
+  let dayOffset = 0;
+  $$('[data-log-day]').forEach(button => button.addEventListener('click', () => {
+    dayOffset = Number(button.dataset.logDay);
+    $$('[data-log-day]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+    $('#habit-day-note').textContent = dayOffset ? `Logging for yesterday, ${logDate().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}.` : 'Forgot to log last night? Switch to Yesterday to catch up.';
+    render();
+  }));
+  const logDate = () => { const date = new Date(); date.setHours(12, 0, 0, 0); date.setDate(date.getDate() - dayOffset); return date; };
   const form = $('#habit-definition-form');
   const schedule = $('#habit-schedule');
   const weekdayOptions = $('#habit-weekday-options');
@@ -44,9 +54,36 @@ export function initHabits() {
         state.habitDefinitions.push({ id: `habit-${crypto.randomUUID()}`, title, schedule: scheduleData, archived: false, order: state.habitDefinitions.length });
         state.firstWeek.habitAdded = true;
       });
-      toast('Habit added.');
+      saved('Habit added.');
     }
     resetForm();
+  }
+
+  function renderPresets(state) {
+    const active = new Set(state.habitDefinitions.filter(habit => !habit.archived).map(habit => habit.title.trim().toLowerCase()));
+    const left = PRESETS.filter(title => !active.has(title.toLowerCase()));
+    $('#habit-quick-add').hidden = !left.length;
+    $('#habit-presets').replaceChildren(...left.map(title => {
+      const chip = h('button', { type: 'button', class: 'starter-chip', 'aria-label': `Add habit: ${title}` }, h('span', { 'aria-hidden': 'true' }, '+ '), title);
+      chip.addEventListener('click', () => addPreset(title));
+      return chip;
+    }));
+  }
+
+  function addPreset(title) {
+    const archived = getState().habitDefinitions.find(habit => habit.archived && habit.title.trim().toLowerCase() === title.toLowerCase());
+    const id = archived?.id || `habit-${crypto.randomUUID()}`;
+    update(state => {
+      if (archived) { const item = state.habitDefinitions.find(habit => habit.id === id); item.archived = false; item.order = state.habitDefinitions.length; }
+      else state.habitDefinitions.push({ id, title, schedule: { type: 'daily', days: [], target: 3 }, archived: false, order: state.habitDefinitions.length });
+      state.firstWeek.habitAdded = true;
+    });
+    saved(`“${title}” added as a daily habit.`, { actionLabel: 'Undo', duration: 6000, onAction: () => update(state => {
+      if (archived) { const item = state.habitDefinitions.find(habit => habit.id === id); if (item) item.archived = true; }
+      else state.habitDefinitions = state.habitDefinitions.filter(habit => habit.id !== id);
+    }) });
+    // Keep keyboard users in the chip row after the tapped chip disappears.
+    ($('#habit-presets .starter-chip') || $('#habit-title')).focus();
   }
 
   function resetForm() {
@@ -79,23 +116,29 @@ export function initHabits() {
     const active = state.habitDefinitions.filter(habit => !habit.archived).sort((a, b) => a.order - b.order);
     const archived = state.habitDefinitions.filter(habit => habit.archived).sort((a, b) => a.order - b.order);
     const today = getDayKey();
+    const date = logDate();
+    const logKey = getDayKey(date);
+    const dayWord = dayOffset ? 'yesterday' : 'today';
     const logs = state.habitLogs;
+    renderPresets(state);
     const list = $('#habit-list');
     list.replaceChildren();
     $('#habit-empty').hidden = active.length > 0;
     $('#habit-freeze-summary').textContent = state.habitFreezeWeeks[weekKey(new Date())] ? 'Weekly freeze used.' : 'Weekly freeze available.';
 
     active.forEach((habit, index) => {
-      const entry = logs[today]?.[habit.id];
-      const due = isScheduled(habit, new Date(), logs);
+      const entry = logs[logKey]?.[habit.id];
+      const due = isScheduled(habit, date, logs);
       const chain = habitChain(habit, logs);
-      const title = h('div', { class: 'habit-title-row' }, h('div', {}, h('h3', {}, habit.title), h('p', { class: 'field-note' }, `${scheduleLabel(habit.schedule)} · ${chain} day chain${due ? ' · due today' : habit.schedule.type === 'weekly' ? ' · weekly target met' : ' · not scheduled today'}`)));
-      const statusButtons = h('div', { class: 'habit-status-controls', role: 'group', 'aria-label': `Log ${habit.title} for today` });
+      const title = h('div', { class: 'habit-title-row' }, h('div', {}, h('h3', {}, habit.title), h('p', { class: 'field-note' }, `${scheduleLabel(habit.schedule)} · ${chain} day chain${due ? ` · due ${dayWord}` : habit.schedule.type === 'weekly' ? ' · weekly target met' : ` · not scheduled ${dayWord}`}`)));
+      const statusButtons = h('div', { class: 'habit-status-controls', role: 'group', 'aria-label': `Log ${habit.title} for ${dayWord}` });
       [['yes', 'Yes'], ['no', 'No'], ['skip', 'Skip']].forEach(([value, label]) => {
         const button = h('button', { type: 'button', class: 'ghost habit-status', 'aria-pressed': String(entry?.status === value) }, label);
         button.addEventListener('click', () => {
-          logHabit(habit.id, value, entry?.note || '');
-          toast(value === 'yes' ? 'Habit completed.' : value === 'no' ? 'Habit marked no.' : 'Habit skipped. Chain preserved.');
+          logHabit(habit.id, value, entry?.note || '', logKey);
+          const when = dayOffset ? ' for yesterday' : '';
+          if (value === 'yes') saved(`${habit.title} done${when}. Chain +1.`);
+          else toast(value === 'no' ? `${habit.title} marked no${when}. The chain restarts from your next yes.` : `${habit.title} skipped${when}. Chain kept.`);
         });
         statusButtons.append(button);
       });
@@ -105,12 +148,12 @@ export function initHabits() {
       noteForm.addEventListener('submit', event => {
         event.preventDefault();
         if (!entry?.status) {
-          toast('Choose Yes, No or Skip for today first, then save your note.');
+          toast(`Choose Yes, No or Skip for ${dayWord} first, then save your note.`);
           statusButtons.querySelector('button')?.focus();
           return;
         }
-        logHabit(habit.id, entry.status, note.value);
-        toast('Habit note saved.');
+        logHabit(habit.id, entry.status, note.value, logKey);
+        saved('Habit note saved.');
       });
       const actions = h('div', { class: 'habit-actions' });
       const up = h('button', { type: 'button', class: 'ghost', disabled: index === 0, 'aria-label': `Move ${habit.title} up` }, 'Move up');

@@ -116,8 +116,10 @@ export function mountShell() {
     const tabs = [['index.html', 'Home', 'home'], ['workouts.html', 'Workouts', 'workouts'], ['focus.html', 'Focus', 'focus'], ['faith.html', 'Faith', 'faith']];
     document.body.append(h('nav', { class: 'tabbar', 'aria-label': 'Quick navigation' },
       tabs.map(([url, label, symbol]) => h('a', { class: 'tab-link', href: url, ...(url === current ? { 'aria-current': 'page' } : {}) }, icon(symbol), h('span', {}, label))), more));
-    document.body.append(h('footer', {}, h('span', {}, 'Guest data stays in this browser; accounts sync to the cloud. '), h('a', { href: 'privacy.html' }, 'Privacy'), ' · ', h('a', { href: 'terms.html' }, 'Terms')));
+    document.body.append(h('footer', {}, h('a', { href: 'settings.html#data' }, 'Your data: export, restore & sync'), ' · ', h('a', { href: 'privacy.html' }, 'Privacy'), ' · ', h('a', { href: 'terms.html' }, 'Terms')));
   }
+  document.addEventListener('keydown', handleEnterToSubmit);
+  labelSaveShortcuts();
   if (!$('#toast-region')) document.body.append(h('div', { id: 'toast-region', class: 'toast-region', 'aria-live': 'polite', 'aria-atomic': 'false' }));
   applyTheme();
   initMesh();
@@ -127,15 +129,46 @@ export function mountShell() {
   subscribe(renderStats);
 }
 
-export function toast(message, { actionLabel, onAction, duration = 4000 } = {}) {
+export function toast(message, { actionLabel, onAction, duration = 4000, success = false, detail = '' } = {}) {
   const region = $('#toast-region');
   if (!region) return;
-  const item = h('div', { class: 'toast', role: 'status' }, h('span', {}, message));
+  const text = h('span', { class: 'toast-text' }, message, detail ? h('small', { class: 'toast-detail' }, detail) : null);
+  const item = h('div', { class: `toast${success ? ' toast-success' : ''}`, role: 'status' }, success ? h('span', { class: 'toast-icon', 'aria-hidden': 'true' }, '✓') : null, text);
   if (actionLabel && onAction) item.append(h('button', { class: 'ghost toast-action', type: 'button' }, actionLabel));
   region.append(item);
   const action = $('.toast-action', item);
   if (action) action.addEventListener('click', () => { onAction(); item.remove(); });
   window.setTimeout(() => item.remove(), duration);
+}
+
+// A save confirmation that also says where the data went.
+export function saved(message, options = {}) {
+  const where = document.documentElement.dataset.account === 'signed-in' ? 'Saved and syncing to your account' : 'Saved to this browser';
+  toast(message, { success: true, detail: where, ...options });
+}
+
+// One rule for every chat and short note box: Enter sends, Shift+Enter adds a line.
+// Long journal boxes keep Enter for new lines; Ctrl/Cmd+Enter saves them.
+function handleEnterToSubmit(event) {
+  if (event.key !== 'Enter' || event.isComposing || event.defaultPrevented) return;
+  const field = event.target;
+  if (!(field instanceof HTMLTextAreaElement) || !field.form) return;
+  const quick = field.hasAttribute('data-enter-submit');
+  if ((quick && !event.shiftKey && !event.altKey) || event.ctrlKey || event.metaKey) {
+    event.preventDefault();
+    field.form.requestSubmit();
+  }
+}
+
+// Long text boxes inside a form save with Ctrl/Cmd+Enter; say so under each one on keyboard devices.
+function labelSaveShortcuts() {
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  $$('form textarea:not([data-enter-submit])').forEach(field => {
+    if (field.dataset.keyHint) return;
+    field.dataset.keyHint = 'true';
+    field.setAttribute('aria-keyshortcuts', mac ? 'Meta+Enter' : 'Control+Enter');
+    field.after(h('small', { class: 'key-hint', 'aria-hidden': 'true' }, `${mac ? '⌘' : 'Ctrl'}+Enter to save`));
+  });
 }
 
 export function confirmDialog({ title, message, confirmLabel = 'Continue', danger = false, body = null }) {

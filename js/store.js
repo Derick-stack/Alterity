@@ -36,7 +36,7 @@ const defaults = () => ({
   workoutRoutines: [],
   workoutSessions: [],
   workoutPosts: [],
-  workoutPrefs: { sound: false, vibration: false, equipment: 'gym', unit: 'kg', warmUp: true },
+  workoutPrefs: { sound: false, vibration: false, equipment: 'gym', unit: 'kg', warmUp: true, autoHabit: true },
   devotionalRead: {},
   prayer: {},
   faithPlan: { planId: '', startDate: '', completedDays: [] },
@@ -207,7 +207,7 @@ function migrate(value) {
     };
   });
   const workoutPrefs = { ...defaults().workoutPrefs, ...objectOrEmpty(next.workoutPrefs) };
-  next.workoutPrefs = { sound: Boolean(workoutPrefs.sound), vibration: Boolean(workoutPrefs.vibration), equipment: ['gym', 'dumbbells', 'bodyweight'].includes(workoutPrefs.equipment) ? workoutPrefs.equipment : 'gym', unit: workoutPrefs.unit === 'lb' ? 'lb' : 'kg', warmUp: workoutPrefs.warmUp !== false };
+  next.workoutPrefs = { sound: Boolean(workoutPrefs.sound), vibration: Boolean(workoutPrefs.vibration), equipment: ['gym', 'dumbbells', 'bodyweight'].includes(workoutPrefs.equipment) ? workoutPrefs.equipment : 'gym', unit: workoutPrefs.unit === 'lb' ? 'lb' : 'kg', warmUp: workoutPrefs.warmUp !== false, autoHabit: workoutPrefs.autoHabit !== false };
   next.devotionalRead = objectOrEmpty(next.devotionalRead);
   next.prayer = objectOrEmpty(next.prayer);
   next.faithPlan = { ...defaults().faithPlan, ...objectOrEmpty(next.faithPlan), completedDays: arrayOrEmpty(next.faithPlan?.completedDays) };
@@ -332,6 +332,23 @@ export function setHabit(id, complete) {
   });
 }
 
+// The habit a finished workout should check off: the starter "Workout" habit, or one the visitor named like it.
+export function findWorkoutHabit(current = state) {
+  const active = current.habitDefinitions.filter(habit => !habit.archived);
+  return active.find(habit => habit.id === 'workout') || active.find(habit => /^(workout|exercise|work out|train)/i.test(habit.title.trim())) || null;
+}
+
+// Marks the workout habit done for a day. Returns the habit when this changed something, otherwise null.
+export function completeWorkoutHabit(date = getDayKey()) {
+  const habit = findWorkoutHabit();
+  if (!habit || state.habitLogs[date]?.[habit.id]?.status === 'yes') return null;
+  update(draft => {
+    setHabitOnDraft(draft, habit.id, true, date);
+    logHabitOnDraft(draft, habit.id, true, date);
+  });
+  return habit;
+}
+
 export function logHabit(id, status, note = '', date = getDayKey()) {
   if (!['yes', 'no', 'skip'].includes(status)) return false;
   update(draft => {
@@ -442,9 +459,9 @@ export function markFirstWeek(task) {
   return true;
 }
 
-export function recordWorkout(title, minutes) {
+export function recordWorkout(title, minutes, date = getDayKey()) {
   return update(draft => {
-    draft.workoutLogs.unshift({ id: `workout-${Date.now()}`, title, minutes, date: getDayKey() });
+    draft.workoutLogs.unshift({ id: `workout-${Date.now()}`, title, minutes, date });
     draft.firstWeek.workoutLogged = true;
   });
 }

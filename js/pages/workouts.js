@@ -1,7 +1,8 @@
-import { getDayKey, getState, setHabit, update } from '../store.js';
-import { $, $$, confirmDialog, h, toast } from '../ui.js';
+import { getDayKey, getState, update } from '../store.js';
+import { $, $$, confirmDialog, h, saved, toast } from '../ui.js';
 import { initWorship } from '../worship.js';
 import { initWorkoutCoach } from '../workout-coach.js';
+import { announceWorkout } from '../workout-habit.js';
 import { MUSCLE_GROUPS } from '../workout-plan.js';
 import { EQUIPMENT_LABELS, WARM_UP, bestSet, compareScores, describeBest, formCues, formatSet, formatVolume, fromDisplayWeight, toDisplayWeight, weightUnit } from '../fitness.js';
 
@@ -279,7 +280,7 @@ export function initWorkouts() {
     renderRoutineSelect();
     coach.renderWeek();
     $('#routine-status').textContent = draft.active ? 'Saved to your workout section and weekly plan.' : 'Routine saved (not in your weekly plan).';
-    toast('Saved to your workout section!');
+    saved(draft.active ? 'Routine saved to your weekly plan.' : 'Routine saved.');
   }
 
   function duplicateRoutine() {
@@ -449,13 +450,12 @@ export function initWorkouts() {
       state.workoutLogs.unshift({ id: session.id, title: session.title, minutes: Math.max(1, Math.round(session.durationSeconds / 60)), date: session.date });
       state.firstWeek.workoutLogged = true;
     });
-    setHabit('workout', true);
     activeRun = null;
     $('#active-workout').hidden = true;
     renderSummary(session);
     renderHistory();
     renderPosts();
-    toast('Workout complete. Session saved privately.');
+    announceWorkout('Workout complete.', session.date);
   }
 
   function renderSummary(session) {

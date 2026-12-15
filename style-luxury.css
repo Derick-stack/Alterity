@@ -1131,3 +1131,30 @@ input.switch:focus-visible{outline:3px solid var(--gold2);outline-offset:3px}
 .equip-preview ol{padding-left:1.3rem;color:var(--text)}
 .sound-preview-row{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin:.4rem 0 0}.sound-preview-row small{color:var(--muted)}
 .sound-preview-row .small-btn{margin:0}
+
+/* Friction fixes: success toasts, coach mode note, quick-add habits, catch-up switch, key hints */
+.toast-text{display:grid;gap:.15rem;flex:1;min-width:0}
+.toast-detail{color:var(--muted);font-size:.8rem;font-weight:400}
+.toast-icon{flex:none;display:grid;place-items:center;width:1.6rem;height:1.6rem;border-radius:50%;background:var(--glow);border:1px solid var(--gold);color:var(--gold2);font-weight:700;font-size:.85rem}
+.toast-success{border-color:var(--gold)}
+.nadir-mode-note{margin:-.5rem 0 .8rem;font-size:.85rem;color:var(--muted)}
+.nadir-mode-note a{color:var(--gold2)}
+.nadir-form textarea{flex:1;min-width:0;margin:0;resize:none;min-height:44px;max-height:160px;line-height:1.4;overflow-y:auto;font:inherit}
+.key-hint{display:block;margin:.3rem 0 0;font-size:.78rem;color:var(--muted)}
+.nadir-foot .key-hint{display:inline;margin:0}
+.key-hint kbd{font:inherit;font-size:.75rem;padding:.05rem .35rem;border:1px solid var(--line);border-radius:5px}
+.timer-keys{text-align:center}
+@media (hover:none),(pointer:coarse){.key-hint{display:none!important}}
+.nadir-form textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.quick-add{margin:0 0 1rem}
+.quick-add .eyebrow{margin:0 0 .5rem}
+.starter-chips{display:flex;flex-wrap:wrap;gap:.45rem}
+.starter-chip{margin:0;min-height:38px;padding:.35rem .85rem;font-size:.88rem;font-weight:500;border-radius:999px;background:transparent;color:var(--text);border:1px solid var(--line);box-shadow:none}
+.starter-chip:hover,.starter-chip:focus-visible{border-color:var(--gold);color:var(--gold2)}
+.habit-day-switch{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin:0 0 .6rem}
+.habit-day-switch button{margin:0;min-height:38px;padding:.35rem .95rem;border-radius:999px}
+.habit-day-switch button[aria-pressed=true]{border-color:var(--gold);color:var(--gold2);background:var(--glow)}
+.habit-day-switch .field-note{margin:0}
+.habit-status-help{margin:0 0 1rem;font-size:.88rem}
+.habit-status-help a{color:var(--gold2)}
+footer a{color:var(--muted)}

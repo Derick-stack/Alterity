@@ -1,5 +1,5 @@
 import { getDayKey, getState, markDevotionalRead, update } from '../store.js';
-import { $, confirmDialog, h, toast } from '../ui.js';
+import { $, confirmDialog, h, saved, toast } from '../ui.js';
 
 export function initFaith() {
   let readings = [];
@@ -97,7 +97,7 @@ export function initFaith() {
       else state.journal.unshift({ date: getDayKey(), text, type: 'devotional' });
     });
     $('#devotional-status').textContent = 'Reflection saved privately.';
-    toast('Reflection saved.');
+    saved('Reflection saved.');
   }
 
   function markRead() {
@@ -107,7 +107,7 @@ export function initFaith() {
     const plan = getState().faithPlan;
     if (plan.planId && !plan.completedDays.includes(entry.day)) update(state => { state.faithPlan.completedDays.push(entry.day); });
     renderPlan();
-    toast('Reading marked complete.');
+    saved('Reading marked complete.');
   }
 
   function savePrayerEntry(event) {
@@ -117,7 +117,7 @@ export function initFaith() {
     if (!text) return;
     update(state => state.prayerEntries.unshift({ id: `prayer-${crypto.randomUUID()}`, date: getDayKey(), text }));
     input.value = '';
-    toast('Prayer entry saved privately.');
+    saved('Prayer entry saved.');
     renderPrayerEntries();
   }
 
@@ -141,7 +141,7 @@ export function initFaith() {
     update(state => state.prayerRequests.unshift({ id: `request-${crypto.randomUUID()}`, title, details, date: getDayKey(), answered: false }));
     $('#request-title').value = '';
     $('#request-details').value = '';
-    toast('Prayer request saved privately.');
+    saved('Prayer request saved.');
     renderPrayerRequests();
   }
 
@@ -168,7 +168,7 @@ export function initFaith() {
     update(state => state.scriptureCards.push({ id: `card-${crypto.randomUUID()}`, reference, text, box: 1, dueDate: getDayKey(), reviews: 0 }));
     $('#card-reference').value = '';
     $('#card-text').value = '';
-    toast('Scripture card added.');
+    saved('Scripture card added.');
     renderFlashcards();
   }
 
@@ -214,7 +214,7 @@ export function initFaith() {
     if (!text) return;
     update(state => state.gratitude.unshift({ id: `gratitude-${crypto.randomUUID()}`, date: getDayKey(), text }));
     input.value = '';
-    toast('Gratitude entry saved.');
+    saved('Gratitude entry saved.');
     renderGratitude();
   }
 

@@ -1,5 +1,5 @@
 import { getDayKey, getState, update } from '../store.js';
-import { $, h, toast } from '../ui.js';
+import { $, h, saved, toast } from '../ui.js';
 
 export function initFuture() {
   bindList('goals', '#goalForm', '#goalList', { check: true, dueDate: true });
@@ -42,7 +42,7 @@ function bindList(collection, formSelector, listSelector, options = {}) {
     const dueDate = options.dueDate ? form.querySelector('input[type="date"]')?.value || '' : '';
     update(state => state[collection].push({ id: `${collection}-${crypto.randomUUID()}`, title, done: false, date: getDayKey(), dueDate }));
     input.value = '';
-    toast('Saved on this device.');
+    saved('Added.');
     render();
   });
   render();

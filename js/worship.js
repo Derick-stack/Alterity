@@ -1,4 +1,5 @@
-import { getDayKey, getState, setHabit, update } from './store.js';
+import { getDayKey, getState, update } from './store.js';
+import { announceWorkout } from './workout-habit.js';
 import { $, h, toast } from './ui.js';
 
 // "Workout as worship" series: themed 7-day programs that pair a verse, a reflection and a breath
@@ -239,9 +240,8 @@ export async function initWorship() {
           state.firstWeek.workoutLogged = true;
           if (devotional.checked) { state.devotionalRead[today] = true; state.firstWeek.devotionalRead = true; }
         });
-        setHabit('workout', true);
         const complete = seriesProgress(series.id).length === series.days.length;
-        toast(complete ? `You finished the ${series.title} series. Well done!` : `Day ${dayIndex + 1} saved. ${minutes} minutes logged.`);
+        announceWorkout(complete ? `You finished the ${series.title} series. Well done!` : `Day ${dayIndex + 1} saved. ${minutes} minutes logged.`, today);
         selected.dayIndex = null;
         dialog.close();
         render();

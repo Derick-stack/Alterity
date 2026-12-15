@@ -108,6 +108,7 @@ function setupProfile() {
   const warmUp = $('#workout-warmup');
   warmUp.checked = getState().workoutPrefs.warmUp;
   warmUp.addEventListener('change', () => save(state => { state.workoutPrefs.warmUp = warmUp.checked; }, warmUp.checked ? 'Warm-up reminder on' : 'Warm-up reminder off'));
+  bindSwitch('workout-auto-habit', () => getState().workoutPrefs.autoHabit, (state, on) => { state.workoutPrefs.autoHabit = on; }, on => on ? 'Workouts will check off your Workout habit' : 'Workouts won’t check off your habit automatically');
 }
 
 function setupAppearance() {
