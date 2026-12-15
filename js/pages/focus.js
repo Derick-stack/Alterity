@@ -40,6 +40,7 @@ export function initFocus() {
   $('#focus-task-form').addEventListener('submit', addTask);
   $('#parking-form').addEventListener('submit', parkThought);
   $('#ambient-volume').addEventListener('input', changeVolume);
+  $('#sound-preview').addEventListener('click', previewSounds);
   document.addEventListener('visibilitychange', handleVisibility);
   document.addEventListener('keydown', handleKeys);
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) document.body.classList.remove('focus-mode-on'); syncFocusModeButton(); });
@@ -367,6 +368,28 @@ export function initFocus() {
       h('span', { class: 'bar-day', 'aria-hidden': 'true' }, day.date.toLocaleDateString(undefined, { weekday: 'narrow' })))));
   }
 
+  // Plays each sound for a few seconds so people know audio works before they start a session.
+  let previewTimer = 0;
+  function previewSounds() {
+    window.clearTimeout(previewTimer);
+    const chosen = $('input[name="ambient"]:checked')?.value || 'off';
+    const order = SOUNDS.map(([id]) => id).filter(id => id !== 'off');
+    let step = 0;
+    const next = () => {
+      if (step >= order.length) {
+        if (chosen === 'off') { stopSound(); $('#ambient-status').textContent = 'Preview finished. Pick a sound to keep it on.'; }
+        else void startSound(chosen);
+        return;
+      }
+      const id = order[step];
+      step += 1;
+      const label = `Previewing ${SOUNDS.find(([key]) => key === id)[1]} (${step} of ${order.length})`;
+      void startSound(id).then(() => { $('#ambient-status').textContent = label; });
+      previewTimer = window.setTimeout(next, 3000);
+    };
+    next();
+  }
+
   function renderSounds() {
     $('#sound-pills').replaceChildren(...SOUNDS.map(([id, label]) => {
       const input = h('input', { type: 'radio', name: 'ambient', value: id, id: `sound-${id}` });
@@ -415,7 +438,7 @@ export function initFocus() {
         audioModulator.start();
       }
       if (type === 'forest') startBirdNotes();
-      $('#ambient-status').textContent = `${type} sound playing`;
+      $('#ambient-status').textContent = `${type === 'brown' ? 'Brown noise' : type.charAt(0).toUpperCase() + type.slice(1)} is playing. Adjust the volume, then start the timer.`;
     } catch {
       $('#ambient-status').textContent = 'Could not start sound in this browser.';
       toast('Sound isn’t available in this browser.');

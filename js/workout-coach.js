@@ -14,7 +14,7 @@ const SHORT_DAY = day => WEEKDAYS[day].slice(0, 3);
 const loadHistory = () => { try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]').slice(-30); } catch { return []; } };
 const saveHistory = history => { try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-30))); } catch { /* optional */ } };
 
-export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup, onPlanChanged }) {
+export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup, onPlanChanged, quickStart }) {
   const log = $('#coach-log');
   const input = $('#coach-input');
   const form = $('#coach-form');
@@ -68,8 +68,8 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     if (!routines.length) {
       box.replaceChildren(h('div', { class: 'week-empty' },
         h('p', { class: 'week-empty-title' }, 'No plan equipped yet'),
-        h('p', {}, 'Paste the routine you already follow, or equip a ready-made program. Your week will show up here with rest days planned in.'),
-        h('div', { class: 'coach-actions' }, actionButton('Paste my plan', () => startPaste()), actionButton('Equip a program', () => reply(programCard()), 'ghost'))));
+        h('p', {}, `New here? Start a short full-body workout for ${EQUIPMENT[getState().workoutPrefs.equipment].toLowerCase()} right now. To plan your week, paste the routine you follow or equip a ready-made program.`),
+        h('div', { class: 'coach-actions' }, actionButton('Start today’s workout', () => quickStart?.()), actionButton('Paste my plan', () => startPaste(), 'ghost'), actionButton('Equip a program', () => reply(programCard()), 'ghost'))));
       return;
     }
     const summary = planSummary(routines);
@@ -179,10 +179,20 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
 
   async function equipRoutines(label, routines, button) {
     const current = activeRoutines();
-    if (current.length) {
-      const ok = await confirmDialog({ title: 'Replace your weekly plan?', message: 'Your current routines stay saved in the routine builder, but they’ll leave your weekly plan.', confirmLabel: 'Replace plan' });
-      if (!ok) return;
-    }
+    // Show what will be scheduled before anything changes.
+    const names = id => getLibrary().find(exercise => exercise.id === id)?.name || id;
+    const preview = h('div', { class: 'equip-preview' }, routines.map(routine => h('section', {},
+      h('h3', {}, `${routine.title} · ${routine.days.map(SHORT_DAY).join(', ')}`),
+      h('ol', {}, routine.exercises.map(item => h('li', {}, `${item.name || names(item.id)} · ${item.sets} × ${item.reps}${item.unit === 'seconds' ? ' sec' : ''}`))))));
+    const workouts = routines.length;
+    const days = new Set(routines.flatMap(routine => routine.days)).size;
+    const ok = await confirmDialog({
+      title: `Equip ${label}?`,
+      message: `${workouts > 1 ? `${workouts} different workouts` : 'One workout'} on ${days} day${days === 1 ? '' : 's'} a week.${current.length ? ' This replaces your current weekly plan; your old routines stay saved in the routine builder.' : ''}`,
+      confirmLabel: current.length ? 'Replace plan' : 'Equip plan',
+      body: preview
+    });
+    if (!ok) return;
     update(state => {
       state.workoutRoutines.forEach(routine => { routine.active = false; });
       state.workoutRoutines.push(...routines.map(routine => ({

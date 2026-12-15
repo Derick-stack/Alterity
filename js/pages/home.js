@@ -1,4 +1,6 @@
-import { completeChallenge, getDayKey, getState, markDevotionalRead, recordWorkout, subscribe } from '../store.js';
+import { clearHabitLog, completeChallenge, getDayKey, getState, logHabit, markDevotionalRead, recordWorkout, subscribe } from '../store.js';
+import { isScheduled, parseHabitDate } from '../habit-utils.js';
+import { EQUIPMENT_LABELS } from '../fitness.js';
 import { $, $$, h, toast } from '../ui.js';
 import { mountNadir } from '../nadir.js';
 
@@ -11,7 +13,16 @@ const verses = [
   ['What time I am afraid, I will trust in thee.', 'Psalm 56:3']
 ];
 const quotes = ['Discipline beats motivation.', 'Small steps, repeated daily, change everything.', 'Rest is part of the work.', 'Show up first. Feel ready later.', 'Progress, not perfection.', 'Consistency creates greatness.'];
-const workouts = [['Push-ups', '3 sets of 10 · chest, triceps · no equipment'], ['Bodyweight squats', '3 sets of 15 · legs · no equipment'], ['Plank', '3 × 30 seconds · core · no equipment'], ['Walking lunges', '3 sets of 10 per leg · legs · no equipment'], ['Shoulder taps', '3 sets of 20 · shoulders, core · no equipment'], ['Brisk walk', '20 minutes · full body · outdoors']];
+// [name, detail, what it needs]: ideas are filtered by the equipment set in Settings.
+const workouts = [
+  ['Push-ups', '3 sets of 10 · chest, triceps · no equipment (knees down is fine)', 'none'], ['Bodyweight squats', '3 sets of 15 · legs · no equipment', 'none'],
+  ['Plank', '3 × 30 seconds · core · no equipment', 'none'], ['Walking lunges', '3 sets of 10 per leg · legs · no equipment', 'none'],
+  ['Shoulder taps', '3 sets of 20 · shoulders, core · no equipment', 'none'], ['Brisk walk', '20 minutes · full body · outdoors', 'none'],
+  ['Goblet squats', '3 sets of 12 · legs · one dumbbell', 'dumbbells'], ['Dumbbell rows', '3 sets of 10 per arm · back · one dumbbell', 'dumbbells'],
+  ['Dumbbell shoulder press', '3 sets of 10 · shoulders · pair of dumbbells', 'dumbbells'],
+  ['Leg press', '3 sets of 12 · legs · machine', 'gym'], ['Lat pulldown', '3 sets of 10 · back · cable machine', 'gym'], ['Rowing machine', '10 minutes easy pace · full body', 'gym']
+];
+const EQUIPMENT_ALLOWS = { bodyweight: ['none'], dumbbells: ['none', 'dumbbells'], gym: ['none', 'dumbbells', 'gym'] };
 const challenges = ['Work with no distractions for one hour', 'Pray or reflect for 10 minutes', 'Stretch for 15 minutes', 'Walk 20 minutes without your phone', 'Write down three things you’re grateful for', 'Drink 8 glasses of water', 'Call someone you haven’t spoken to in a while', 'Plan tomorrow’s top three tasks'];
 const playlistIds = { focus: '37i9dQZF1DX4sWSpwq3LiO', lofi: '37i9dQZF1DX8Uebhn9wzrS', hype: '37i9dQZF1DX76Wlfdnj7AP', worship: '37i9dQZF1DXcfZ6moR6J0P' };
 const todayPick = values => values[Math.floor(Date.now() / 864e5) % values.length];
@@ -22,7 +33,7 @@ export function initHome() {
     const profile = getState();
     $('#greet').textContent = profile.name ? `Welcome back, ${profile.name}` : 'Faith, fitness and focus';
     $('#dashboard-priorities').textContent = profile.profileGoals.length ? `Your priorities: ${profile.profileGoals.map(goal => goalLabels[goal] || goal).join(' · ')}` : 'Choose a small action and build from there.';
-    $('#workoutPersonalization').textContent = `${profile.workoutExperience} level · ${profile.workoutDays} training days per week`;
+    $('#workoutPersonalization').textContent = `${profile.workoutExperience} level · ${profile.workoutDays} training days per week · ${EQUIPMENT_LABELS[profile.workoutPrefs.equipment].toLowerCase()}`;
   };
   renderProfile();
   subscribe(renderProfile);
@@ -45,7 +56,9 @@ export function initHome() {
   $('#newQuote').addEventListener('click', () => { quoteIndex += 1; renderQuote(); });
   let workoutIndex = 0;
   const renderWorkout = () => {
-    const item = workouts[(Math.floor(Date.now() / 864e5) + workoutIndex) % workouts.length];
+    const allowed = EQUIPMENT_ALLOWS[getState().workoutPrefs.equipment] || EQUIPMENT_ALLOWS.gym;
+    const options = workouts.filter(([, , needs]) => allowed.includes(needs));
+    const item = options[(Math.floor(Date.now() / 864e5) + workoutIndex) % options.length];
     $('#workoutName').textContent = item[0];
     $('#workoutNote').textContent = item[1];
   };
@@ -89,17 +102,45 @@ export function initHome() {
   subscribe(renderRing);
 }
 
+function todaysHabits(state) {
+  const today = getDayKey();
+  const date = parseHabitDate(today);
+  const logs = state.habitLogs[today] || {};
+  return state.habitDefinitions.filter(habit => !habit.archived && (isScheduled(habit, date, state.habitLogs) || logs[habit.id]))
+    .sort((a, b) => a.order - b.order).map(habit => ({ habit, done: logs[habit.id]?.status === 'yes' }));
+}
+
+// One tap per habit, plus "Mark all done", right under the progress ring.
+function renderQuickHabits(items) {
+  const box = $('#quick-habits');
+  if (!box) return;
+  if (!items.length) { box.replaceChildren(h('a', { href: 'habits.html', class: 'quick-habit-link' }, 'Add a habit')); return; }
+  const focused = box.contains(document.activeElement) ? document.activeElement.dataset.habit : '';
+  const buttons = items.map(({ habit, done }) => {
+    const button = h('button', { type: 'button', class: 'quick-habit', 'data-habit': habit.id, 'aria-pressed': String(done) }, h('span', { 'aria-hidden': 'true' }, done ? '✓' : '○'), ` ${habit.title}`);
+    button.addEventListener('click', () => { if (done) clearHabitLog(habit.id); else logHabit(habit.id, 'yes'); });
+    return button;
+  });
+  const remaining = items.filter(item => !item.done);
+  const all = h('button', { type: 'button', class: 'ghost quick-habit-all', 'data-habit': '__all', disabled: !remaining.length }, remaining.length ? 'Mark all done' : 'All done today');
+  all.addEventListener('click', () => { remaining.forEach(({ habit }) => logHabit(habit.id, 'yes')); toast('All of today’s habits are checked off.'); });
+  box.replaceChildren(h('p', { class: 'quick-habits-title' }, 'Check off today'), h('div', { class: 'quick-habit-list' }, buttons, all));
+  // Re-rendering replaces the buttons; keep keyboard focus where it was.
+  if (focused) box.querySelector(`[data-habit="${CSS.escape(focused)}"]`)?.focus();
+}
+
 function renderRing() {
   const state = getState();
-  const daily = state.habits[getDayKey()] || {};
-  const count = Object.values(daily).filter(Boolean).length;
-  const total = Math.max((state.starterHabits.length || 4) + state.custom.length, Object.keys(daily).length);
+  const items = todaysHabits(state);
+  renderQuickHabits(items);
+  const count = items.filter(item => item.done).length;
+  const total = Math.max(1, items.length);
   const percent = Math.round(count / total * 100);
   const ring = $('[data-today-ring]');
   if (!ring) return;
   ring.style.setProperty('--ring-progress', `${percent}%`);
   ring.setAttribute('aria-valuenow', String(percent));
-  $('[data-ring-label]').textContent = `${count} of ${total} habits`;
+  $('[data-ring-label]').textContent = `${count} of ${items.length} habits`;
   $('[data-ring-percent]').textContent = `${percent}%`;
 }
 

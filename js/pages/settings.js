@@ -1,4 +1,4 @@
-import { THEMES, clearData, exportData, getState, restoreData, update } from '../store.js';
+import { THEMES, clearData, exportData, getState, restoreData, update, validateBackup } from '../store.js';
 import { supabaseConfigured } from '../config.js';
 import { chatMessageCount, chatTranscript, clearChatHistory } from '../nadir.js';
 import { $, $$, applyTheme, confirmDialog, h, toast } from '../ui.js';
@@ -99,6 +99,15 @@ function setupProfile() {
   days.replaceChildren(...[1, 2, 3, 4, 5, 6, 7].map(count => h('option', { value: String(count) }, `${count} day${count === 1 ? '' : 's'}`)));
   days.value = String(getState().workoutDays);
   days.addEventListener('change', () => save(state => { state.workoutDays = Number(days.value); }, 'Weekly target saved'));
+  const equipment = $('#workout-equipment');
+  equipment.value = getState().workoutPrefs.equipment;
+  equipment.addEventListener('change', () => save(state => { state.workoutPrefs.equipment = equipment.value; }, 'Equipment saved'));
+  const unit = $('#weight-unit');
+  unit.value = getState().workoutPrefs.unit;
+  unit.addEventListener('change', () => save(state => { state.workoutPrefs.unit = unit.value; }, unit.value === 'lb' ? 'Weights shown in pounds' : 'Weights shown in kilograms'));
+  const warmUp = $('#workout-warmup');
+  warmUp.checked = getState().workoutPrefs.warmUp;
+  warmUp.addEventListener('change', () => save(state => { state.workoutPrefs.warmUp = warmUp.checked; }, warmUp.checked ? 'Warm-up reminder on' : 'Warm-up reminder off'));
 }
 
 function setupAppearance() {
@@ -157,7 +166,7 @@ function setupTraining() {
   bindSwitch('workout-vibration', () => getState().workoutPrefs.vibration, (state, on) => { state.workoutPrefs.vibration = on; }, on => on ? 'Vibration on' : 'Vibration off');
   const focusMinutes = $('#focus-minutes');
   const focusOptions = [...new Set([15, 20, 25, 30, 45, 50, 60, getState().focusPrefs.focusMinutes])].sort((a, b) => a - b);
-  focusMinutes.replaceChildren(...focusOptions.map(minutes => h('option', { value: String(minutes) }, `${minutes} minutes${minutes === 25 ? ' (recommended)' : ''}`)));
+  focusMinutes.replaceChildren(...focusOptions.map(minutes => h('option', { value: String(minutes) }, `${minutes} min${minutes === 25 ? ' (recommended)' : ''}`)));
   focusMinutes.value = String(getState().focusPrefs.focusMinutes);
   focusMinutes.addEventListener('change', () => save(state => { state.focusPrefs.focusMinutes = Number(focusMinutes.value); }, 'Focus length saved'));
   const breakMinutes = $('#break-minutes');
@@ -216,12 +225,14 @@ function setupData() {
     if (chosen.size > 20 * 1024 * 1024) { toast('That file is too large to be a Lassitude backup.'); return; }
     let data;
     try { data = JSON.parse(await chosen.text()); } catch { toast('That file isn’t a Lassitude backup.'); return; }
-    if (!data || typeof data !== 'object' || !('habits' in data || 'habitLogs' in data || 'schemaVersion' in data)) { toast('That file isn’t a Lassitude backup.'); return; }
+    if (!data || typeof data !== 'object' || Array.isArray(data) || !('habits' in data || 'habitLogs' in data || 'schemaVersion' in data)) { toast('That file isn’t a Lassitude backup.'); return; }
+    const backup = validateBackup(data);
+    if (!backup) { toast('That file isn’t a Lassitude backup.'); return; }
     if (!await confirmDialog({ title: 'Restore this backup?', message: `This replaces the data in this browser with “${chosen.name}”.`, confirmLabel: 'Restore backup' })) return;
     const previous = JSON.parse(exportData());
-    restoreData(data);
+    if (!restoreData(backup)) { toast('This backup is too large for this browser’s storage. Nothing was changed.'); return; }
     applyTheme();
-    toast('Backup restored', { actionLabel: 'Undo', duration: 6000, onAction: () => { restoreData(previous); applyTheme(); toast('Restore undone'); } });
+    toast('Backup restored', { actionLabel: 'Undo', duration: 6000, onAction: () => { restoreData(previous, false); applyTheme(); toast('Restore undone'); } });
   });
   $('#clear').addEventListener('click', async () => {
     const first = await confirmDialog({ title: 'Delete all data on this device?', message: 'Habits, logs, journal entries, workouts and settings will be removed from this browser.', confirmLabel: 'Continue', danger: true });
@@ -231,15 +242,15 @@ function setupData() {
     const previous = clearData();
     clearChatHistory();
     applyTheme();
-    toast('Your data was deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { restoreData(previous); applyTheme(); toast('Your data was restored.'); } });
+    toast('Your data was deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { restoreData(previous, false); applyTheme(); toast('Your data was restored.'); } });
   });
 }
 
 async function setupAccount() {
   const summary = $('#account-summary');
-  const guest = message => summary.replaceChildren(
+  const guest = message => summary.replaceChildren(...[
     h('div', { class: 'account-row' }, h('span', { class: 'avatar-initial', 'aria-hidden': 'true' }, 'G'), h('div', {}, h('strong', {}, 'Guest mode'), h('p', {}, message))),
-    supabaseConfigured ? h('div', { class: 'setting-buttons' }, h('a', { class: 'btn', href: 'login.html' }, 'Sign in'), h('a', { class: 'btn ghost-btn', href: 'login.html?mode=signup' }, 'Create account')) : null);
+    supabaseConfigured ? h('div', { class: 'setting-buttons' }, h('a', { class: 'btn', href: 'login.html' }, 'Sign in'), h('a', { class: 'btn ghost-btn', href: 'login.html?mode=signup' }, 'Create account')) : null].filter(Boolean));
   if (!supabaseConfigured) { guest('Accounts are not available yet. Your data is saved in this browser.'); return; }
   try {
     const { supabase } = await import('../auth.js');

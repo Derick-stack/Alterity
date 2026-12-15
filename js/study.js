@@ -436,7 +436,8 @@ export function initStudy(onChange = () => {}) {
     const practice = h('button', { type: 'button', class: 'ghost', disabled: !cards.length }, 'Practice all (no scheduling)');
     practice.addEventListener('click', () => startSession(null, true));
     const deckList = decks();
-    root.replaceChildren(
+    // replaceChildren prints null as the text "null", so drop the empty slots first.
+    root.replaceChildren(...[
       h('section', { class: 'card study-hero' },
         h('div', {}, h('h2', {}, cards.length ? (ready ? 'Ready to review' : 'You’re all caught up') : 'Remember what you study'),
           h('p', {}, cards.length ? `${due} due · ${fresh} new · ${cards.length} total. Cards come back right before you’d forget them.` : 'Flashcards here are scheduled with spaced repetition, so you review each one right before you’d forget it.')),
@@ -450,7 +451,7 @@ export function initStudy(onChange = () => {}) {
         study.addEventListener('click', () => startSession(deck.name, !(deck.due + deck.fresh)));
         return h('article', { class: 'deck' }, h('h3', {}, deck.name), h('p', {}, h('span', { class: 'due' }, `${deck.due} due`), ' · ', h('span', { class: 'new' }, `${deck.fresh} new`), ` · ${deck.total} total`), study);
       })) : null,
-      addCardForm());
+      addCardForm()].filter(Boolean));
   }
 
   function pasteButton(style = '') {

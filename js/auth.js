@@ -1,4 +1,4 @@
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.0/+esm';
+import { createClient } from './vendor/supabase-2.57.0.js';
 import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseConfigured } from './config.js';
 
 if (!supabaseConfigured) throw new Error('Supabase is not configured.');

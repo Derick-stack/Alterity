@@ -16,6 +16,7 @@ export function showOnboardingIfNeeded() {
     starterHabits: [...getState().starterHabits],
     workoutExperience: getState().workoutExperience,
     workoutDays: getState().workoutDays,
+    equipment: getState().workoutPrefs.equipment,
     reminders: { ...getState().reminders }
   };
   let step = 0;
@@ -40,6 +41,7 @@ export function showOnboardingIfNeeded() {
     } else if (step === 2) {
       values.workoutExperience = $('#wizard-experience', dialog).value;
       values.workoutDays = Number($('#wizard-days', dialog).value);
+      values.equipment = $('#wizard-equipment', dialog).value;
     } else {
       values.reminders.enabled = $('#wizard-reminders', dialog).checked;
       values.reminders.time = $('#wizard-time', dialog).value || '18:00';
@@ -101,6 +103,8 @@ export function showOnboardingIfNeeded() {
         [['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']].map(([value, label]) => h('option', { value, selected: values.workoutExperience === value }, label))));
       content.push(h('label', { for: 'wizard-days' }, 'Training days per week'), h('select', { id: 'wizard-days' },
         Array.from({ length: 7 }, (_, index) => index + 1).map(days => h('option', { value: days, selected: values.workoutDays === days }, `${days} ${days === 1 ? 'day' : 'days'}`))));
+      content.push(h('label', { for: 'wizard-equipment' }, 'Equipment you have'), h('select', { id: 'wizard-equipment' },
+        [['bodyweight', 'Bodyweight only'], ['dumbbells', 'Dumbbells'], ['gym', 'Full gym']].map(([value, label]) => h('option', { value, selected: values.equipment === value }, label))));
     } else {
       const enabled = h('input', { id: 'wizard-reminders', type: 'checkbox', checked: values.reminders.enabled });
       content.push(h('label', { class: 'choice', for: 'wizard-reminders' }, enabled, h('span', {}, 'Send me a daily browser reminder')));
