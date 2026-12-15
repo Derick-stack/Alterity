@@ -1,5 +1,5 @@
 import { finishFocusSession, getDayKey, getState, update } from '../store.js';
-import { $, $$, confirmDialog, h, toast } from '../ui.js';
+import { $, $$, confirmDialog, h, saved, toast } from '../ui.js';
 import { addToParkingLot, dueCount, initNotes, initStudy } from '../study.js';
 
 const RING = 2 * Math.PI * 100;
@@ -249,7 +249,8 @@ export function initFocus() {
   }
   function handleKeys(event) {
     if ($('#fpanel-timer').hidden || event.target.closest('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) return;
-    if (event.code === 'Space') { event.preventDefault(); $('#start').click(); }
+    // Space or Enter starts and pauses, unless a button or link has focus (Enter already presses it).
+    if (event.code === 'Space' || (event.key === 'Enter' && !event.target.closest('button, a, summary'))) { event.preventDefault(); $('#start').click(); }
     if (event.key === 'f' || event.key === 'F') toggleFocusMode();
   }
   function toggleFocusMode() {
@@ -316,7 +317,7 @@ export function initFocus() {
     if (!title) return;
     update(state => state.focusTasks.push({ id: `task-${crypto.randomUUID()}`, title, done: false, createdAt: Date.now() }));
     input.value = '';
-    toast('Task added');
+    saved('Task added.');
     renderTasks();
   }
   async function removeTask(task) {
@@ -334,7 +335,7 @@ export function initFocus() {
     if (!text) return;
     addToParkingLot(text);
     input.value = '';
-    toast('Parked in Notes → Parking lot. Back to it!', { duration: 2200 });
+    saved('Parked in Notes → Parking lot. Back to it!', { duration: 2500 });
   }
 
   function renderGarden() {

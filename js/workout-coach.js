@@ -281,7 +281,6 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     input.placeholder = 'Ask, or paste your workout plan…';
     ask(text);
   });
-  input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); form.requestSubmit(); } });
   input.addEventListener('input', () => { input.rows = Math.min(8, Math.max(1, input.value.split('\n').length)); });
   input.addEventListener('paste', () => window.setTimeout(() => { if (input.value.includes('\n')) { input.rows = 6; $('#coach-hint').textContent = 'Press Send and I’ll organize this into your week.'; } }, 0));
   $('#coach-equipment').addEventListener('change', event => {

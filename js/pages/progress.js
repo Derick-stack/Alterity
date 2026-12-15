@@ -1,6 +1,6 @@
 import { getDayKey, getState, setWater, subscribe, update } from '../store.js';
 import { isScheduled } from '../habit-utils.js';
-import { $, h, toast } from '../ui.js';
+import { $, h, saved, toast } from '../ui.js';
 
 export function initProgress() {
   $('#wPlus').addEventListener('click', () => {
@@ -26,7 +26,7 @@ export function initProgress() {
       state.firstWeek.journalWritten = true;
     });
     input.value = '';
-    toast('Reflection saved on this device.');
+    saved('Reflection saved.');
     renderJournal();
   });
   const prompts = ['What moved you closer to your goals today?', 'What challenged you today, and how did you respond?', 'What are you grateful for today?', 'What habit do you want to strengthen tomorrow?'];
@@ -39,7 +39,7 @@ export function initProgress() {
     const minutes = Number.parseInt($('#prayerIn').value, 10);
     if (!minutes || minutes < 1) return;
     update(state => { state.prayer[getDayKey()] = minutes; });
-    toast('Prayer time saved.');
+    saved(`${minutes} prayer minute${minutes === 1 ? '' : 's'} logged for today.`);
     renderPrayer();
   });
 

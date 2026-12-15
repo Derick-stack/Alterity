@@ -8,6 +8,7 @@ import { $, h, toast } from './ui.js';
 // the offline coach if that call fails.
 
 const HISTORY_KEY = 'lassitude-nadir-chat';
+const WELCOMED_KEY = 'lassitude-nadir-welcomed';
 const MAX_HISTORY = 40;
 const SUGGESTIONS = ['Plan my day', 'Quick workout', 'Help me focus', 'Verse for today', 'I’m tired', 'How am I doing?'];
 
@@ -91,6 +92,8 @@ export function describeContext(context) {
 
 const link = (label, href) => ({ label, href });
 const act = (label, run) => ({ label, run });
+// A reply button that sends a follow-up question to NADIR.
+const ask = (label, question = label) => ({ label, ask: question });
 const actions = {
   focus: link('Start a focus session', 'focus.html'),
   workouts: link('Open workouts', 'workouts.html'),
@@ -98,12 +101,15 @@ const actions = {
   habits: link('Open habits', 'habits.html'),
   faith: link('Open faith page', 'faith.html'),
   progress: link('See progress', 'progress.html'),
+  calendar: link('Open calendar', 'calendar.html'),
   water: act('Log a glass of water', () => { setWater((Number(getState().water[getDayKey()]) || 0) + 1); return `Logged. That’s ${plural(Number(getState().water[getDayKey()]) || 0, 'glass')} today.`; }),
   devotional: act('Mark devotional read', () => { markDevotionalRead(); return 'Devotional marked as read for today.'; })
 };
 
 const intents = [
   { id: 'crisis', test: /suicid|kill myself|end (it|my life)|self.?harm|want to die|hurt myself|no reason to live/ },
+  { id: 'reset', test: /\breset\b|recharge|reboot|reset button/ },
+  { id: 'week', test: /set ?up my week|set up (the|this) week|plan (my|the|this) week|my week/ },
   { id: 'stress', test: /stress|anxi|worr|overwhelm|sad|down|depress|lonely|angry/ },
   { id: 'plan', test: /plan|what (should|do) i do|where (do|should) i start|next step|routine|schedule|my day/ },
   { id: 'workout', test: /work ?out|exercise|train|gym|lift|cardio|run|push.?up|squat|strength|muscle/ },
@@ -118,16 +124,21 @@ const intents = [
   { id: 'greeting', test: /^(hi|hey|hello|yo|good (morning|afternoon|evening)|sup)\b/ }
 ];
 
-export function offlineReply(message, context = buildContext()) {
+// Nothing logged yet: no habits, workouts, focus, faith or water. A checklist would feel like homework.
+export const isFreshStart = context => !context.xp && !context.workoutsThisWeek && !context.focusSessionsThisWeek && !context.habitsDone.length && !context.devotionalToday && !context.waterToday && !context.focusMinutesToday;
+
+export function offlineReply(message, context = buildContext(), { welcome = false } = {}) {
   const text = message.toLowerCase();
-  const matched = intents.filter(intent => intent.test.test(text)).map(intent => intent.id);
+  let matched = intents.filter(intent => intent.test.test(text)).map(intent => intent.id);
+  // "Plan my week" is about setting things up, not a progress report or today's checklist.
+  if (matched.includes('week')) matched = matched.filter(id => id !== 'progress' && id !== 'plan');
   if (matched.includes('crisis')) {
     return { text: 'I’m really glad you told me. You deserve support from a real person right now. In the U.S., call or text 988 (Suicide & Crisis Lifeline), or call 911 if you are in danger. Outside the U.S., contact your local emergency number. If you can, tell someone near you how you feel.', actions: [] };
   }
   const topics = matched.filter(id => !['greeting', 'thanks'].includes(id)).slice(0, 2);
   if (!topics.length) {
     if (matched.includes('thanks')) return { text: 'Anytime. Keep stacking small wins today.', actions: [] };
-    if (matched.includes('greeting')) return reply.plan(context, true);
+    if (matched.includes('greeting')) return welcome || isFreshStart(context) ? reply.welcome(context) : reply.plan(context, true);
     return { text: 'I can help you plan your day, pick a workout, focus, pray, eat well, or review your progress. Try one of the suggestions below, or tell me what you’re working on.', actions: [] };
   }
   const parts = topics.map(topic => reply[topic](context));
@@ -135,6 +146,18 @@ export function offlineReply(message, context = buildContext()) {
 }
 
 const reply = {
+  welcome(context) {
+    return {
+      text: `Hey${context.name ? ` ${context.name}` : ''}, glad you’re here. Want a quick 10-minute reset, a workout idea, or help setting up your week?`,
+      actions: [ask('10-minute reset'), ask('Workout idea'), ask('Set up my week')]
+    };
+  },
+  reset() {
+    return { text: 'Here’s a 10-minute reset:\n1. 2 minutes: breathe slowly (in for 4, out for 6) and pray or sit quietly.\n2. 5 minutes: walk, stretch, or tidy one small space.\n3. 1 minute: drink a glass of water.\n4. 2 minutes: write down the one thing you’ll do next, then start it.', actions: [actions.water, actions.focus] };
+  },
+  week(context) {
+    return { text: `Let’s set up your week in three small steps:\n1. Pick your workout days. You planned ${plural(context.plannedWorkoutDays, 'day')}; Quick start on Workouts builds a routine for you.\n2. Choose two or three habits to track. Start small; you can add more later.\n3. Put one focus block and one quiet time with God on the calendar.`, actions: [actions.workouts, actions.habits, actions.calendar] };
+  },
   plan(context, greeting = false) {
     const hello = greeting ? `${context.hour < 12 ? 'Good morning' : context.hour < 18 ? 'Good afternoon' : 'Good evening'}${context.name ? `, ${context.name}` : ''}. ` : '';
     const steps = [];
@@ -260,6 +283,11 @@ export function mountNadir(root) {
       const row = h('div', { class: 'nadir-actions' });
       item.actions.forEach(action => {
         if (action.href) row.append(h('a', { class: 'nadir-action', href: action.href }, action.label));
+        else if (action.ask) {
+          const button = h('button', { type: 'button', class: 'nadir-action' }, action.label);
+          button.addEventListener('click', () => { void sendMessage(action.ask); });
+          row.append(button);
+        }
         else if (action.id && actionsById[action.id]) {
           const button = h('button', { type: 'button', class: 'nadir-action' }, action.label);
           button.addEventListener('click', () => { const result = actionsById[action.id].run(); toast(result); button.disabled = true; button.textContent = '✓ Done'; });
@@ -275,7 +303,7 @@ export function mountNadir(root) {
   const scrollToEnd = (force = false) => { if (force || getState().appPrefs.chatAutoScroll) log.scrollTop = log.scrollHeight; };
   // Actions are stored by id so the buttons keep working after a reload.
   const actionsById = Object.fromEntries(Object.entries(actions).filter(([, action]) => action.run).map(([id, action]) => [id, action]));
-  const serialize = list => list.map(action => action.href ? { label: action.label, href: action.href } : { label: action.label, id: Object.keys(actionsById).find(id => actionsById[id] === action) });
+  const serialize = list => list.map(action => action.href ? { label: action.label, href: action.href } : action.ask ? { label: action.label, ask: action.ask } : { label: action.label, id: Object.keys(actionsById).find(id => actionsById[id] === action) });
 
   const add = (role, text, itemActions = []) => {
     const item = { role, text, actions: serialize(itemActions), at: Date.now() };
@@ -284,7 +312,7 @@ export function mountNadir(root) {
     render(item);
   };
 
-  async function ask(text) {
+  async function sendMessage(text) {
     if (busy || !text.trim()) return;
     busy = true;
     send.disabled = true;
@@ -305,14 +333,16 @@ export function mountNadir(root) {
 
   SUGGESTIONS.forEach(label => {
     const chip = h('button', { type: 'button', class: 'nadir-chip' }, label);
-    chip.addEventListener('click', () => { void ask(label); });
+    chip.addEventListener('click', () => { void sendMessage(label); });
     chips.append(chip);
   });
+  input.addEventListener('input', () => { input.style.height = ''; input.style.height = `${Math.min(input.scrollHeight, 160)}px`; });
   form.addEventListener('submit', event => {
     event.preventDefault();
     const text = input.value;
     input.value = '';
-    void ask(text);
+    input.style.height = '';
+    void sendMessage(text);
   });
   $('[data-nadir-clear]', root).addEventListener('click', () => {
     history = [];
@@ -322,17 +352,32 @@ export function mountNadir(root) {
   });
 
   function greet() {
-    const opening = offlineReply('hello');
+    let welcomed = true;
+    try { welcomed = Boolean(localStorage.getItem(WELCOMED_KEY)); localStorage.setItem(WELCOMED_KEY, '1'); } catch { /* Greeting still works. */ }
+    const opening = offlineReply('hello', buildContext(), { welcome: !welcomed });
     add('assistant', opening.text, opening.actions);
   }
   if (history.length) { history.forEach(render); scrollToEnd(true); } else greet();
 
+  // Say plainly which coach is answering, so "offline" never reads as an error.
+  const note = $('[data-nadir-note]', root);
+  const showMode = signedIn => {
+    mode.textContent = signedIn ? 'AI coach' : 'Built-in coach';
+    if (signedIn) mode.dataset.mode = 'ai'; else delete mode.dataset.mode;
+    mode.title = signedIn ? 'Replies are written by AI. If it can’t be reached, the built-in coach answers.' : 'Replies come from the built-in coach, which runs in this browser.';
+    if (!note) return;
+    if (signedIn) note.replaceChildren('AI replies on. If AI can’t be reached, the built-in coach answers.');
+    else if (supabaseConfigured) note.replaceChildren('Using the built-in offline coach · ', h('a', { href: 'login.html' }, 'Sign in for AI replies'));
+    else note.replaceChildren('Using the built-in offline coach. Replies are written in this browser.');
+  };
+  showMode(false);
   void (async () => {
     if (!supabaseConfigured) return;
     try {
       const { supabase } = await import('./auth.js');
       const { data: { session } } = await supabase.auth.getSession();
-      if (session) { mode.textContent = 'AI coach'; mode.dataset.mode = 'ai'; }
+      showMode(Boolean(session));
+      supabase.auth.onAuthStateChange((_event, next) => showMode(Boolean(next)));
     } catch { /* Stays in offline mode. */ }
   })();
 }

@@ -1,7 +1,7 @@
 import { supabaseConfigured } from './config.js';
 import { extractCards } from './card-maker.js';
 import { getState, update } from './store.js';
-import { $, confirmDialog, h, toast } from './ui.js';
+import { $, confirmDialog, h, saved, toast } from './ui.js';
 
 // Notes and spaced-repetition flashcards for the Focus page.
 // Flashcards are made automatically from whatever is in a note (see card-maker.js).
@@ -286,7 +286,7 @@ export function initNotes() {
         meta.append(' · ', link);
       }
     };
-    function queueSave() {
+    function queueSave(delay = 400) {
       status.textContent = 'Saving…';
       window.clearTimeout(saveTimer);
       saveTimer = window.setTimeout(() => {
@@ -296,8 +296,17 @@ export function initNotes() {
         renderCardPanel();
         renderList();
         document.dispatchEvent(new CustomEvent('cards-changed'));
-      }, 400);
+      }, delay);
     }
+    // Notes save as you type; Ctrl/Cmd+S or Ctrl/Cmd+Enter saves right away and confirms it.
+    const saveShortcut = event => {
+      if (!(event.ctrlKey || event.metaKey) || !(event.key === 's' || event.key === 'S' || event.key === 'Enter')) return;
+      event.preventDefault();
+      queueSave(0);
+      saved('Note saved.', { duration: 2000 });
+    };
+    title.addEventListener('keydown', saveShortcut);
+    body.addEventListener('keydown', saveShortcut);
     title.addEventListener('input', queueSave);
     body.addEventListener('input', () => { queueSave(); updateMeta(); });
     body.addEventListener('paste', () => window.setTimeout(() => {

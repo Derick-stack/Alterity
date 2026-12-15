@@ -3,6 +3,7 @@ import { isScheduled, parseHabitDate } from '../habit-utils.js';
 import { EQUIPMENT_LABELS } from '../fitness.js';
 import { $, $$, h, toast } from '../ui.js';
 import { mountNadir } from '../nadir.js';
+import { announceWorkout } from '../workout-habit.js';
 
 const verses = [
   ['Trust in the LORD with all thine heart; and lean not unto thine own understanding.', 'Proverbs 3:5'],
@@ -68,10 +69,15 @@ export function initHome() {
     event.preventDefault();
     const minutes = Number.parseInt($('#workoutMinutes').value, 10);
     if (!minutes || minutes < 1) return;
-    recordWorkout($('#workoutName').textContent, minutes);
-    $('#workout-log-status').textContent = 'Workout saved on this device.';
+    const when = new Date();
+    when.setDate(when.getDate() - Number($('#workoutWhen').value || 0));
+    const date = getDayKey(when);
+    recordWorkout($('#workoutName').textContent, minutes, date);
+    const yesterday = date !== getDayKey();
+    $('#workout-log-status').textContent = yesterday ? 'Workout logged for yesterday.' : 'Workout logged.';
     $('#workoutMinutes').value = '';
-    toast('Workout logged.');
+    $('#workoutWhen').value = '0';
+    announceWorkout(yesterday ? `${minutes}-minute workout logged for yesterday.` : `${minutes}-minute workout logged.`, date);
   });
 
   const challengeButton = $('#chalBtn');

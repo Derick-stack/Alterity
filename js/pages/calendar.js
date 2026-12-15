@@ -1,5 +1,5 @@
 import { addCalendarEvent, getDayKey, getState, update, updateCalendarEvent } from '../store.js';
-import { $, $$, confirmDialog, h, toast } from '../ui.js';
+import { $, $$, confirmDialog, h, saved, toast } from '../ui.js';
 import { addDays, dateKey, dayCodes, fromKey, occursOn, parseICS, routinesForDate, serializeICS, startOfWeek } from '../calendar-utils.js';
 
 const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -264,7 +264,7 @@ export function initCalendar() {
       if (existing) updateCalendarEvent(existing.id, savedEvent);
       else addCalendarEvent(savedEvent);
       dialog.close();
-      toast(reminder.checked && !reminderEnabled ? 'Event saved; browser notifications were unavailable or not allowed.' : 'Calendar event saved.');
+      if (reminder.checked && !reminderEnabled) toast('Event saved; browser notifications were unavailable or not allowed.'); else saved(existing ? 'Event updated.' : 'Event saved.');
       render();
     });
     dialog.addEventListener('close', () => dialog.remove(), { once: true });

@@ -1,5 +1,5 @@
 import { addCalendarEvent, getDayKey, getState, subscribe } from '../store.js';
-import { $, h, toast } from '../ui.js';
+import { $, h, saved, toast } from '../ui.js';
 
 export function initStart() {
   const checklist = [
@@ -34,7 +34,7 @@ export function initStart() {
     if (!title || !date) return;
     addCalendarEvent({ title, date, type: $('#event-type').value });
     $('#event-title').value = '';
-    toast('Calendar event saved.');
+    saved('Event saved.');
     render();
   });
   $('#event-date').value = getDayKey();

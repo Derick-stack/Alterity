@@ -11,9 +11,11 @@ export async function initAuthHeader() {
   if (!bar) return;
   const area = h('div', { id: 'auth-controls', class: 'auth-controls', 'aria-live': 'polite' });
   bar.append(area);
-  const renderGuest = () => area.replaceChildren(h('a', { class: 'btn auth-link', href: 'login.html' }, 'Sign in / Sync'));
+  // Other modules (save toasts, NADIR) read this to say where data goes.
+  const renderGuest = () => { delete document.documentElement.dataset.account; area.replaceChildren(h('a', { class: 'btn auth-link', href: 'login.html' }, 'Sign in / Sync')); };
   const renderSignedIn = user => {
     currentUser = user;
+    document.documentElement.dataset.account = 'signed-in';
     const name = user.user_metadata?.display_name || user.email || 'Account';
     const initial = name.trim().charAt(0).toUpperCase() || 'A';
     const signout = h('button', { type: 'button', class: 'ghost auth-signout' }, 'Sign out');
