@@ -36,7 +36,7 @@ const defaults = () => ({
   workoutRoutines: [],
   workoutSessions: [],
   workoutPosts: [],
-  workoutPrefs: { sound: false, vibration: false, equipment: 'gym' },
+  workoutPrefs: { sound: false, vibration: false, equipment: 'gym', unit: 'kg', warmUp: true },
   devotionalRead: {},
   prayer: {},
   faithPlan: { planId: '', startDate: '', completedDays: [] },
@@ -207,7 +207,7 @@ function migrate(value) {
     };
   });
   const workoutPrefs = { ...defaults().workoutPrefs, ...objectOrEmpty(next.workoutPrefs) };
-  next.workoutPrefs = { sound: Boolean(workoutPrefs.sound), vibration: Boolean(workoutPrefs.vibration), equipment: ['gym', 'dumbbells', 'bodyweight'].includes(workoutPrefs.equipment) ? workoutPrefs.equipment : 'gym' };
+  next.workoutPrefs = { sound: Boolean(workoutPrefs.sound), vibration: Boolean(workoutPrefs.vibration), equipment: ['gym', 'dumbbells', 'bodyweight'].includes(workoutPrefs.equipment) ? workoutPrefs.equipment : 'gym', unit: workoutPrefs.unit === 'lb' ? 'lb' : 'kg', warmUp: workoutPrefs.warmUp !== false };
   next.devotionalRead = objectOrEmpty(next.devotionalRead);
   next.prayer = objectOrEmpty(next.prayer);
   next.faithPlan = { ...defaults().faithPlan, ...objectOrEmpty(next.faithPlan), completedDays: arrayOrEmpty(next.faithPlan?.completedDays) };
@@ -342,6 +342,13 @@ export function logHabit(id, status, note = '', date = getDayKey()) {
   return true;
 }
 
+export function clearHabitLog(id, date = getDayKey()) {
+  return update(draft => {
+    if (draft.habitLogs[date]) delete draft.habitLogs[date][id];
+    if (draft.habits[date]) draft.habits[date][id] = false;
+  });
+}
+
 export function useHabitFreeze(id, date = getDayKey()) {
   const parsed = new Date(`${date}T12:00:00`);
   parsed.setDate(parsed.getDate() - ((parsed.getDay() + 6) % 7));
@@ -423,6 +430,7 @@ export function finishOnboarding(preferences = {}, skipped = false) {
     }
     if (preferences.workoutExperience) draft.workoutExperience = preferences.workoutExperience;
     if (preferences.workoutDays) draft.workoutDays = preferences.workoutDays;
+    if (['bodyweight', 'dumbbells', 'gym'].includes(preferences.equipment)) draft.workoutPrefs.equipment = preferences.equipment;
     if (preferences.reminders) draft.reminders = { ...draft.reminders, ...preferences.reminders };
     draft.onboarding = { completed: true, skipped, startedAt: draft.onboarding.startedAt || Date.now() };
   });
@@ -480,10 +488,46 @@ export function clearData() {
   return previous;
 }
 
-export function restoreData(value) {
-  state = migrate(value);
-  persist();
+const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+// Backups are untrusted files: copy only plain JSON data, drop prototype-polluting keys,
+// cap depth and string length, and keep only the top-level keys Lassitude knows.
+function sanitizeImport(value, depth = 0) {
+  if (depth > 12) return undefined;
+  if (typeof value === 'string') return value.slice(0, 20000);
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value === 'boolean' || value === null) return value;
+  if (Array.isArray(value)) return value.slice(0, 5000).map(item => sanitizeImport(item, depth + 1)).filter(item => item !== undefined);
+  if (typeof value !== 'object') return undefined;
+  const result = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (BLOCKED_KEYS.has(key)) continue;
+    const clean = sanitizeImport(item, depth + 1);
+    if (clean !== undefined) result[key] = clean;
+  }
+  return result;
+}
+
+export function validateBackup(value) {
+  const clean = sanitizeImport(value);
+  if (!clean || typeof clean !== 'object' || Array.isArray(clean)) return null;
+  const known = new Set([...Object.keys(defaults()), 'avatar']);
+  const kept = Object.fromEntries(Object.entries(clean).filter(([key]) => known.has(key)));
+  return Object.keys(kept).length ? kept : null;
+}
+
+export function restoreData(value, keepAccountLink = true) {
+  const previous = state;
+  // Keep this browser's account link so restoring a backup does not silently stop cloud sync.
+  // Undo passes false to put back exactly what was there.
+  state = migrate(keepAccountLink ? { ...value, accountSync: previous.accountSync } : value);
+  if (!persist()) {
+    state = previous;
+    persist();
+    return false;
+  }
   listeners.forEach(listener => listener(state));
+  return true;
 }
 
 export function exportData() {

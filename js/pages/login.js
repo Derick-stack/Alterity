@@ -115,7 +115,12 @@ export function initLogin() {
   function updateStrength() {
     const password = $('#signup-password').value;
     const rules = passwordRules(password);
-    $$('#password-rules [data-rule]').forEach(item => item.classList.toggle('met', rules[item.dataset.rule]));
+    $$('#password-rules [data-rule]').forEach(item => {
+      const met = Boolean(rules[item.dataset.rule]);
+      item.classList.toggle('met', met);
+      const state = item.querySelector('[data-rule-state]');
+      if (state) state.textContent = met ? ' (met)' : ' (not met yet)';
+    });
     const score = !password ? 0 : !rules.length ? 1 : 1 + Object.values(rules).filter(Boolean).length;
     const labels = ['', 'Too short', 'Okay', 'Good', 'Strong'];
     const meter = $('#password-meter');
@@ -200,7 +205,10 @@ export function initLogin() {
     hideMessages();
     const emailInput = $('#signup-email');
     const passwordInput = $('#signup-password');
-    const valid = [validateEmail(emailInput), validatePassword(passwordInput, 10)].every(Boolean);
+    const ageInput = $('#signup-age');
+    const ageOk = ageInput.checked;
+    if (ageOk) clearFieldError(ageInput); else setFieldError(ageInput, 'Confirm your age and agree to the Terms to create an account.');
+    const valid = [validateEmail(emailInput), validatePassword(passwordInput, 10), ageOk].every(Boolean);
     if (!valid) return focusFirstInvalid(forms.signup);
     await withBusy(submitButton(forms.signup), 'Creating account…', async () => {
       const api = await getAuth();

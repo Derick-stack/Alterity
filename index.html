@@ -2,21 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net; frame-src https://open.spotify.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src https://open.spotify.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Lassitude: a private daily routine for faith, fitness and focus.">
 <title>Home · Lassitude</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style-luxury.css">
 <script type="module" src="js/app.js"></script>
 </head>
 <body data-page="home">
 <header id="site-header"></header>
 <main class="wrap">
-<section class="hero hero-dashboard" data-tour="dashboard"><div class="hero-copy"><h1 id="greet">Lassitude</h1><p>One daily routine for faith, fitness and focus.</p><p id="dashboard-priorities"></p><div class="stats" aria-label="Your progress"><span>XP <b data-stat="xp" aria-live="polite">0</b></span><span>Level <b data-stat="level">1</b></span><span>Streak <b data-stat="streak">0</b> days</span></div></div><div class="today-ring" data-today-ring role="progressbar" aria-label="Today’s habits completed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div><strong data-ring-percent>0%</strong><span data-ring-label>0 of 4 habits</span></div></div></section>
+<section class="hero hero-dashboard" data-tour="dashboard"><div class="hero-copy"><h1 id="greet">Lassitude</h1><p>One daily routine for faith, fitness and focus.</p><p id="dashboard-priorities"></p><div class="stats" aria-label="Your progress"><span>XP <b data-stat="xp" aria-live="polite">0</b></span><span>Level <b data-stat="level">1</b></span><span>Streak <b data-stat="streak">0</b> days</span></div><div id="quick-habits" class="quick-habits"></div></div><div class="today-ring" data-today-ring role="progressbar" aria-label="Today’s habits completed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div><strong data-ring-percent>0%</strong><span data-ring-label>0 of 4 habits</span></div></div></section>
 <div class="grid">
 <section class="card" id="devotional" data-tour="devotional"><h2>Today’s devotional</h2><p class="big" id="verse"></p><small id="verseRef"></small><p id="devotionalReflection">Reflection: What is one small good thing you can practice today?</p><p id="devotionalPrayer">Prayer prompt: Ask for patience and strength for today’s next step.</p><button id="newVerse" class="ghost">Another verse</button><button id="devotional-read">Mark devotional complete</button><small id="devotional-status" aria-live="polite"></small></section>
 <section class="card"><h2>Motivation</h2><p class="big" id="quote"></p><button id="newQuote" class="ghost">Another quote</button></section>

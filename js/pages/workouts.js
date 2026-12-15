@@ -3,6 +3,7 @@ import { $, $$, confirmDialog, h, toast } from '../ui.js';
 import { initWorship } from '../worship.js';
 import { initWorkoutCoach } from '../workout-coach.js';
 import { MUSCLE_GROUPS } from '../workout-plan.js';
+import { EQUIPMENT_LABELS, WARM_UP, bestSet, compareScores, describeBest, formCues, formatSet, formatVolume, fromDisplayWeight, toDisplayWeight, weightUnit } from '../fitness.js';
 
 const weekdays = [['Sun', 0], ['Mon', 1], ['Tue', 2], ['Wed', 3], ['Thu', 4], ['Fri', 5], ['Sat', 6]];
 // Exercises: [id, sets, reps, unit, rest seconds]
@@ -22,12 +23,13 @@ export function initWorkouts() {
   let restTimer = null;
   let restEndsAt = 0;
   let photoData = '';
+  const PHOTO_BUDGET = 2_500_000;
   let muscleGroup = '';
   const routineSelect = $('#routine-select');
   const libraryList = $('#exercise-library');
 
   void initWorship();
-  const coach = initWorkoutCoach({ getLibrary: () => library, programs, startRoutine, showGroup, onPlanChanged });
+  const coach = initWorkoutCoach({ getLibrary: () => library, programs, startRoutine, showGroup, onPlanChanged, quickStart });
   renderMuscleGroups();
   loadLibrary();
   renderPrograms();
@@ -150,10 +152,40 @@ export function initWorkouts() {
   function renderPrograms() {
     const list = $('#program-list');
     list.replaceChildren(...programs.map(program => {
-      const button = h('button', { type: 'button', class: 'program-use' }, 'Equip');
+      const button = h('button', { type: 'button', class: 'program-use' }, 'Preview and equip');
       button.addEventListener('click', () => coach.equipProgram(program));
-      return h('article', { class: 'program-item' }, h('h3', {}, program.title), h('p', {}, program.description), h('small', {}, `${program.parts.reduce((count, part) => count + part.exercises.length, 0)} movements`), button);
+      return h('article', { class: 'program-item' }, h('h3', {}, program.title), h('p', {}, program.description), h('small', {}, programSize(program)), button);
     }));
+  }
+
+  function programSize(program) {
+    const days = new Set(program.parts.flatMap(part => part.days)).size;
+    const movements = program.parts.reduce((count, part) => count + part.exercises.length, 0);
+    if (program.parts.length > 1) return `${program.parts.length}-day split · ${movements} movements across ${program.parts.length} workouts, ${days} days a week`;
+    return `${days} days a week · the same ${movements}-movement workout each day`;
+  }
+
+  // One tap to a sensible beginner session that matches the equipment setting, without touching the weekly plan.
+  function quickStart() {
+    const state = getState();
+    const equipment = state.workoutPrefs.equipment;
+    const push = state.workoutExperience === 'beginner' ? 'knee-push-up' : 'push-up';
+    const sets = {
+      bodyweight: [['squat', 3, 12], [push, 3, 8], ['glute-bridge', 3, 12], ['reverse-lunge', 2, 8], ['plank', 3, 20, 'seconds']],
+      dumbbells: [['goblet-squat', 3, 10], ['db-bench-press', 3, 10], ['one-arm-db-row', 3, 10], ['romanian-deadlift', 3, 10], ['plank', 3, 25, 'seconds']],
+      gym: [['leg-press', 3, 10], ['db-bench-press', 3, 10], ['seated-cable-row', 3, 10], ['romanian-deadlift', 3, 10], ['plank', 3, 30, 'seconds']]
+    }[equipment] || [];
+    const title = `Quick full-body workout (${EQUIPMENT_LABELS[equipment].toLowerCase()})`;
+    const exercises = sets.map(([id, setCount, reps, unit = 'reps']) => ({ id, name: '', sets: setCount, reps, unit, weight: 0, rest: unit === 'seconds' ? 30 : 75, notes: '' }));
+    const existing = state.workoutRoutines.find(routine => routine.quickStart && routine.title === title);
+    const id = existing?.id || `routine-${crypto.randomUUID()}`;
+    update(draftState => {
+      const routine = { id, title, days: [], active: false, quickStart: true, exercises };
+      const index = draftState.workoutRoutines.findIndex(item => item.id === id);
+      if (index >= 0) draftState.workoutRoutines[index] = routine; else draftState.workoutRoutines.push(routine);
+    });
+    renderRoutineSelect();
+    startRoutine(id);
   }
 
   function renderRoutineSelect() {
@@ -175,7 +207,7 @@ export function initWorkouts() {
     $('#routine-days').replaceChildren(...weekdays.map(([label, value]) => {
       const checkbox = h('input', { type: 'checkbox', name: 'routine-day', value, checked: draft.days.includes(value) });
       checkbox.addEventListener('change', () => { draft.days = $$('input[name="routine-day"]:checked', $('#routine-days')).map(input => Number(input.value)); });
-      return h('label', { class: 'choice' }, checkbox, h('span', {}, label));
+      return h('label', { class: 'day-pill' }, checkbox, h('span', {}, label));
     }));
     $('#routine-summary').textContent = `${draft.days.length ? draft.days.map(day => weekdays.find(item => item[1] === day)?.[0]).join(', ') : 'No scheduled days'} · ${draft.exercises.length} exercises`;
     $('#routine-active').checked = draft.active !== false;
@@ -193,9 +225,15 @@ export function initWorkouts() {
       const row = h('li', { class: 'routine-exercise', draggable: true });
       const title = h('div', { class: 'routine-exercise-title' }, h('strong', {}, exercise?.name || item.name || item.id), h('small', {}, exercise ? `${exercise.muscle} · ${exercise.equipment}` : 'Your own exercise'));
       const controls = h('div', { class: 'routine-exercise-controls' });
-      for (const [key, label, type, min, max] of [['sets', 'Sets', 'number', 1, 20], ['reps', 'Target', 'number', 1, 300], ['weight', 'Weight', 'number', 0, 999], ['rest', 'Rest seconds', 'number', 0, 900]]) {
-        const input = h('input', { type, min, max, step: key === 'weight' ? '0.5' : '1', value: item[key], 'aria-label': `${label} for ${exercise?.name || item.name || item.id}` });
-        input.addEventListener('change', () => { item[key] = Math.max(Number(min), Number(input.value) || 0); input.value = String(item[key]); $('#routine-status').textContent = 'Unsaved changes.'; });
+      for (const [key, label, type, min, max] of [['sets', 'Sets', 'number', 1, 20], ['reps', 'Target', 'number', 1, 300], ['weight', `Weight (${weightUnit()})`, 'number', 0, 2000], ['rest', 'Rest seconds', 'number', 0, 900]]) {
+        const isWeight = key === 'weight';
+        const input = h('input', { type, min, max, step: isWeight ? '0.5' : '1', value: isWeight ? toDisplayWeight(item.weight) : item[key], 'aria-label': `${label} for ${exercise?.name || item.name || item.id}` });
+        input.addEventListener('change', () => {
+          const value = Math.max(Number(min), Number(input.value) || 0);
+          item[key] = isWeight ? fromDisplayWeight(value) : value;
+          input.value = String(isWeight ? toDisplayWeight(item.weight) : item[key]);
+          $('#routine-status').textContent = 'Unsaved changes.';
+        });
         controls.append(h('label', {}, h('span', {}, label), input));
       }
       const unit = h('select', { 'aria-label': `Target unit for ${exercise?.name || item.name || item.id}` }, [h('option', { value: 'reps', selected: (item.unit || 'reps') === 'reps' }, 'Reps'), h('option', { value: 'seconds', selected: item.unit === 'seconds' }, 'Seconds')]);
@@ -272,7 +310,7 @@ export function initWorkouts() {
       $('#routine-status').textContent = 'Save a routine with at least one exercise before starting.';
       return;
     }
-    activeRun = { id: `session-${crypto.randomUUID()}`, routineId: draft.id, title: draft.title, startedAt: Date.now(), index: 0, exercises: draft.exercises.map(item => ({ ...item, plannedSets: item.sets, sets: [] })) };
+    activeRun = { id: `session-${crypto.randomUUID()}`, routineId: draft.id, title: draft.title, startedAt: Date.now(), index: 0, warmUp: getState().workoutPrefs.warmUp, exercises: draft.exercises.map(item => ({ ...item, plannedSets: item.sets, sets: [] })) };
     $('#active-workout').hidden = false;
     $('#session-summary').hidden = true;
     $('#session-title').textContent = draft.title;
@@ -280,16 +318,41 @@ export function initWorkouts() {
     $('#active-workout').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
+  function renderWarmUp(stage) {
+    const begin = h('button', { type: 'button' }, 'Start 2-minute timer');
+    const skip = h('button', { type: 'button', class: 'ghost' }, 'Skip warm-up');
+    const done = () => { window.clearInterval(restTimer); restTimer = null; activeRun.warmUp = false; renderSessionStage(); };
+    skip.addEventListener('click', done);
+    begin.addEventListener('click', () => {
+      const time = h('div', { class: 'time', role: 'timer', 'aria-live': 'off' }, '02:00');
+      begin.replaceWith(time);
+      skip.textContent = 'I’m warmed up';
+      restEndsAt = Date.now() + 120000;
+      restTimer = window.setInterval(() => {
+        const left = Math.max(0, Math.ceil((restEndsAt - Date.now()) / 1000));
+        time.textContent = formatClock(left);
+        if (!left) { playRestCue(); done(); }
+      }, 250);
+    });
+    stage.replaceChildren(h('p', { class: 'eyebrow' }, 'Before you start'), h('h3', {}, 'Warm up for 2 minutes'),
+      h('p', {}, 'Warm muscles and joints move better and are less likely to get hurt. Go easy; this should feel light.'),
+      h('ul', { class: 'form-cues' }, WARM_UP.map(step => h('li', {}, step))), h('div', { class: 'dialog-actions' }, begin, skip));
+  }
+
   function renderSessionStage() {
     if (!activeRun) return;
     const stage = $('#session-stage');
+    if (activeRun.warmUp) { renderWarmUp(stage); return; }
     const entry = activeRun.exercises[activeRun.index];
     const exercise = library.find(item => item.id === entry.id);
     const previous = getState().workoutSessions.find(session => session.exercises?.some(item => item.id === entry.id));
     const prior = previous?.exercises?.find(item => item.id === entry.id);
     stage.replaceChildren();
-    const previousText = prior?.sets?.length ? `Previous: ${prior.sets.map(set => `${set.reps} ${set.unit === 'seconds' ? 'sec' : 'reps'} × ${set.weight} kg`).join(', ')}` : 'No previous sets logged for this exercise.';
-    stage.append(h('p', { class: 'eyebrow' }, `Exercise ${activeRun.index + 1} of ${activeRun.exercises.length}`), h('h3', {}, exercise?.name || entry.name || entry.id), h('p', {}, exercise?.instructions || ''), h('p', { class: 'previous-set' }, previousText), h('p', {}, `Set ${entry.sets.length + 1} of ${entry.plannedSets} · Target ${entry.reps} ${entry.unit === 'seconds' ? 'seconds' : 'reps'}`));
+    const previousText = prior?.sets?.length ? `Last time (${previous.date}): ${prior.sets.map(formatSet).join(', ')}` : 'No previous sets logged for this exercise.';
+    const cues = formCues(exercise || { id: entry.id, name: entry.name });
+    stage.append(...[h('p', { class: 'eyebrow' }, `Exercise ${activeRun.index + 1} of ${activeRun.exercises.length}`), h('h3', {}, exercise?.name || entry.name || entry.id), h('p', {}, exercise?.instructions || ''),
+      cues.length ? h('details', { class: 'form-cue-box', open: activeRun.index === 0 && !entry.sets.length }, h('summary', {}, 'Form cues'), h('ul', { class: 'form-cues' }, cues.map(cue => h('li', {}, cue)))) : null,
+      h('p', { class: 'previous-set' }, previousText), h('p', {}, `Set ${entry.sets.length + 1} of ${entry.plannedSets} · Target ${entry.reps} ${entry.unit === 'seconds' ? 'seconds' : 'reps'}`)].filter(Boolean));
     const sound = h('input', { type: 'checkbox', checked: getState().workoutPrefs.sound });
     const vibration = h('input', { type: 'checkbox', checked: getState().workoutPrefs.vibration });
     sound.addEventListener('change', () => update(state => { state.workoutPrefs.sound = sound.checked; }));
@@ -297,13 +360,15 @@ export function initWorkouts() {
     stage.append(h('div', { class: 'session-options' }, h('label', { class: 'choice' }, sound, h('span', {}, 'Rest sound')), h('label', { class: 'choice' }, vibration, h('span', {}, 'Vibrate'))));
     if (entry.sets.length < entry.plannedSets) {
       const form = h('form', { class: 'set-log-form' });
-      const reps = h('input', { type: 'number', min: '1', max: '300', value: entry.reps, required: true });
-      const weight = h('input', { type: 'number', min: '0', max: '999', step: '0.5', value: entry.weight, required: true });
-      form.append(h('label', {}, h('span', {}, entry.unit === 'seconds' ? 'Seconds completed' : 'Reps completed'), reps), h('label', {}, h('span', {}, 'Weight (kg)'), weight), h('button', { type: 'submit' }, 'Log set'));
+      // Start from what was done in the same set last time, so progress is one small change away.
+      const lastSet = prior?.sets?.[entry.sets.length] || prior?.sets?.at(-1);
+      const reps = h('input', { type: 'number', min: '1', max: '300', value: lastSet?.reps || entry.reps, required: true });
+      const weight = h('input', { type: 'number', min: '0', max: '2000', step: '0.5', value: toDisplayWeight(lastSet ? lastSet.weight : entry.weight), required: true });
+      form.append(h('label', {}, h('span', {}, entry.unit === 'seconds' ? 'Seconds completed' : 'Reps completed'), reps), h('label', {}, h('span', {}, `Weight (${weightUnit()}, 0 for bodyweight)`), weight), h('button', { type: 'submit' }, 'Log set'));
       form.addEventListener('submit', event => {
         event.preventDefault();
         const repsValue = Number.parseInt(reps.value, 10);
-        const weightValue = Number(weight.value);
+        const weightValue = fromDisplayWeight(weight.value);
         if (repsValue < 1 || !Number.isFinite(weightValue) || weightValue < 0) return;
         entry.sets.push({ reps: repsValue, weight: weightValue, unit: entry.unit || 'reps', completedAt: Date.now() });
         if (entry.sets.length < entry.plannedSets) startRest(entry.rest);
@@ -374,10 +439,10 @@ export function initWorkouts() {
     const exerciseEntries = activeRun.exercises.filter(item => item.sets.length).map(item => ({ id: item.id, name: library.find(exercise => exercise.id === item.id)?.name || item.name || item.id, muscle: library.find(exercise => exercise.id === item.id)?.muscle || 'Other', unit: item.unit || 'reps', sets: item.sets }));
     const volume = exerciseEntries.reduce((sum, exercise) => sum + exercise.sets.reduce((subtotal, set) => subtotal + set.reps * set.weight, 0), 0);
     const prs = exerciseEntries.filter(exercise => {
-      const previousBest = getState().workoutSessions.flatMap(session => session.exercises || []).filter(item => item.id === exercise.id).flatMap(item => item.sets || []).reduce((best, set) => Math.max(best, set.reps * set.weight), 0);
-      const currentBest = exercise.sets.reduce((best, set) => Math.max(best, set.reps * set.weight), 0);
-      return currentBest > 0 && currentBest > previousBest;
-    }).map(exercise => exercise.name);
+      const previous = bestSet(getState().workoutSessions.flatMap(session => session.exercises || []).filter(item => item.id === exercise.id).flatMap(item => item.sets || []));
+      const current = bestSet(exercise.sets);
+      return current && (!previous || compareScores(current.score, previous.score) > 0);
+    }).map(exercise => `${exercise.name} (${describeBest(bestSet(exercise.sets).set)})`);
     const session = { id: activeRun.id, routineId: activeRun.routineId, title: activeRun.title, date: getDayKey(new Date(activeRun.startedAt)), startedAt: activeRun.startedAt, finishedAt, durationSeconds: Math.max(1, Math.round((finishedAt - activeRun.startedAt) / 1000)), volume, prs, exercises: exerciseEntries };
     update(state => {
       state.workoutSessions.unshift(session);
@@ -397,7 +462,7 @@ export function initWorkouts() {
     const summary = $('#session-summary');
     summary.hidden = false;
     summary.className = 'workout-section session-summary';
-    summary.replaceChildren(h('h2', {}, 'Workout complete'), h('p', {}, `${Math.max(1, Math.round(session.durationSeconds / 60))} min · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'} · ${session.volume ? `${formatNumber(session.volume)} kg total volume` : 'bodyweight session'}`), h('p', {}, session.prs.length ? `New best set volume: ${session.prs.join(', ')}` : 'No new best set today. Consistency counts.'), h('button', { type: 'button', class: 'ghost' }, 'Dismiss'));
+    summary.replaceChildren(h('h2', {}, 'Workout complete'), h('p', {}, `${Math.max(1, Math.round(session.durationSeconds / 60))} min · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'} · ${session.volume ? `${formatVolume(session.volume)} total volume` : `${totalReps(session)} total reps (bodyweight)`}`), h('p', {}, session.prs.length ? `New personal best: ${session.prs.join(', ')}` : 'No new best set today. Consistency counts.'), h('button', { type: 'button', class: 'ghost' }, 'Dismiss'));
     summary.querySelector('button').addEventListener('click', () => { summary.hidden = true; });
     summary.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
@@ -408,11 +473,13 @@ export function initWorkouts() {
     const weekAgo = Date.now() - 7 * 86400000;
     const recent = sessions.filter(session => session.startedAt >= weekAgo);
     const recentVolume = recent.reduce((sum, session) => sum + (session.volume || 0), 0);
-    $('#history-summary').replaceChildren(h('div', { class: 'history-stat' }, h('strong', {}, String(recent.length)), h('span', {}, 'sessions this week')), h('div', { class: 'history-stat' }, h('strong', {}, `${formatNumber(recentVolume)} kg`), h('span', {}, 'volume this week')), h('div', { class: 'history-stat' }, h('strong', {}, String(sessions.length)), h('span', {}, 'saved sessions')));
+    const recentReps = recent.reduce((sum, session) => sum + totalReps(session), 0);
+    $('#history-summary').replaceChildren(h('div', { class: 'history-stat' }, h('strong', {}, String(recent.length)), h('span', {}, 'sessions this week')),
+      recentVolume || !recentReps ? h('div', { class: 'history-stat' }, h('strong', {}, formatVolume(recentVolume)), h('span', {}, 'volume this week')) : h('div', { class: 'history-stat' }, h('strong', {}, String(recentReps)), h('span', {}, 'bodyweight reps this week')), h('div', { class: 'history-stat' }, h('strong', {}, String(sessions.length)), h('span', {}, 'saved sessions')));
     const list = $('#session-history');
     list.replaceChildren();
     if (!sessions.length) list.append(h('li', { class: 'empty' }, 'No finished workouts yet. Start a routine above to build your history.'));
-    sessions.slice(0, 20).forEach(session => list.append(h('li', {}, h('div', {}, h('strong', {}, session.title), h('span', {}, `${session.date} · ${Math.max(1, Math.round(session.durationSeconds / 60))} min · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'}`)), h('span', {}, session.volume ? `${formatNumber(session.volume)} kg` : 'Bodyweight'))));
+    sessions.slice(0, 20).forEach(session => list.append(h('li', {}, h('div', {}, h('strong', {}, session.title), h('span', {}, `${session.date} · ${Math.max(1, Math.round(session.durationSeconds / 60))} min · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'}`)), h('span', {}, session.volume ? formatVolume(session.volume) : `Bodyweight · ${totalReps(session)} reps`))));
     const groups = new Map();
     sessions.forEach(session => (session.exercises || []).forEach(exercise => {
       const volume = exercise.sets.reduce((sum, set) => sum + set.reps * set.weight, 0);
@@ -422,17 +489,17 @@ export function initWorkouts() {
     const volumeList = $('#muscle-volume');
     volumeList.replaceChildren();
     if (!groups.size) volumeList.append(h('li', { class: 'empty' }, 'Muscle-group volume appears after weighted sets are saved.'));
-    [...groups].sort((a, b) => b[1] - a[1]).forEach(([muscle, volume]) => volumeList.append(h('li', {}, h('span', {}, muscle), h('div', { class: 'meter', role: 'img', 'aria-label': `${muscle}: ${formatNumber(volume)} kilograms` }, h('div', { style: `width:${Math.min(100, volume / maxVolume * 100)}%` })), h('span', {}, `${formatNumber(volume)} kg`))));
+    [...groups].sort((a, b) => b[1] - a[1]).forEach(([muscle, volume]) => volumeList.append(h('li', {}, h('span', {}, muscle), h('div', { class: 'meter', role: 'img', 'aria-label': `${muscle}: ${formatVolume(volume)}` }, h('div', { style: `width:${Math.min(100, volume / maxVolume * 100)}%` })), h('span', {}, formatVolume(volume)))));
     const bests = new Map();
-    sessions.forEach(session => (session.exercises || []).forEach(exercise => exercise.sets.forEach(set => {
-      const score = set.reps * set.weight;
+    sessions.forEach(session => (session.exercises || []).forEach(exercise => {
+      const best = bestSet(exercise.sets);
       const prior = bests.get(exercise.id);
-      if (!prior || score > prior.score) bests.set(exercise.id, { name: exercise.name, score, reps: set.reps, weight: set.weight });
-    })));
+      if (best && (!prior || compareScores(best.score, prior.score) > 0)) bests.set(exercise.id, { name: exercise.name, ...best, date: session.date });
+    }));
     const records = $('#personal-records');
     records.replaceChildren();
-    if (!bests.size) records.append(h('li', { class: 'empty' }, 'Personal bests appear after you log weighted sets.'));
-    [...bests.values()].sort((a, b) => b.score - a.score).slice(0, 10).forEach(record => records.append(h('li', {}, h('span', {}, record.name), h('span', {}, `${record.reps} reps · ${record.weight} kg`))));
+    if (!bests.size) records.append(h('li', { class: 'empty' }, 'Personal bests appear after you log sets: heaviest weight, or most reps and longest holds for bodyweight moves.'));
+    [...bests.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10).forEach(record => records.append(h('li', {}, h('span', {}, record.name), h('span', {}, describeBest(record.set)))));
   }
 
   function latestPostExercises() {
@@ -451,8 +518,9 @@ export function initWorkouts() {
     const preview = $('#post-photo-preview');
     preview.replaceChildren();
     if (!file) return;
-    if (!file.type.startsWith('image/') || file.size > 8 * 1024 * 1024) {
-      $('#post-status').textContent = 'Choose an image under 8 MB.';
+    // Only plain bitmaps: SVG can carry script. Redrawing on a canvas below also drops EXIF data such as GPS location.
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
+      $('#post-status').textContent = 'Choose a JPEG, PNG or WebP image under 8 MB.';
       event.target.value = '';
       return;
     }
@@ -480,8 +548,18 @@ export function initWorkouts() {
     const todaySession = getState().workoutSessions.find(session => session.date === getDayKey());
     const exercises = (todaySession?.exercises || []).filter(exercise => selectedIds.includes(exercise.id)).map(exercise => ({ id: exercise.id, name: exercise.name, sets: exercise.sets }));
     if (!text && !exercises.length && !photoData) { $('#post-status').textContent = 'Add a note, select a session exercise, or attach a photo.'; return; }
+    // Browser storage holds about 5 MB for the whole app, so photos share a fixed budget.
+    const photoBytes = getState().workoutPosts.reduce((sum, item) => sum + (item.photo?.length || 0), 0);
+    if (photoData && photoBytes + photoData.length > PHOTO_BUDGET) {
+      $('#post-status').textContent = 'Photo storage is full. Delete an older post with a photo, or save this one without the photo.';
+      return;
+    }
     const post = { id: `post-${crypto.randomUUID()}`, date: getDayKey(), text, mood: $('#post-mood').value, energy: Number($('#post-energy').value), exercises, photo: photoData, private: true };
-    update(state => state.workoutPosts.unshift(post));
+    if (!update(state => state.workoutPosts.unshift(post))) {
+      update(state => { state.workoutPosts = state.workoutPosts.filter(item => item.id !== post.id); });
+      $('#post-status').textContent = 'This browser’s storage is full, so the post was not saved. Export a backup and delete older photos or data, then try again.';
+      return;
+    }
     $('#post-text').value = '';
     $('#post-photo').value = '';
     photoData = '';
@@ -502,7 +580,7 @@ export function initWorkouts() {
       const article = h('li', { class: 'workout-post' }, h('div', {}, h('strong', {}, `${post.date} · Private`), h('span', {}, `${post.mood} mood · energy ${post.energy}/10`)));
       if (post.photo) article.append(h('img', { src: post.photo, alt: 'Photo attached to private workout post' }));
       if (post.text) article.append(h('p', {}, post.text));
-      if (post.exercises?.length) article.append(h('ul', {}, post.exercises.map(exercise => h('li', {}, `${exercise.name} · ${exercise.sets.map(set => `${set.reps} ${set.unit === 'seconds' ? 'sec' : 'reps'} at ${set.weight} kg`).join(', ')}`))));
+      if (post.exercises?.length) article.append(h('ul', {}, post.exercises.map(exercise => h('li', {}, `${exercise.name} · ${exercise.sets.map(formatSet).join(', ')}`))));
       const share = h('button', { type: 'button', class: 'ghost' }, 'Download share card');
       share.addEventListener('click', () => exportShareCard(post));
       article.append(share);
@@ -524,7 +602,7 @@ export function initWorkouts() {
     context.font = '28px Arial';
     context.fillText(`${post.date} · ${post.mood} · energy ${post.energy}/10`, 64, 140);
     let y = 205;
-    const lines = [post.text, ...(post.exercises || []).map(exercise => `${exercise.name}: ${exercise.sets.map(set => `${set.reps} ${set.unit === 'seconds' ? 'sec' : 'reps'} × ${set.weight} kg`).join(', ')}`)].filter(Boolean);
+    const lines = [post.text, ...(post.exercises || []).map(exercise => `${exercise.name}: ${exercise.sets.map(formatSet).join(', ')}`)].filter(Boolean);
     lines.forEach(line => {
       for (const wrapped of wrapCanvasText(context, line, 930)) {
         if (y > 640) break;
@@ -561,9 +639,10 @@ export function initWorkouts() {
     return [...(schedule[count] || schedule[3])];
   }
 
-  function formatNumber(value) {
-    return Math.round(value).toLocaleString();
+  function totalReps(session) {
+    return (session.exercises || []).reduce((sum, exercise) => sum + (exercise.sets || []).filter(set => set.unit !== 'seconds').reduce((count, set) => count + (Number(set.reps) || 0), 0), 0);
   }
+
 
   function formatClock(seconds) {
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;

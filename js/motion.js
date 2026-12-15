@@ -17,7 +17,14 @@ export function initPageTransitions() {
     if (reducedMotion()) { location.href = url.href; return; }
     document.documentElement.classList.add('is-leaving');
     window.setTimeout(() => { location.href = url.href; }, 240);
+    // If the next page never loads (offline, blocked, a download), take the overlay down again.
+    window.setTimeout(() => document.documentElement.classList.remove('is-leaving'), 4000);
   });
+  // The loading screen fades out with a CSS animation. Browsers can pause animations (background tabs,
+  // power saving, some embedded views), which left a blank gradient covering the page, so remove it outright.
+  const done = () => document.documentElement.classList.add('loader-done');
+  window.setTimeout(done, 900);
+  addEventListener('load', () => window.setTimeout(done, 700), { once: true });
   // Coming back with the browser's Back button restores the page from cache; clear the overlay.
   addEventListener('pageshow', event => { if (event.persisted) document.documentElement.classList.remove('is-leaving'); });
 }
@@ -34,7 +41,9 @@ export function initReveal() {
       // Drop the reveal transition afterwards so hover effects keep their own timing.
       element.addEventListener('transitionend', () => { element.classList.remove('reveal', 'is-in'); element.style.removeProperty('--reveal-delay'); }, { once: true });
     });
-  }, { rootMargin: '0px 0px -12% 0px', threshold: 0.08 });
+  // Reveal as soon as any part is on screen: with a bottom margin, content at the very end of a page
+  // could never scroll far enough to trigger and stayed hidden or half-faded.
+  }, { rootMargin: '0px', threshold: 0.01 });
 
   const prepare = () => {
     const fold = innerHeight * 0.92;
@@ -56,4 +65,9 @@ export function initReveal() {
   // Some pages render cards after their data loads.
   window.setTimeout(prepare, 400);
   window.setTimeout(prepare, 1200);
+  // Reaching the end of the page shows everything that is left.
+  addEventListener('scroll', () => {
+    if (innerHeight + scrollY < document.documentElement.scrollHeight - 4) return;
+    document.querySelectorAll('.reveal:not(.is-in)').forEach(element => element.classList.add('is-in'));
+  }, { passive: true });
 }

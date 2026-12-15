@@ -184,9 +184,13 @@ export function initHabits() {
       const key = habitDateKey(date);
       const entry = logs[key]?.[id];
       const symbols = { yes: 'Y', no: 'N', skip: 'S' };
-      const label = `${date.toLocaleDateString(undefined, { dateStyle: 'full' })}: ${entry?.status || 'not logged'}`;
-      container.append(h('span', { class: `heat-day heat-${entry?.status || 'empty'}`, title: label, 'aria-label': label }, symbols[entry?.status] || '·'));
+      const words = { yes: 'Done', no: 'Missed', skip: 'Skipped' };
+      const label = `${date.toLocaleDateString(undefined, { dateStyle: 'medium' })}: ${words[entry?.status] || 'Not logged'}`;
+      // role="img" makes screen readers announce the label; a plain span's aria-label is ignored.
+      container.append(h('span', { class: `heat-day heat-${entry?.status || 'empty'}`, role: 'img', title: label, 'aria-label': label }, h('span', { 'aria-hidden': 'true' }, symbols[entry?.status] || '·')));
     });
+    // Week rows start on Monday; label the columns and each row's start date.
+    $('#habit-heatmap-days')?.replaceChildren(...['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => h('span', {}, day)));
   }
 }
 

@@ -67,16 +67,26 @@ function renderStats() {
 
 export function mountShell() {
   const header = $('#site-header');
-  const navItems = [
-    ['index.html', 'Home', 'home'], ['start.html', 'Start', 'start'],
-    ['focus.html', 'Focus', 'focus'], ['calendar.html', 'Calendar', 'calendar'], ['workouts.html', 'Workouts', 'workouts'], ['progress.html', 'Progress', 'progress'],
-    ['faith.html', 'Faith', 'faith'], ['habits.html', 'Habits', 'habits'],
-    ['future.html', 'Future', 'future'], ['settings.html', 'Settings', 'settings']
+  // Six everyday pages stay in the bar; the rest sit under "More" so the header fits on one row.
+  const primaryItems = [
+    ['index.html', 'Home', 'home'], ['focus.html', 'Focus', 'focus'], ['workouts.html', 'Workouts', 'workouts'],
+    ['habits.html', 'Habits', 'habits'], ['faith.html', 'Faith', 'faith'], ['calendar.html', 'Calendar', 'calendar']
+  ];
+  const secondaryItems = [
+    ['progress.html', 'Progress', 'progress'], ['future.html', 'Future', 'future'],
+    ['start.html', 'Start here', 'start'], ['settings.html', 'Settings', 'settings']
   ];
   const current = location.pathname.split('/').pop() || 'index.html';
+  const navLink = ([url, label, symbol]) => h('a', { href: url, ...(url === current ? { 'aria-current': 'page' } : {}) }, icon(symbol), h('span', {}, label));
   if (header) {
+    const moreMenu = h('div', { id: 'nav-more-menu', class: 'nav-more-menu' }, secondaryItems.map(navLink));
+    const moreButton = h('button', { type: 'button', class: 'nav-more-btn', 'aria-expanded': 'false', 'aria-controls': 'nav-more-menu', ...(secondaryItems.some(([url]) => url === current) ? { 'data-current': 'true' } : {}) }, icon('more'), h('span', {}, 'More'));
+    const setMoreOpen = open => { moreButton.setAttribute('aria-expanded', String(open)); moreMenu.dataset.open = String(open); };
+    moreButton.addEventListener('click', () => setMoreOpen(moreButton.getAttribute('aria-expanded') !== 'true'));
+    document.addEventListener('click', event => { if (!moreButton.contains(event.target) && !moreMenu.contains(event.target)) setMoreOpen(false); });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape' && moreMenu.dataset.open === 'true') { setMoreOpen(false); moreButton.focus(); } });
     const nav = h('nav', { id: 'main-nav', class: 'nav-links', 'aria-label': 'Main navigation' },
-      navItems.map(([url, label, symbol]) => h('a', { href: url, ...(url === current ? { 'aria-current': 'page' } : {}) }, icon(symbol), h('span', {}, label))));
+      primaryItems.map(navLink), h('div', { class: 'nav-more' }, moreButton, moreMenu));
     const menu = h('button', { class: 'nav-toggle ghost', type: 'button', 'aria-controls': 'main-nav', 'aria-expanded': 'false', 'aria-label': 'Open navigation' }, icon('menu'), h('span', { class: 'sr' }, 'Open menu'));
     menu.addEventListener('click', () => {
       const open = menu.getAttribute('aria-expanded') !== 'true';
@@ -106,7 +116,7 @@ export function mountShell() {
     const tabs = [['index.html', 'Home', 'home'], ['workouts.html', 'Workouts', 'workouts'], ['focus.html', 'Focus', 'focus'], ['faith.html', 'Faith', 'faith']];
     document.body.append(h('nav', { class: 'tabbar', 'aria-label': 'Quick navigation' },
       tabs.map(([url, label, symbol]) => h('a', { class: 'tab-link', href: url, ...(url === current ? { 'aria-current': 'page' } : {}) }, icon(symbol), h('span', {}, label))), more));
-    document.body.append(h('footer', {}, h('span', {}, 'Your data stays in this browser. '), h('a', { href: 'privacy.html' }, 'Privacy'), ' · ', h('a', { href: 'terms.html' }, 'Terms')));
+    document.body.append(h('footer', {}, h('span', {}, 'Guest data stays in this browser; accounts sync to the cloud. '), h('a', { href: 'privacy.html' }, 'Privacy'), ' · ', h('a', { href: 'terms.html' }, 'Terms')));
   }
   if (!$('#toast-region')) document.body.append(h('div', { id: 'toast-region', class: 'toast-region', 'aria-live': 'polite', 'aria-atomic': 'false' }));
   applyTheme();
@@ -128,11 +138,11 @@ export function toast(message, { actionLabel, onAction, duration = 4000 } = {}) 
   window.setTimeout(() => item.remove(), duration);
 }
 
-export function confirmDialog({ title, message, confirmLabel = 'Continue', danger = false }) {
+export function confirmDialog({ title, message, confirmLabel = 'Continue', danger = false, body = null }) {
   return new Promise(resolve => {
     const dialog = h('dialog', { class: 'dialog' },
       h('form', { method: 'dialog' },
-        h('h2', {}, title), h('p', {}, message),
+        h('h2', {}, title), h('p', {}, message), body,
         h('div', { class: 'dialog-actions' },
           h('button', { value: 'cancel', class: 'ghost' }, 'Cancel'),
           h('button', { value: 'confirm', class: danger ? 'danger' : '' }, confirmLabel))));
