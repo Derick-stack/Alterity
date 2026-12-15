@@ -43,13 +43,17 @@ export async function syncOnSignIn(user, confirmDialog, toast) {
       confirmLabel: 'Sync guest data'
     });
     if (!confirmed) return { ok: false, reason: 'declined' };
-    const result = await uploadState(client, user.id, getState(), false);
+    // Read the account first so guest data is added to it rather than replacing its settings.
+    const existing = await downloadState(client);
+    if (!existing.ok) { toast(`Could not sync guest data: ${existing.message}`); return existing; }
+    const merged = withAccountSettings(getState(), existing.data);
+    const result = await uploadState(client, user.id, merged, false);
     if (!result.ok) { toast(`Could not sync guest data: ${result.message}`); return result; }
-    update(draft => { draft.accountSync = { migratedUserId: user.id, lastSyncedAt: new Date().toISOString(), snapshotHash: syncSignature(draft) }; });
+    update(draft => { draft.accountSync = { migratedUserId: user.id, lastSyncedAt: new Date().toISOString(), snapshotHash: syncSignature(draft), syncedKeys: rowKeys(user.id, merged) }; });
   } else if (sync.migratedUserId === user.id && sync.snapshotHash && sync.snapshotHash !== syncSignature(state)) {
     const result = await uploadState(client, user.id, state, true);
     if (!result.ok) { toast(`Could not sync local changes: ${result.message}`); return result; }
-    update(draft => { draft.accountSync = { migratedUserId: user.id, lastSyncedAt: new Date().toISOString(), snapshotHash: syncSignature(draft) }; });
+    update(draft => { draft.accountSync = { migratedUserId: user.id, lastSyncedAt: new Date().toISOString(), snapshotHash: syncSignature(draft), syncedKeys: rowKeys(user.id, state) }; });
   }
   const downloaded = await downloadState(client);
   if (!downloaded.ok) { toast(`Cloud sync could not load: ${downloaded.message}`); return downloaded; }
@@ -88,7 +92,7 @@ function queueSync(userId, client, toast) {
     const result = await uploadState(client, userId, snapshot, true);
     if (!result.ok) { toast(`Cloud sync paused: ${result.message}`); return; }
     lastSyncSignature = signature;
-    update(state => { state.accountSync = { ...state.accountSync, lastSyncedAt: new Date().toISOString(), snapshotHash: signature }; });
+    update(state => { state.accountSync = { ...state.accountSync, lastSyncedAt: new Date().toISOString(), snapshotHash: signature, syncedKeys: rowKeys(userId, snapshot) }; });
     if (syncSignature(getState()) !== lastSyncSignature) queueSync(userId, client, toast);
   }, 1200);
 }
@@ -104,7 +108,7 @@ function buildRows(userId, state) {
     profiles: [{ ...base, display_name: state.name, avatar: state.avatar || '' }],
     settings: [{ ...base, data: { name: state.name, xp: state.xp, theme: state.theme, light: state.light, appPrefs: state.appPrefs, reminders: state.reminders, focusPrefs: state.focusPrefs, workoutPrefs: state.workoutPrefs, workoutExperience: state.workoutExperience, workoutDays: state.workoutDays, profileGoals: state.profileGoals, starterHabits: state.starterHabits, onboarding: state.onboarding, firstWeek: state.firstWeek, habitXP: state.habitXP, focusXP: state.focusXP, habitFreezeWeeks: state.habitFreezeWeeks, habits: state.habits, custom: state.custom, devotionalRead: state.devotionalRead, chal: state.chal, plant: state.plant, workoutLogs: state.workoutLogs, miles: state.miles, vision: state.vision, faithPlan: state.faithPlan, worshipSeries: state.worshipSeries, studyNotes: state.studyNotes, studyNotebooks: state.studyNotebooks, studyCards: state.studyCards } }],
     habits: state.habitDefinitions.map(habit => ({ ...base, habit_id: habit.id, title: habit.title, schedule: habit.schedule, archived: habit.archived, sort_order: habit.order })),
-    habit_logs: Object.entries(state.habitLogs).flatMap(([date, logs]) => Object.entries(logs).map(([habitId, log]) => ({ ...base, habit_id: habitId, log_date: date, status: log.status, note: log.note || '', frozen: Boolean(log.freeze), updated_at: log.updatedAt || Date.now() }))),
+    habit_logs: Object.entries(state.habitLogs).flatMap(([date, logs]) => Object.entries(logs).map(([habitId, log]) => ({ ...base, habit_id: habitId, log_date: date, status: log.status, note: log.note || '', frozen: Boolean(log.freeze), updated_at: toTimestamp(log.updatedAt) }))),
     workouts: state.workoutRoutines.map(routine => ({ ...base, routine_id: routine.id, title: routine.title, schedule_days: routine.days, data: routine })),
     workout_sessions: state.workoutSessions.map(session => ({ ...base, session_id: session.id, session_date: session.date, data: session })),
     workout_posts: state.workoutPosts.map(post => ({ ...base, post_id: post.id, post_date: post.date, data: post })),
@@ -145,6 +149,51 @@ const keyFields = {
   water_logs: ['log_date'], prayer_time_logs: ['log_date'], future_items: ['entry_id']
 };
 
+// habit_logs.updated_at is timestamptz; local logs keep epoch milliseconds (or an ISO string from older syncs).
+function toTimestamp(value) {
+  const time = typeof value === 'string' ? Date.parse(value) : Number(value);
+  return new Date(Number.isFinite(time) && time > 0 ? time : Date.now()).toISOString();
+}
+
+function rowKey(fields, row) {
+  return fields.map(field => String(row[field])).join('\u0001');
+}
+
+// The keys of every row this browser has seen in the cloud. Only these may be pruned, so rows that
+// another device added after this browser last synced are never deleted from here.
+function rowKeys(userId, state) {
+  const rows = buildRows(userId, state);
+  return Object.fromEntries(Object.entries(keyFields).map(([table, fields]) => [table, rows[table].map(row => rowKey(fields, row))]));
+}
+
+const MAP_SETTINGS = ['habitXP', 'focusXP', 'habitFreezeWeeks', 'habits', 'devotionalRead', 'chal', 'studyCards'];
+const LIST_SETTINGS = ['custom', 'workoutLogs', 'miles', 'vision', 'studyNotes', 'studyNotebooks', 'profileGoals', 'starterHabits'];
+
+function unionList(account, guest) {
+  const keyOf = item => (item && typeof item === 'object' && item.id ? `id:${item.id}` : JSON.stringify(item));
+  const seen = new Set(account.map(keyOf));
+  return [...account, ...guest.filter(item => !seen.has(keyOf(item)))];
+}
+
+// Combines guest data with an account that already has settings: the account keeps its preferences,
+// lists and day maps are combined, and counters keep the higher value.
+function withAccountSettings(state, cloud) {
+  const settings = cloud?.settings?.[0]?.data;
+  const profile = cloud?.profiles?.[0];
+  if (!settings) return state;
+  const merged = { ...state };
+  Object.entries(settings).forEach(([key, value]) => {
+    if (value === undefined || value === null) return;
+    if (MAP_SETTINGS.includes(key)) merged[key] = { ...(state[key] || {}), ...value };
+    else if (LIST_SETTINGS.includes(key) && Array.isArray(value)) merged[key] = unionList(value, Array.isArray(state[key]) ? state[key] : []);
+    else if (key === 'xp' || key === 'plant') merged[key] = Math.max(Number(value) || 0, Number(state[key]) || 0);
+    else merged[key] = value;
+  });
+  if (profile?.display_name) merged.name = profile.display_name;
+  if (profile?.avatar) merged.avatar = profile.avatar;
+  return merged;
+}
+
 async function uploadState(client, userId, state, prune = false) {
   syncing = true;
   try {
@@ -152,13 +201,17 @@ async function uploadState(client, userId, state, prune = false) {
     for (const [table, data] of Object.entries(rows)) {
       const { error } = await upsertRows(client, table, data, conflictKeys[table]);
       if (error) return { ok: false, message: error.message };
-      if (prune && keyFields[table]) {
+      const known = state.accountSync?.syncedKeys?.[table];
+      if (prune && keyFields[table] && Array.isArray(known) && known.length) {
         const fields = keyFields[table];
+        const seen = new Set(known);
+        const local = new Set(data.map(item => rowKey(fields, item)));
         const { data: existing, error: readError } = await client.from(table).select(fields.join(',')).eq('user_id', userId);
         if (readError) return { ok: false, message: readError.message };
         for (const row of existing || []) {
-          const retained = data.some(item => fields.every(field => item[field] === row[field]));
-          if (retained) continue;
+          const key = rowKey(fields, row);
+          // Delete only rows this browser had synced before and has since removed.
+          if (local.has(key) || !seen.has(key)) continue;
           let deletion = client.from(table).delete().eq('user_id', userId);
           fields.forEach(field => { deletion = deletion.eq(field, row[field]); });
           const { error: deleteError } = await deletion;
@@ -242,7 +295,7 @@ function mergeCloudState(cloud, userId) {
     state.habitLogs = {};
     cloud.habit_logs.forEach(row => {
       state.habitLogs[row.log_date] ??= {};
-      state.habitLogs[row.log_date][row.habit_id] = { status: row.status, note: row.note || '', freeze: row.frozen, updatedAt: row.updated_at };
+      state.habitLogs[row.log_date][row.habit_id] = { status: row.status, note: row.note || '', freeze: row.frozen, updatedAt: Date.parse(row.updated_at) || 0 };
     });
     state.water = Object.fromEntries(cloud.water_logs.map(row => [row.log_date, row.amount]));
     state.prayer = Object.fromEntries(cloud.prayer_time_logs.map(row => [row.log_date, row.minutes]));
@@ -251,7 +304,7 @@ function mergeCloudState(cloud, userId) {
     state.vision = future.filter(row => row.kind === 'vision').map(row => row.data);
     state.accountSync = { migratedUserId: userId, lastSyncedAt: new Date().toISOString(), snapshotHash: '' };
   });
-  update(state => { state.accountSync.snapshotHash = syncSignature(state); });
+  update(state => { state.accountSync.snapshotHash = syncSignature(state); state.accountSync.syncedKeys = rowKeys(userId, state); });
   syncing = false;
 }
 

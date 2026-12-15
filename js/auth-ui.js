@@ -4,6 +4,7 @@ import { $, h, toast } from './ui.js';
 let currentUser = null;
 let client = null;
 const syncingUsers = new Set();
+const loadedUsers = new Set();
 
 export async function initAuthHeader() {
   const bar = $('.bar');
@@ -29,10 +30,14 @@ export async function initAuthHeader() {
     client = auth.supabase;
     const { data: { session } } = await client.auth.getSession();
     if (session?.user) { renderSignedIn(session.user); void migrateOrLoad(session.user); }
-    client.auth.onAuthStateChange((_event, nextSession) => {
+    client.auth.onAuthStateChange((event, nextSession) => {
       currentUser = nextSession?.user || null;
-      if (currentUser) { renderSignedIn(currentUser); window.setTimeout(() => { void migrateOrLoad(currentUser); }, 0); }
-      else { renderGuest(); void import('./sync.js').then(module => module.stopAutoSync()); }
+      if (currentUser) {
+        renderSignedIn(currentUser);
+        // Token refreshes and profile updates fire this too; only a real sign-in needs a full sync.
+        if (event === 'SIGNED_IN') window.setTimeout(() => { void migrateOrLoad(currentUser); }, 0);
+      }
+      else { loadedUsers.clear(); renderGuest(); void import('./sync.js').then(module => module.stopAutoSync()); }
     });
   } catch {
     area.replaceChildren(h('a', { class: 'btn auth-link', href: 'login.html' }, 'Sign in / Sync'));
@@ -40,12 +45,14 @@ export async function initAuthHeader() {
 }
 
 async function migrateOrLoad(user) {
-  if (syncingUsers.has(user.id)) return;
+  // Supabase also reports SIGNED_IN when a tab regains focus; sync once per page load, after which auto-sync takes over.
+  if (syncingUsers.has(user.id) || loadedUsers.has(user.id)) return;
   if (sessionStorage.getItem('lassitude-sync-declined') === user.id) return;
   syncingUsers.add(user.id);
   try {
     const [{ syncOnSignIn }, { confirmDialog }] = await Promise.all([import('./sync.js'), import('./ui.js')]);
     const result = await syncOnSignIn(user, confirmDialog, toast);
+    if (result.ok) loadedUsers.add(user.id);
     if (result.reason === 'declined') {
       sessionStorage.setItem('lassitude-sync-declined', user.id);
       if (result.accountSwitch) await client?.auth.signOut();
