@@ -16,9 +16,10 @@ export function occursOn(event, date) {
   if (frequency === 'none') return key === event.date;
   const start = fromKey(event.date);
   const interval = Math.max(1, event.recurrence?.interval || 1);
-  if (frequency === 'daily') return Math.floor((date - start) / 86400000) % interval === 0;
+  // Round, not floor: across a daylight-saving change two local midnights are 23 or 25 hours apart.
+  if (frequency === 'daily') return Math.round((fromKey(key) - start) / 86400000) % interval === 0;
   const days = event.recurrence?.days?.length ? event.recurrence.days : [dayCodes[start.getDay()]];
-  const elapsedWeeks = Math.floor((startOfWeek(date) - startOfWeek(start)) / 604800000);
+  const elapsedWeeks = Math.round((startOfWeek(fromKey(key)) - startOfWeek(start)) / 604800000);
   return elapsedWeeks >= 0 && elapsedWeeks % interval === 0 && days.includes(dayCodes[date.getDay()]);
 }
 
@@ -31,8 +32,13 @@ function unescapeICS(value) {
 }
 
 function parseICSDate(value) {
-  const match = value.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2}))?/);
+  const match = value.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?/);
   if (!match) return null;
+  if (match[4] && match[7]) {
+    // A trailing Z means UTC: show it in this browser's local time.
+    const local = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5])));
+    return { date: dateKey(local), time: `${String(local.getHours()).padStart(2, '0')}:${String(local.getMinutes()).padStart(2, '0')}` };
+  }
   return { date: `${match[1]}-${match[2]}-${match[3]}`, time: match[4] ? `${match[4]}:${match[5]}` : '09:00' };
 }
 

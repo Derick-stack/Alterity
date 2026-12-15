@@ -316,8 +316,20 @@ function setHabitOnDraft(draft, id, complete, key = getDayKey()) {
   return true;
 }
 
+// Habits, streaks and Progress read habitLogs, so automatic completions must log there too.
+function logHabitOnDraft(draft, id, complete, key = getDayKey()) {
+  const status = complete ? 'yes' : 'no';
+  const existing = draft.habitLogs[key]?.[id];
+  if (existing?.status === status) return;
+  draft.habitLogs[key] ??= {};
+  draft.habitLogs[key][id] = { status, note: existing?.note || '', updatedAt: Date.now(), freeze: false };
+}
+
 export function setHabit(id, complete) {
-  return update(draft => setHabitOnDraft(draft, id, complete));
+  return update(draft => {
+    setHabitOnDraft(draft, id, complete);
+    logHabitOnDraft(draft, id, complete);
+  });
 }
 
 export function logHabit(id, status, note = '', date = getDayKey()) {
@@ -379,6 +391,7 @@ export function finishFocusSession(session) {
     if (type === 'focus') {
       draft.firstWeek.focusSession = true;
       setHabitOnDraft(draft, 'focus', true, key);
+      logHabitOnDraft(draft, 'focus', true, key);
       draft.gardenHistory.unshift({ sessionId: saved.id, date: key, outcome: saved.withered ? 'withered' : 'grown' });
       if (!saved.withered) draft.plant += 1;
       if (!draft.focusXP[key]) {
