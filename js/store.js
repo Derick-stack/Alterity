@@ -36,7 +36,7 @@ const defaults = () => ({
   workoutRoutines: [],
   workoutSessions: [],
   workoutPosts: [],
-  workoutPrefs: { sound: false, vibration: false, equipment: 'gym', unit: 'kg', warmUp: true, autoHabit: true },
+  workoutPrefs: { sound: false, vibration: false, equipment: 'bodyweight', unit: 'kg', warmUp: true, autoHabit: true },
   devotionalRead: {},
   prayer: {},
   faithPlan: { planId: '', startDate: '', completedDays: [] },
@@ -207,7 +207,7 @@ function migrate(value) {
     };
   });
   const workoutPrefs = { ...defaults().workoutPrefs, ...objectOrEmpty(next.workoutPrefs) };
-  next.workoutPrefs = { sound: Boolean(workoutPrefs.sound), vibration: Boolean(workoutPrefs.vibration), equipment: ['gym', 'dumbbells', 'bodyweight'].includes(workoutPrefs.equipment) ? workoutPrefs.equipment : 'gym', unit: workoutPrefs.unit === 'lb' ? 'lb' : 'kg', warmUp: workoutPrefs.warmUp !== false, autoHabit: workoutPrefs.autoHabit !== false };
+  next.workoutPrefs = { sound: Boolean(workoutPrefs.sound), vibration: Boolean(workoutPrefs.vibration), equipment: ['gym', 'dumbbells', 'bodyweight'].includes(workoutPrefs.equipment) ? workoutPrefs.equipment : 'bodyweight', unit: workoutPrefs.unit === 'lb' ? 'lb' : 'kg', warmUp: workoutPrefs.warmUp !== false, autoHabit: workoutPrefs.autoHabit !== false };
   next.devotionalRead = objectOrEmpty(next.devotionalRead);
   next.prayer = objectOrEmpty(next.prayer);
   next.faithPlan = { ...defaults().faithPlan, ...objectOrEmpty(next.faithPlan), completedDays: arrayOrEmpty(next.faithPlan?.completedDays) };
