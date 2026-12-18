@@ -63,3 +63,30 @@ export function lastTwelveWeeks(today = new Date()) {
     return date;
   });
 }
+
+// Lifetime numbers that never reset: total days done and the longest chain so far.
+// Shown next to the current chain so one missed day doesn't erase the visible record.
+export function habitHistory(habit, logs, today = new Date()) {
+  const keys = Object.keys(logs).filter(key => logs[key]?.[habit.id]).sort();
+  const total = keys.filter(key => logs[key][habit.id].status === 'yes').length;
+  if (!keys.length || (habit.schedule?.type === 'weekly')) return { total, best: habitChain(habit, logs, today) };
+  const todayKey = habitDateKey(today);
+  let best = 0;
+  let run = 0;
+  const date = parseKey(keys[0]);
+  for (let guard = 0; guard < 3660 && habitDateKey(date) <= todayKey; guard += 1) {
+    const key = habitDateKey(date);
+    if (isScheduled(habit, date, logs)) {
+      const status = logs[key]?.[habit.id]?.status;
+      if (status === 'yes') { run += 1; best = Math.max(best, run); }
+      else if (status !== 'skip' && key !== todayKey) run = 0;
+    }
+    date.setDate(date.getDate() + 1);
+  }
+  return { total, best };
+}
+
+const parseKey = key => { const [year, month, day] = key.split('-').map(Number); return new Date(year, month - 1, day, 12); };
+
+// Chains worth a small celebration (habit apps report short, frequent wins keep people going).
+export const MILESTONES = [3, 7, 14, 21, 30, 50, 75, 100, 150, 200, 365];

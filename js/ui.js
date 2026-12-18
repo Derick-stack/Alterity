@@ -59,9 +59,14 @@ function renderStats() {
     streak += 1;
     date.setDate(date.getDate() - 1);
   }
+  // Days with at least one habit done: a number that only ever grows.
+  const active = new Set([
+    ...Object.keys(state.habits).filter(completed),
+    ...Object.keys(state.habitLogs).filter(key => Object.values(state.habitLogs[key] || {}).some(entry => entry?.status === 'yes'))
+  ]).size;
   $$('[data-stat]').forEach(element => {
     const key = element.dataset.stat;
-    element.textContent = key === 'xp' ? String(state.xp) : key === 'level' ? String(level) : String(streak);
+    element.textContent = key === 'xp' ? String(state.xp) : key === 'level' ? String(level) : key === 'active' ? String(active) : String(streak);
   });
 }
 
