@@ -32,7 +32,13 @@ export function initHome() {
   const goalLabels = { faith: 'Faith', fitness: 'Fitness', focus: 'Focus', habits: 'Habits' };
   const renderProfile = () => {
     const profile = getState();
-    $('#greet').textContent = profile.name ? `Welcome back, ${profile.name}` : 'Faith, fitness and focus';
+    const hour = new Date().getHours();
+    const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+    $('#greet').textContent = profile.name ? `${hello}, ${profile.name}` : hello;
+    // A row of zeros on day one reads as failure; show one friendly next step until there's progress to show.
+    const fresh = !profile.xp;
+    $('.hero .stats').hidden = fresh;
+    $('#first-day').hidden = !fresh;
     $('#dashboard-priorities').textContent = profile.profileGoals.length ? `Your priorities: ${profile.profileGoals.map(goal => goalLabels[goal] || goal).join(' · ')}` : 'Choose a small action and build from there.';
     $('#workoutPersonalization').textContent = `${profile.workoutExperience} level · ${profile.workoutDays} training days per week · ${EQUIPMENT_LABELS[profile.workoutPrefs.equipment].toLowerCase()}`;
   };
