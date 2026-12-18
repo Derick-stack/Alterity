@@ -4,6 +4,7 @@ import { EQUIPMENT_LABELS } from '../fitness.js';
 import { $, $$, h, toast } from '../ui.js';
 import { mountNadir } from '../nadir.js';
 import { announceWorkout } from '../workout-habit.js';
+import { celebrate } from '../milestones.js';
 
 const verses = [
   ['Trust in the LORD with all thine heart; and lean not unto thine own understanding.', 'Proverbs 3:5'],
@@ -39,6 +40,7 @@ export function initHome() {
     const fresh = !profile.xp;
     $('.hero .stats').hidden = fresh;
     $('#first-day').hidden = !fresh;
+    $('#comeback').hidden = fresh || !missedYesterday(profile);
     $('#dashboard-priorities').textContent = profile.profileGoals.length ? `Your priorities: ${profile.profileGoals.map(goal => goalLabels[goal] || goal).join(' · ')}` : 'Choose a small action and build from there.';
     $('#workoutPersonalization').textContent = `${profile.workoutExperience} level · ${profile.workoutDays} training days per week · ${EQUIPMENT_LABELS[profile.workoutPrefs.equipment].toLowerCase()}`;
   };
@@ -123,6 +125,17 @@ function todaysHabits(state) {
 }
 
 // One tap per habit, plus "Mark all done", right under the progress ring.
+// True when a daily or weekday habit was due yesterday, wasn't done or skipped, and nothing is done yet today.
+function missedYesterday(state) {
+  const today = getDayKey();
+  const date = new Date(); date.setDate(date.getDate() - 1);
+  const yesterday = getDayKey(date);
+  const habits = state.habitDefinitions.filter(habit => !habit.archived && habit.schedule?.type !== 'weekly');
+  const doneToday = habits.some(habit => state.habitLogs[today]?.[habit.id]?.status === 'yes');
+  const started = Object.keys(state.habitLogs).some(key => key < yesterday);
+  return started && !doneToday && habits.some(habit => isScheduled(habit, parseHabitDate(yesterday), state.habitLogs) && !['yes', 'skip'].includes(state.habitLogs[yesterday]?.[habit.id]?.status));
+}
+
 function renderQuickHabits(items) {
   const box = $('#quick-habits');
   if (!box) return;
@@ -130,7 +143,7 @@ function renderQuickHabits(items) {
   const focused = box.contains(document.activeElement) ? document.activeElement.dataset.habit : '';
   const buttons = items.map(({ habit, done }) => {
     const button = h('button', { type: 'button', class: 'quick-habit', 'data-habit': habit.id, 'aria-pressed': String(done) }, h('span', { 'aria-hidden': 'true' }, done ? '✓' : '○'), ` ${habit.title}`);
-    button.addEventListener('click', () => { if (done) clearHabitLog(habit.id); else logHabit(habit.id, 'yes'); });
+    button.addEventListener('click', () => { if (done) clearHabitLog(habit.id); else { logHabit(habit.id, 'yes'); celebrate(habit.id); } });
     return button;
   });
   const remaining = items.filter(item => !item.done);

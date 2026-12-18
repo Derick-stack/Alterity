@@ -92,7 +92,8 @@ export function showOnboardingIfNeeded() {
       content.push(h('ul', { class: 'wizard-perks' },
         h('li', {}, h('strong', {}, 'Check off habits'), ' with one tap and keep forgiving streaks'),
         h('li', {}, h('strong', {}, 'Guided workouts'), ' that fit your equipment'),
-        h('li', {}, h('strong', {}, 'Focus timer, devotionals'), ' and a friendly coach, NADIR')));
+        h('li', {}, h('strong', {}, 'Focus timer, devotionals'), ' and a friendly coach, NADIR'),
+        h('li', {}, h('strong', {}, 'Free to use'), ', with no ads and no account needed')));
       content.push(h('label', { for: 'wizard-name' }, 'What should we call you? ', h('span', { class: 'field-note' }, '(optional)')), h('input', { id: 'wizard-name', type: 'text', maxlength: '40', autocomplete: 'nickname', value: values.name }));
       content.push(h('fieldset', { class: 'wizard-options' }, h('legend', {}, 'What matters to you?'), goalOptions.map(goal => {
         const input = h('input', { type: 'checkbox', name: 'wizard-goal', value: goal.toLowerCase(), checked: values.goals.includes(goal.toLowerCase()) });

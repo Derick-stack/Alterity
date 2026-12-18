@@ -1,5 +1,6 @@
 import { getDayKey, getState, logHabit, update, useHabitFreeze, subscribe } from '../store.js';
-import { habitChain, habitDateKey, isScheduled, lastTwelveWeeks, weekKey } from '../habit-utils.js';
+import { habitChain, habitDateKey, habitHistory, isScheduled, lastTwelveWeeks, weekKey } from '../habit-utils.js';
+import { celebrate, missedMessage } from '../milestones.js';
 import { $, $$, h, saved, toast } from '../ui.js';
 
 const PRESETS = ['10-min walk', 'Stretch', 'Read 1 chapter', 'No phone 30m before bed', 'Pray 5 minutes', 'Drink 8 glasses of water', 'Journal 3 lines', 'In bed by 10:30'];
@@ -130,15 +131,18 @@ export function initHabits() {
       const entry = logs[logKey]?.[habit.id];
       const due = isScheduled(habit, date, logs);
       const chain = habitChain(habit, logs);
-      const title = h('div', { class: 'habit-title-row' }, h('div', {}, h('h3', {}, habit.title), h('p', { class: 'field-note' }, `${scheduleLabel(habit.schedule)} · ${chain} day chain${due ? ` · due ${dayWord}` : habit.schedule.type === 'weekly' ? ' · weekly target met' : ` · not scheduled ${dayWord}`}`)));
+      const { total, best } = habitHistory(habit, logs);
+      // Lifetime totals sit beside the chain, so a missed day never makes the record look empty.
+      const record = chain ? `${chain}-day chain${best > chain ? ` (best ${best})` : ''}` : total ? `Fresh start · best ${best}` : 'New habit';
+      const title = h('div', { class: 'habit-title-row' }, h('div', {}, h('h3', {}, habit.title), h('p', { class: 'field-note' }, `${scheduleLabel(habit.schedule)} · ${record}${total ? ` · ${total} done` : ''}${due ? ` · due ${dayWord}` : habit.schedule.type === 'weekly' ? ' · weekly target met' : ` · not scheduled ${dayWord}`}`)));
       const statusButtons = h('div', { class: 'habit-status-controls', role: 'group', 'aria-label': `Log ${habit.title} for ${dayWord}` });
       [['yes', 'Yes'], ['no', 'No'], ['skip', 'Skip']].forEach(([value, label]) => {
         const button = h('button', { type: 'button', class: 'ghost habit-status', 'aria-pressed': String(entry?.status === value) }, label);
         button.addEventListener('click', () => {
           logHabit(habit.id, value, entry?.note || '', logKey);
           const when = dayOffset ? ' for yesterday' : '';
-          if (value === 'yes') saved(`${habit.title} done${when}. Chain +1.`);
-          else toast(value === 'no' ? `${habit.title} marked no${when}. The chain restarts from your next yes.` : `${habit.title} skipped${when}. Chain kept.`);
+          if (value === 'yes') { if (!celebrate(habit.id)) saved(`${habit.title} done${when}. Chain +1.`); }
+          else toast(value === 'no' ? missedMessage(habit.id) : `${habit.title} skipped${when}. Chain kept.`, { duration: 5000 });
         });
         statusButtons.append(button);
       });
