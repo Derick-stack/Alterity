@@ -48,6 +48,16 @@ async function aiCardsFor(text) {
   }
 }
 
+// "Study these" / "Quiz me" for one note: switches to the Study tab and starts right away.
+function noteStudyActions(noteId, count) {
+  const go = mode => { location.hash = 'study'; document.dispatchEvent(new CustomEvent('study-note', { detail: { noteId, mode } })); };
+  const study = h('button', { type: 'button', class: 'small-btn' }, `Study these ${count}`);
+  study.addEventListener('click', () => go('study'));
+  const quiz = h('button', { type: 'button', class: 'ghost small-btn', disabled: count < 4, title: count < 4 ? 'Needs at least 4 cards' : '' }, 'Quiz me');
+  quiz.addEventListener('click', () => go('quiz'));
+  return h('div', { class: 'note-study-actions' }, study, quiz);
+}
+
 /** Opens the "Paste notes" dialog: paste anything, get a note plus flashcards. */
 export function openPasteDialog() {
   const dialog = h('dialog', { class: 'dialog paste-dialog', 'aria-labelledby': 'paste-title' });
@@ -102,8 +112,29 @@ export function dueCount(state = getState()) {
   return reviews + fresh;
 }
 
-// Simplified SM-2, the algorithm behind Anki's scheduling.
-export function nextSchedule(previous, grade, now = Date.now()) {
+// Days until a deck's test date (counting the test day), or null when no upcoming test is set.
+export function daysUntilTest(deck, state = getState(), now = Date.now()) {
+  const date = state.studyExams?.[deck];
+  if (!date) return null;
+  const [year, month, day] = date.split('-').map(Number);
+  const today = new Date(now); today.setHours(12, 0, 0, 0);
+  // Whole calendar days, so "Friday" is 3 days away on Tuesday at any hour.
+  const days = Math.round((new Date(year, month - 1, day, 12).getTime() - today.getTime()) / DAY);
+  return days >= 0 ? days : null;
+}
+// "Learned" = answered correctly at least twice in a row; "mastered" = scheduled three weeks out.
+export const isLearned = card => (card.schedule?.reps || 0) >= 2;
+export const isMastered = card => (card.schedule?.interval || 0) >= 21;
+
+// Simplified SM-2, the algorithm behind Anki's scheduling. With a test coming up, intervals are
+// capped so every card comes back at least once more before the test day.
+export function nextSchedule(previous, grade, now = Date.now(), testInDays = null) {
+  const result = baseSchedule(previous, grade, now);
+  if (testInDays === null || grade === 'again') return result;
+  const cap = Math.max(1, Math.floor(testInDays / 2));
+  return result.interval > cap ? { ...result, interval: cap, due: now + cap * DAY } : result;
+}
+function baseSchedule(previous, grade, now) {
   const card = { ease: 2.5, interval: 0, reps: 0, lapses: 0, ...previous };
   if (grade === 'again') return { ...card, ease: Math.max(1.3, card.ease - 0.2), interval: 0, reps: 0, lapses: card.lapses + 1, due: now + 60_000 };
   let interval;
@@ -269,6 +300,7 @@ export function initNotes() {
       cardPanel.replaceChildren(
         h('summary', {}, h('span', {}, `Flashcards from this note (${active.length})`), hidden ? h('small', {}, `${hidden} hidden`) : null),
         h('p', { class: 'card-panel-hint' }, usingAi ? 'These cards were written by AI from your note.' : 'Made automatically from your note. Hide any you don’t want.', supabaseConfigured ? aiButton : null),
+        active.length ? noteStudyActions(note.id, active.length) : null,
         candidates.length ? h('ul', { class: 'card-panel-list' }, candidates.map(card => {
           const button = h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `${card.skipped ? 'Restore' : 'Hide'} card: ${card.front}`, title: card.skipped ? 'Restore' : 'Hide' }, card.skipped ? '↺' : '×');
           button.addEventListener('click', () => toggleSkip(card));
@@ -424,6 +456,10 @@ export function initStudy(onChange = () => {}) {
   document.addEventListener('notes-changed', () => { if (!session) renderOverview(); onChange(); });
   document.addEventListener('focus-tab', event => { if (event.detail === 'study' && !session) renderOverview(); });
   document.addEventListener('keydown', handleKeys);
+  document.addEventListener('study-note', event => {
+    const { noteId, mode } = event.detail;
+    if (mode === 'quiz') startQuiz(null, noteId); else startSession(null, true, noteId);
+  });
   renderOverview();
 
   function decks() {
@@ -431,8 +467,12 @@ export function initStudy(onChange = () => {}) {
     const names = [...new Set(cards.map(card => card.deck))];
     return names.map(name => {
       const deckCards = cards.filter(card => card.deck === name);
-      return { name, total: deckCards.length, due: deckCards.filter(card => card.schedule?.reps && isDue(card)).length, fresh: deckCards.filter(card => !card.schedule?.reps).length };
-    }).sort((a, b) => (b.due + b.fresh) - (a.due + a.fresh));
+      const testIn = daysUntilTest(name);
+      const learned = deckCards.filter(isLearned).length;
+      // Before a test, everything not yet learned is fair game, spread across the days left.
+      const perDay = testIn === null ? 0 : Math.ceil((deckCards.length - learned) / Math.max(1, testIn));
+      return { name, total: deckCards.length, due: deckCards.filter(card => card.schedule?.reps && isDue(card)).length, fresh: deckCards.filter(card => !card.schedule?.reps).length, learned, mastered: deckCards.filter(isMastered).length, testIn, perDay };
+    }).sort((a, b) => (a.testIn ?? 999) - (b.testIn ?? 999) || (b.due + b.fresh) - (a.due + a.fresh));
   }
 
   function renderOverview() {
@@ -444,23 +484,50 @@ export function initStudy(onChange = () => {}) {
     start.addEventListener('click', () => startSession(null, false));
     const practice = h('button', { type: 'button', class: 'ghost', disabled: !cards.length }, 'Practice all (no scheduling)');
     practice.addEventListener('click', () => startSession(null, true));
+    const quiz = h('button', { type: 'button', class: 'ghost', disabled: cards.length < 4, title: cards.length < 4 ? 'Needs at least 4 cards' : '' }, 'Practice test');
+    quiz.addEventListener('click', () => startQuiz(null));
     const deckList = decks();
     // replaceChildren prints null as the text "null", so drop the empty slots first.
     root.replaceChildren(...[
       h('section', { class: 'card study-hero' },
         h('div', {}, h('h2', {}, cards.length ? (ready ? 'Ready to review' : 'You’re all caught up') : 'Remember what you study'),
-          h('p', {}, cards.length ? `${due} due · ${fresh} new · ${cards.length} total. Cards come back right before you’d forget them.` : 'Flashcards here are scheduled with spaced repetition, so you review each one right before you’d forget it.')),
-        h('div', { class: 'study-hero-actions' }, start, practice, cards.length ? pasteButton('ghost') : null)),
+          h('p', {}, cards.length ? `${due} due · ${fresh} new · ${cards.length} total. Cards come back right before you’d forget them.` : 'Flashcards here are scheduled with spaced repetition, so you review each one right before you’d forget it.'),
+          cards.length ? h('p', { class: 'study-tip' }, 'Best for grades: short daily reviews plus a practice test before the exam. Testing yourself beats rereading.') : null),
+        h('div', { class: 'study-hero-actions' }, start, quiz, practice, cards.length ? pasteButton('ghost') : null)),
       cards.length ? null : h('section', { class: 'card study-how' },
         h('h3', {}, 'Make cards from your notes'),
         h('p', {}, 'Paste notes in any format: class notes, a sermon outline, a vocab list. Lassitude finds the definitions, key terms, verses and questions and turns them into flashcards.'),
+        h('p', {}, 'Have a Quizlet or Anki set? Export it as text and paste it: each “term, tab, definition” or “term;definition” line becomes a card.'),
         pasteButton()),
       deckList.length ? h('div', { class: 'deck-grid' }, deckList.map(deck => {
-        const study = h('button', { type: 'button', class: deck.due + deck.fresh ? '' : 'ghost', disabled: !deck.total }, deck.due + deck.fresh ? 'Study' : 'Practice');
-        study.addEventListener('click', () => startSession(deck.name, !(deck.due + deck.fresh)));
-        return h('article', { class: 'deck' }, h('h3', {}, deck.name), h('p', {}, h('span', { class: 'due' }, `${deck.due} due`), ' · ', h('span', { class: 'new' }, `${deck.fresh} new`), ` · ${deck.total} total`), study);
+        const cramming = deck.testIn !== null && deck.learned < deck.total;
+        const ready = deck.due + deck.fresh || cramming;
+        const study = h('button', { type: 'button', class: ready ? '' : 'ghost', disabled: !deck.total }, cramming ? 'Study for test' : ready ? 'Study' : 'Practice');
+        study.addEventListener('click', () => startSession(deck.name, !ready));
+        const quizButton = h('button', { type: 'button', class: 'ghost', disabled: deck.total < 4, title: deck.total < 4 ? 'Needs at least 4 cards' : '' }, 'Quiz me');
+        quizButton.addEventListener('click', () => startQuiz(deck.name));
+        const percent = deck.total ? Math.round(deck.learned / deck.total * 100) : 0;
+        const testLine = deck.testIn === null ? null : h('p', { class: 'deck-test' }, deck.testIn === 0 ? 'Test is today. Quick quiz, then rest.' : `Test in ${deck.testIn} day${deck.testIn === 1 ? '' : 's'} · ${deck.learned < deck.total ? `about ${deck.perDay} card${deck.perDay === 1 ? '' : 's'} a day to be ready` : 'every card learned'}`);
+        return h('article', { class: 'deck' }, h('h3', {}, deck.name),
+          h('p', {}, h('span', { class: 'due' }, `${deck.due} due`), ' · ', h('span', { class: 'new' }, `${deck.fresh} new`), ` · ${deck.total} total`),
+          h('div', { class: 'meter deck-meter', role: 'progressbar', 'aria-label': `${deck.name}: ${percent}% learned`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(percent) }, h('div', { style: `width:${percent}%` })),
+          h('p', { class: 'deck-learned' }, `${deck.learned} of ${deck.total} learned${deck.mastered ? ` · ${deck.mastered} mastered` : ''}`),
+          testLine, testDateControl(deck),
+          h('div', { class: 'deck-actions' }, study, quizButton));
       })) : null,
       addCardForm()].filter(Boolean));
+  }
+
+  // Set or clear a deck's test date; scheduling and the daily target adapt to it.
+  function testDateControl(deck) {
+    const id = `test-${hash(deck.name)}`;
+    const input = h('input', { type: 'date', id, value: getState().studyExams?.[deck.name] || '', min: new Date().toISOString().slice(0, 10) });
+    input.addEventListener('change', () => {
+      update(state => { if (input.value) state.studyExams[deck.name] = input.value; else delete state.studyExams[deck.name]; });
+      saved(input.value ? `Test date set for ${deck.name}.` : `Test date cleared for ${deck.name}.`);
+      renderOverview();
+    });
+    return h('div', { class: 'deck-date' }, h('label', { for: id }, 'Test date'), input);
   }
 
   function pasteButton(style = '') {
@@ -488,13 +555,17 @@ export function initStudy(onChange = () => {}) {
     return h('details', { class: 'card add-card-wrap' }, h('summary', {}, 'Add a card'), form);
   }
 
-  function startSession(deckName, practice) {
+  function startSession(deckName, practice, noteId = null) {
     const now = Date.now();
-    let cards = allCards().filter(card => !deckName || card.deck === deckName);
+    let cards = allCards().filter(card => (!deckName || card.deck === deckName) && (!noteId || card.noteId === noteId));
     if (!practice) {
       const reviews = cards.filter(card => card.schedule?.reps && isDue(card, now));
-      const fresh = cards.filter(card => !card.schedule?.reps).slice(0, NEW_PER_SESSION);
-      cards = [...reviews, ...fresh];
+      const testIn = deckName ? daysUntilTest(deckName) : null;
+      // Before a test, add cards not learned yet (even if not due) so the whole deck is covered in time.
+      const extra = testIn === null ? [] : cards.filter(card => card.schedule?.reps && !isDue(card, now) && !isLearned(card));
+      const freshLimit = testIn === null ? NEW_PER_SESSION : Math.max(NEW_PER_SESSION, Math.ceil(cards.filter(card => !isLearned(card)).length / Math.max(1, testIn)));
+      const fresh = cards.filter(card => !card.schedule?.reps).slice(0, freshLimit);
+      cards = [...reviews, ...extra, ...fresh];
     }
     cards = cards.sort(() => Math.random() - 0.5);
     if (!cards.length) return;
@@ -523,7 +594,7 @@ export function initStudy(onChange = () => {}) {
       actions = h('div', { class: 'grade-row' }, next);
     } else {
       actions = h('div', { class: 'grade-row grades' }, ['again', 'hard', 'good', 'easy'].map((id, index) => {
-        const preview = nextSchedule(card.schedule, id);
+        const preview = nextSchedule(card.schedule, id, Date.now(), daysUntilTest(card.deck));
         const button = h('button', { type: 'button', class: `grade grade-${id}` }, h('strong', {}, id[0].toUpperCase() + id.slice(1)), h('span', {}, describeInterval(preview)), h('kbd', { 'aria-hidden': 'true' }, String(index + 1)));
         button.addEventListener('click', () => grade(id));
         return button;
@@ -539,7 +610,7 @@ export function initStudy(onChange = () => {}) {
   function grade(id) {
     const card = session.queue.shift();
     if (!session.practice) {
-      const schedule = nextSchedule(card.schedule, id);
+      const schedule = nextSchedule(card.schedule, id, Date.now(), daysUntilTest(card.deck));
       update(state => { state.studyCards[card.id] = { ...(state.studyCards[card.id] || {}), ...schedule }; });
       if (id === 'again') { session.queue.push({ ...card, schedule }); session.again += 1; } else session.done += 1;
     } else session.done += 1;
@@ -560,7 +631,85 @@ export function initStudy(onChange = () => {}) {
       back));
     back.focus();
   }
+  // Practice test: multiple choice from the deck's own answers. Missed cards come back soon in Study.
+  function startQuiz(deckName, noteId = null) {
+    const pool = allCards().filter(card => (!deckName || card.deck === deckName) && (!noteId || card.noteId === noteId));
+    if (pool.length < 4) return;
+    // Weakest first: never studied, then most lapses, then shortest interval.
+    const weakness = card => (card.schedule?.reps ? 0 : 1000) + (card.schedule?.lapses || 0) * 10 - (card.schedule?.interval || 0);
+    const picked = [...pool].sort(() => Math.random() - 0.5).sort((a, b) => weakness(b) - weakness(a)).slice(0, 10).sort(() => Math.random() - 0.5);
+    const questions = picked.map(card => {
+      const others = [...new Set(pool.filter(other => other.id !== card.id && other.back !== card.back).map(other => other.back))].sort(() => Math.random() - 0.5).slice(0, 3);
+      const choices = [...others, card.back].sort(() => Math.random() - 0.5);
+      return { card, choices };
+    });
+    session = { quiz: true, deckName, noteId, questions, index: 0, answered: null, missed: [], correct: 0 };
+    renderQuestion();
+  }
+  const short = text => text.length > 180 ? `${text.slice(0, 177)}…` : text;
+  function renderQuestion() {
+    const question = session.questions[session.index];
+    if (!question) { renderQuizResult(); return; }
+    const exit = h('button', { type: 'button', class: 'ghost' }, 'End test');
+    exit.addEventListener('click', () => { session = null; renderOverview(); });
+    const answered = session.answered;
+    const choices = h('div', { class: 'quiz-choices', role: 'group', 'aria-label': 'Answer choices' }, question.choices.map((choice, index) => {
+      const isRight = choice === question.card.back;
+      const state = answered === null ? '' : isRight ? ' is-right' : answered === index ? ' is-wrong' : '';
+      const button = h('button', { type: 'button', class: `quiz-choice${state}`, disabled: answered !== null }, h('kbd', { 'aria-hidden': 'true' }, String(index + 1)), h('span', {}, short(choice)));
+      button.addEventListener('click', () => answer(index));
+      return button;
+    }));
+    const feedback = answered === null ? null : h('p', { class: 'quiz-feedback', role: 'status' }, question.choices[answered] === question.card.back ? '✓ Correct' : `✗ The answer is: ${short(question.card.back)}`);
+    const next = answered === null ? null : h('button', { type: 'button', class: 'start-btn' }, session.index + 1 < session.questions.length ? 'Next question' : 'See my score');
+    next?.addEventListener('click', () => { session.index += 1; session.answered = null; renderQuestion(); });
+    const progress = Math.round(session.index / session.questions.length * 100);
+    root.replaceChildren(h('section', { class: 'study-session quiz' },
+      h('div', { class: 'session-top' }, h('span', {}, `Question ${session.index + 1} of ${session.questions.length} · practice test`), exit),
+      h('div', { class: 'meter', role: 'progressbar', 'aria-label': 'Test progress', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(progress) }, h('div', { style: `width:${progress}%` })),
+      h('div', { class: 'flashcard' }, h('p', { class: 'flash-label' }, question.card.deck), h('p', { class: 'flash-front' }, question.card.front)),
+      ...[choices, feedback, next, answered === null ? h('small', { class: 'kbd-hint' }, 'Press 1–4 to answer') : null].filter(Boolean)));
+    (next || $('.quiz-choice', root))?.focus({ preventScroll: true });
+  }
+  function answer(index) {
+    if (session.answered !== null) return;
+    const question = session.questions[session.index];
+    session.answered = index;
+    if (question.choices[index] === question.card.back) session.correct += 1;
+    else {
+      session.missed.push(question.card);
+      // A miss means the card isn't known yet: bring it back in the next Study session.
+      update(state => { state.studyCards[question.card.id] = { ...(state.studyCards[question.card.id] || {}), ...nextSchedule(question.card.schedule, 'again') }; });
+    }
+    renderQuestion();
+  }
+  function renderQuizResult() {
+    const { correct, questions, missed, deckName, noteId } = session;
+    session = null;
+    onChange();
+    const score = Math.round(correct / questions.length * 100);
+    const again = h('button', { type: 'button' }, 'Take another test');
+    again.addEventListener('click', () => startQuiz(deckName, noteId));
+    const review = missed.length ? h('button', { type: 'button', class: 'ghost' }, `Study the ${missed.length} I missed`) : null;
+    review?.addEventListener('click', () => { session = { queue: missed.map(card => ({ ...card })), done: 0, total: missed.length, practice: false, revealed: false, again: 0 }; renderCard(); });
+    const back = h('button', { type: 'button', class: 'ghost' }, 'Back to Study');
+    back.addEventListener('click', renderOverview);
+    const message = score >= 90 ? 'Excellent. You know this well.' : score >= 70 ? 'Solid. Review the misses and you’re close.' : 'Good practice. Every miss now is one you won’t miss on the test.';
+    root.replaceChildren(h('section', { class: 'card study-done' },
+      h('div', { class: 'done-icon', 'aria-hidden': 'true' }, score >= 70 ? '🎯' : '💪'),
+      h('h2', {}, `${correct} of ${questions.length} correct (${score}%)`),
+      h('p', {}, message),
+      missed.length ? h('ul', { class: 'quiz-missed' }, missed.map(card => h('li', {}, h('strong', {}, card.front), h('span', {}, short(card.back))))) : null,
+      h('div', { class: 'study-hero-actions' }, ...[review, again, back].filter(Boolean))));
+    (review || again).focus();
+  }
+
   function handleKeys(event) {
+    if (session?.quiz) {
+      if ($('#fpanel-study').hidden || event.target.closest('input, textarea, select') || document.querySelector('dialog[open]')) return;
+      if (session.answered === null && ['1', '2', '3', '4'].includes(event.key)) { event.preventDefault(); answer(Number(event.key) - 1); }
+      return;
+    }
     if (!session || $('#fpanel-study').hidden || event.target.closest('input, textarea, select') || document.querySelector('dialog[open]')) return;
     if (event.code === 'Space' && !session.revealed) { event.preventDefault(); reveal(); }
     else if (session.revealed && !session.practice && ['1', '2', '3', '4'].includes(event.key)) grade(['again', 'hard', 'good', 'easy'][Number(event.key) - 1]);

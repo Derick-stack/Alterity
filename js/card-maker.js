@@ -89,6 +89,18 @@ export function extractCards(text) {
     cards.push({ front: card.front, back: card.back, kind: card.kind });
   };
   const lines = text.replace(/\r/g, '').split('\n');
+  // Exported study sets (Quizlet, Anki, spreadsheets): "term<TAB>definition" or "term;definition" per line.
+  const rows = lines.filter(line => line.trim());
+  for (const separator of ['\t', ';']) {
+    const split = rows.filter(line => line.includes(separator) && line.split(separator)[0].trim() && line.split(separator).slice(1).join(separator).trim());
+    if (rows.length && split.length >= Math.max(2, Math.ceil(rows.length * 0.6))) {
+      split.forEach(line => {
+        const [front, ...rest] = line.split(separator);
+        add({ front: clean(front), back: clean(rest.join(separator === '\t' ? ' ' : separator)), kind: 'manual' });
+      });
+      return cards.slice(0, 500);
+    }
+  }
   let heading = '';
   let bullets = [];
   let bulletDefinitions = 0;
