@@ -1173,3 +1173,5 @@ input[type=checkbox]:not(.switch):checked::after{content:'';width:.32rem;height:
 input[type=checkbox]:not(.switch):focus-visible{outline:2px solid var(--gold2);outline-offset:2px}
 .choice:has(input:checked){border-color:var(--gold)}
 .day-pill input{width:1px!important;height:1px!important;border:0!important}
+.plan-part{list-style:none;counter-increment:list-item 0;margin:.7rem 0 .15rem -1.2rem;color:var(--gold2);font-size:.78rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.plan-part:first-child{margin-top:0}

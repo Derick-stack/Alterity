@@ -14,6 +14,18 @@ const SHORT_DAY = day => WEEKDAYS[day].slice(0, 3);
 const loadHistory = () => { try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]').slice(-30); } catch { return []; } };
 const saveHistory = history => { try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-30))); } catch { /* optional */ } };
 
+// Puts a small heading row before each new section ("Abs", "Superset A") inside one day's list.
+function sectioned(exercises, renderItem) {
+  let last = '';
+  return exercises.flatMap(item => {
+    const rows = [];
+    if (item.section && item.section !== last) rows.push(h('li', { class: 'plan-part' }, item.section));
+    last = item.section || last;
+    rows.push(renderItem(item));
+    return rows;
+  });
+}
+
 export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup, onPlanChanged, quickStart }) {
   const log = $('#coach-log');
   const input = $('#coach-input');
@@ -101,7 +113,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
       };
     }
     const session = entry.sessions[0];
-    const list = h('ol', { class: 'coach-exercises' }, session.exercises.map(item => h('li', {}, h('strong', {}, name(item)), h('span', {}, `${prescription(item)} · rest ${restLabel(item.rest)}`))));
+    const list = h('ol', { class: 'coach-exercises' }, sectioned(session.exercises, item => h('li', {}, h('strong', {}, name(item)), h('span', {}, `${prescription(item)} · rest ${restLabel(item.rest)}`))));
     return {
       text: `${capitalize(when)}: ${entry.sessions.map(item => item.title).join(' + ')}, about ${estimateMinutes(session)} minutes.`,
       node: h('div', {}, list, h('div', { class: 'coach-actions' }, actionButton(day === new Date().getDay() ? 'Start this workout' : 'Start it now', () => startRoutine(session.id)), actionButton('Dumbbells only', () => reply(swapCard('dumbbells')), 'ghost'), actionButton('No equipment', () => reply(swapCard('bodyweight')), 'ghost')))
@@ -183,7 +195,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     const names = id => getLibrary().find(exercise => exercise.id === id)?.name || id;
     const preview = h('div', { class: 'equip-preview' }, routines.map(routine => h('section', {},
       h('h3', {}, `${routine.title} · ${routine.days.map(SHORT_DAY).join(', ')}`),
-      h('ol', {}, routine.exercises.map(item => h('li', {}, `${item.name || names(item.id)} · ${item.sets} × ${item.reps}${item.unit === 'seconds' ? ' sec' : ''}`))))));
+      h('ol', {}, sectioned(routine.exercises, item => h('li', {}, `${item.name || names(item.id)} · ${item.sets} × ${item.reps}${item.unit === 'seconds' ? ' sec' : ''}`))))));
     const workouts = routines.length;
     const days = new Set(routines.flatMap(routine => routine.days)).size;
     const ok = await confirmDialog({
@@ -197,7 +209,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
       state.workoutRoutines.forEach(routine => { routine.active = false; });
       state.workoutRoutines.push(...routines.map(routine => ({
         id: `routine-${crypto.randomUUID()}`, title: routine.title, days: routine.days, active: true, programId: routine.programId,
-        exercises: routine.exercises.map(item => ({ id: item.id, name: item.name || '', sets: item.sets, reps: item.reps, repRange: item.repRange || '', unit: item.unit || 'reps', weight: item.weight || 0, rest: item.rest ?? 90, notes: '' }))
+        exercises: routine.exercises.map(item => ({ id: item.id, name: item.name || '', sets: item.sets, reps: item.reps, repRange: item.repRange || '', unit: item.unit || 'reps', weight: item.weight || 0, rest: item.rest ?? 90, notes: '', section: item.section || '' }))
       })));
     });
     if (button) { button.disabled = true; button.textContent = 'Saved ✓'; }

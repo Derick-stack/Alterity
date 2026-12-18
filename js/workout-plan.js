@@ -31,7 +31,7 @@ const normalize = name => {
   let text = ` ${name.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ')} `;
   SYNONYMS.forEach(([pattern, replacement]) => { text = text.replace(pattern, replacement); });
   // Singularize: "raises" → "raise", "presses" → "press", "lunges" → "lunge".
-  return text.replace(/-/g, ' ').split(/\s+/).filter(Boolean).map(word => word.length <= 3 ? word : word.endsWith('sses') ? word.slice(0, -2) : word.endsWith('ies') ? `${word.slice(0, -3)}y` : /[^s]s$/.test(word) ? word.slice(0, -1) : word);
+  return text.replace(/-/g, ' ').split(/\s+/).filter(Boolean).map(word => word.length <= 3 ? word : /(?:sses|ches|shes|xes)$/.test(word) ? word.slice(0, -2) : word.endsWith('ies') ? `${word.slice(0, -3)}y` : /[^s]s$/.test(word) ? word.slice(0, -1) : word);
 };
 
 /** Finds the closest library exercise for a free-typed name, or null. */
@@ -93,6 +93,11 @@ const stripPrescription = line => line
   .trim();
 const LIST_MARKER = /^\s*(?:[-*•▪◦]|\d+[.)]|[a-z][.)])\s+/i;
 
+// Section headings inside one day: "Abs", "**Core**", "Triceps:", "Superset A", "Finisher", "Warm-up".
+const SECTION_HEADING = /^(?:abs?|abdominals?|core|chest|pecs?|back|lats?|biceps?|triceps?|arms?|shoulders?|delts?|traps?|legs?|quads?|quadriceps|hamstrings?|glutes?|calves|calf|forearms?|cardio|conditioning|hiit|mobility|stretch(?:ing)?|warm[ -]?ups?|cool[ -]?downs?|finishers?|accessor(?:y|ies)|supersets?|circuits?|giant sets?|main lifts?|strength|power|upper(?: body)?|lower(?: body)?|full body|push|pull)(?:\s+(?:work|section|finisher|block|circuit|superset|[a-z0-9]))*$/i;
+const cleanHeading = text => text.replace(/[*_]/g, '').replace(/[:\-–—]+\s*$/, '').trim();
+const titleCase = text => text.replace(/\b([a-z])/g, char => char.toUpperCase());
+
 export function defaultDays(count) {
   return ({ 1: [1], 2: [1, 4], 3: [1, 3, 5], 4: [1, 2, 4, 5], 5: [1, 2, 3, 5, 6], 6: [1, 2, 3, 4, 5, 6], 7: [0, 1, 2, 3, 4, 5, 6] })[Math.max(1, Math.min(7, count))];
 }
@@ -106,12 +111,20 @@ export function parseRoutineText(text, library) {
   const blocks = [];
   const restDays = [];
   let current = null;
-  const startBlock = (title, days = []) => { current = { title, days, lines: [] }; blocks.push(current); };
+  // fromDay: the block began with a weekday or "Day N", so muscle headings inside it are sections, not new days.
+  const startBlock = (title, days = [], fromDay = false) => { current = { title, days, lines: [], fromDay, sections: [] }; blocks.push(current); section = ''; };
+  let section = '';
   for (const raw of lines) {
     const line = raw.replace(/^#+\s*/, '').replace(/\*\*/g, '');
     const content = line.replace(LIST_MARKER, '');
     const dayMatch = content.match(DAY_PATTERN);
     const hasPrescription = /\d\s*[x×*]\s*\d|\d+\s*(?:sets?|reps?)\b|\d+\s*(?:s|sec|secs|seconds|min|mins|minutes)\b/i.test(content);
+    const heading = cleanHeading(content);
+    if (current?.fromDay && !dayMatch && !hasPrescription && SECTION_HEADING.test(heading)) {
+      section = titleCase(heading.toLowerCase());
+      if (!current.sections.includes(section)) current.sections.push(section);
+      continue;
+    }
     const looksLikeHeader = dayMatch || /^(day\s*\d+|day\s+[a-z]\b|week\s*\d+)/i.test(content) || (/:$/.test(content) && !hasPrescription) || (/^(push|pull|legs?|upper|lower|full body|arms|chest|back|shoulders|core|cardio)\b[^\d]*$/i.test(content) && content.split(/\s+/).length <= 6);
     if (looksLikeHeader && !(hasPrescription && !dayMatch)) {
       const days = [];
@@ -120,20 +133,22 @@ export function parseRoutineText(text, library) {
       }
       const after = content.replace(/\b(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|rsday|urday|sday)?\b/gi, '').replace(/^[\s/&,+\-–:—]+/, '').replace(/^and\b\s*/i, '').replace(/:$/, '').trim();
       if (REST_WORDS.test(content) && !hasPrescription) { days.forEach(day => restDays.push(day)); current = null; continue; }
-      if (dayMatch && hasPrescription) { startBlock(WEEKDAYS[days[0]], days); current.lines.push(after); continue; }
+      const isDayHeader = Boolean(dayMatch) || /^(day\s*\d+|day\s+[a-z]\b)/i.test(content);
+      if (dayMatch && hasPrescription) { startBlock(WEEKDAYS[days[0]], days, true); current.lines.push({ text: after, section }); continue; }
       const inlineExercises = after.includes(',') && after.split(',').length >= 2 && !/[()]/.test(after) && after.split(',').every(part => matchExercise(part, library));
-      startBlock(dayMatch ? (inlineExercises ? WEEKDAYS[days[0]] : after || WEEKDAYS[days[0]]) : content.replace(/:$/, ''), days);
-      if (inlineExercises) after.split(',').forEach(part => current.lines.push(part.trim()));
+      const dayTitle = cleanHeading(content.replace(/^(day\s*\d+|day\s+[a-z]\b)\s*[-–—:]*\s*/i, '')) || cleanHeading(content);
+      startBlock(dayMatch ? (inlineExercises ? WEEKDAYS[days[0]] : after || WEEKDAYS[days[0]]) : isDayHeader ? dayTitle : cleanHeading(content), days, isDayHeader);
+      if (inlineExercises) after.split(',').forEach(part => current.lines.push({ text: part.trim(), section }));
       continue;
     }
     // Before any day or heading, only keep lines that clearly are exercises (skips titles like "my gym plan").
     if (!current && !hasPrescription && !matchExercise(stripPrescription(content), library)) continue;
     if (!current) startBlock('My workout');
-    current.lines.push(content);
+    current.lines.push({ text: content, section });
   }
   const unmatched = [];
   const routines = blocks.map(block => {
-    const exercises = block.lines.map(line => {
+    const exercises = block.lines.map(({ text: line, section: lineSection }) => {
       const name = stripPrescription(line);
       if (!name || name.length < 3 || /^(warm ?up|cool ?down|notes?|stretch(ing)?)$/i.test(name) || /^\d/.test(name)) return null;
       const prescription = parsePrescription(line);
@@ -151,10 +166,14 @@ export function parseRoutineText(text, library) {
         unit: isTimed ? 'seconds' : 'reps',
         weight: prescription.weight || 0,
         rest: prescription.rest ?? (isTimed ? 30 : (prescription.reps || 10) <= 6 ? 150 : (prescription.reps || 10) <= 10 ? 90 : 60),
-        notes: ''
+        notes: '',
+        section: lineSection || ''
       };
     }).filter(Boolean);
-    return { title: block.title || 'Workout', days: block.days, exercises };
+    // "Monday" with Chest and Abs sections reads better as "Chest & Abs".
+    const plainDay = !block.title || WEEKDAYS.includes(block.title);
+    const title = (plainDay && block.sections.length ? block.sections.slice(0, 3).join(' & ') : block.title || 'Workout').replace(/^[a-z]/, char => char.toUpperCase());
+    return { title, days: block.days, exercises };
   }).filter(routine => routine.exercises.length);
   // Blocks without weekdays ("Day 1", "Push") get spread across the week.
   const undated = routines.filter(routine => !routine.days.length);
