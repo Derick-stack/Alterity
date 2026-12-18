@@ -224,7 +224,7 @@ export function initWorkouts() {
     draft.exercises.forEach((item, index) => {
       const exercise = library.find(entry => entry.id === item.id);
       const row = h('li', { class: 'routine-exercise', draggable: true });
-      const title = h('div', { class: 'routine-exercise-title' }, h('strong', {}, exercise?.name || item.name || item.id), h('small', {}, exercise ? `${exercise.muscle} · ${exercise.equipment}` : 'Your own exercise'));
+      const title = h('div', { class: 'routine-exercise-title' }, h('strong', {}, exercise?.name || item.name || item.id), h('small', {}, `${item.section ? `${item.section} · ` : ''}${exercise ? `${exercise.muscle} · ${exercise.equipment}` : 'Your own exercise'}`));
       const controls = h('div', { class: 'routine-exercise-controls' });
       for (const [key, label, type, min, max] of [['sets', 'Sets', 'number', 1, 20], ['reps', 'Target', 'number', 1, 300], ['weight', `Weight (${weightUnit()})`, 'number', 0, 2000], ['rest', 'Rest seconds', 'number', 0, 900]]) {
         const isWeight = key === 'weight';
@@ -351,7 +351,7 @@ export function initWorkouts() {
     stage.replaceChildren();
     const previousText = prior?.sets?.length ? `Last time (${previous.date}): ${prior.sets.map(formatSet).join(', ')}` : 'No previous sets logged for this exercise.';
     const cues = formCues(exercise || { id: entry.id, name: entry.name });
-    stage.append(...[h('p', { class: 'eyebrow' }, `Exercise ${activeRun.index + 1} of ${activeRun.exercises.length}`), h('h3', {}, exercise?.name || entry.name || entry.id), h('p', {}, exercise?.instructions || ''),
+    stage.append(...[h('p', { class: 'eyebrow' }, `${entry.section ? `${entry.section} · ` : ''}Exercise ${activeRun.index + 1} of ${activeRun.exercises.length}`), h('h3', {}, exercise?.name || entry.name || entry.id), h('p', {}, exercise?.instructions || ''),
       cues.length ? h('details', { class: 'form-cue-box', open: activeRun.index === 0 && !entry.sets.length }, h('summary', {}, 'Form cues'), h('ul', { class: 'form-cues' }, cues.map(cue => h('li', {}, cue)))) : null,
       h('p', { class: 'previous-set' }, previousText), h('p', {}, `Set ${entry.sets.length + 1} of ${entry.plannedSets} · Target ${entry.reps} ${entry.unit === 'seconds' ? 'seconds' : 'reps'}`)].filter(Boolean));
     const sound = h('input', { type: 'checkbox', checked: getState().workoutPrefs.sound });

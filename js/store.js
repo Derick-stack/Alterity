@@ -51,6 +51,7 @@ const defaults = () => ({
   studyNotes: [],
   studyNotebooks: ['General'],
   studyCards: {},
+  studyExams: {},
   gardenHistory: [],
   accountSync: { migratedUserId: '', lastSyncedAt: '' },
   plant: 0,
@@ -245,6 +246,8 @@ function migrate(value) {
   }));
   next.studyNotebooks = [...new Set(['General', ...arrayOrEmpty(next.studyNotebooks).filter(name => typeof name === 'string' && name.trim()).map(name => name.trim().slice(0, 40)), ...next.studyNotes.map(note => note.notebook)])];
   next.studyCards = objectOrEmpty(next.studyCards);
+  // Test dates per deck: { 'Biology': '2027-01-20' }.
+  next.studyExams = Object.fromEntries(Object.entries(objectOrEmpty(next.studyExams)).filter(([deck, date]) => typeof deck === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date || '')).slice(0, 100));
   next.focusSessions = arrayOrEmpty(next.focusSessions);
   next.gardenHistory = arrayOrEmpty(next.gardenHistory);
   next.accountSync = { ...defaults().accountSync, ...objectOrEmpty(next.accountSync) };

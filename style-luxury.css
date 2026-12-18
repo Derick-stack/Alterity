@@ -1173,3 +1173,29 @@ input[type=checkbox]:not(.switch):checked::after{content:'';width:.32rem;height:
 input[type=checkbox]:not(.switch):focus-visible{outline:2px solid var(--gold2);outline-offset:2px}
 .choice:has(input:checked){border-color:var(--gold)}
 .day-pill input{width:1px!important;height:1px!important;border:0!important}
+.plan-part{list-style:none;counter-increment:list-item 0;margin:.7rem 0 .15rem -1.2rem;color:var(--gold2);font-size:.78rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.plan-part:first-child{margin-top:0}
+
+/* Study: practice test, deck progress and test dates */
+.study-tip{margin:.4rem 0 0;font-size:.88rem;color:var(--gold2)}
+.deck-meter{height:6px;margin:.6rem 0 .3rem}
+.deck-learned,.deck-test{margin:.2rem 0;font-size:.85rem;color:var(--muted)}
+.deck-test{color:var(--gold2);font-weight:600}
+.deck-date{display:flex;align-items:center;gap:.5rem;margin:.5rem 0;font-size:.85rem}
+.deck-date label{margin:0;color:var(--muted)}
+.deck-date input{width:auto;min-height:36px;padding:.25rem .5rem;margin:0}
+.deck-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.4rem}
+.deck-actions button{margin:0}
+.quiz-choices{display:grid;gap:.55rem;margin:1rem 0}
+.quiz-choice{display:flex;align-items:center;gap:.75rem;width:100%;margin:0;padding:.8rem 1rem;text-align:left;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);box-shadow:none;font-weight:500}
+.quiz-choice kbd{flex:none;display:grid;place-items:center;width:1.6rem;height:1.6rem;border:1px solid var(--line);border-radius:6px;font:600 .8rem/1 system-ui,sans-serif;color:var(--muted)}
+.quiz-choice:hover:not([disabled]){border-color:var(--gold)}
+.quiz-choice[disabled]{opacity:.65;cursor:default}
+.quiz-choice.is-right{opacity:1;border-color:#3f9a62;background:rgba(63,154,98,.16)}
+.quiz-choice.is-wrong{opacity:1;border-color:#c4493b;background:rgba(196,73,59,.16)}
+.quiz-feedback{font-weight:600;margin:.2rem 0 .8rem}
+.quiz-missed{display:grid;gap:.5rem;margin:1rem 0;padding:0;list-style:none;text-align:left}
+.quiz-missed li{display:grid;gap:.15rem;padding:.6rem .8rem;border:1px solid var(--line);border-radius:10px}
+.quiz-missed span{color:var(--muted);font-size:.9rem}
+.note-study-actions{display:flex;gap:.5rem;margin:.4rem 0 .7rem}
+.note-study-actions .small-btn{margin:0}

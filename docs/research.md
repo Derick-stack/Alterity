@@ -50,6 +50,51 @@ claims; the repeated themes are more reliable than any single number.
 - **Home-screen widget or installable app.** YouVersion added a streak widget; a web app could offer "Add to Home Screen" with a manifest and service worker.
 - **Reminders that work when the site is closed.** Browser reminders only work while the page is open; push notifications would need a service worker and a server.
 
+## Notes and Study (added December 2026)
+
+Compared with Quizlet, Anki, Knowt, RemNote and Notion, plus research on how students learn.
+
+**What helps grades.** Reviews and meta-analyses find that testing yourself (retrieval practice) beats rereading, and that spacing reviews out beats cramming (one meta-analysis reports an average effect of g = 0.74). Effects vary by person and depend on timing before the test.
+
+**What students want and complain about.**
+
+| App | Liked | Complaints |
+| --- | --- | --- |
+| Quizlet | Huge library of shared sets | Paywall on useful features; awkward for long answers |
+| Anki | Powerful, customizable spaced repetition | Hard to learn; paid iPhone app |
+| Knowt | Free unlimited flashcards, AI from notes | Ads that get in the way |
+| RemNote | Flashcards made from notes, exam scheduling | More restrictive free plan |
+| Notion | Flexible workspace | No built-in spaced repetition |
+
+**What Lassitude changed.**
+
+| Finding | Change |
+| --- | --- |
+| Testing beats rereading | **Practice test**: a multiple-choice quiz from your own cards, weakest cards first, keyboard 1–4. Missed cards come back in your next Study session, and you can study just the misses right away. |
+| Spacing should fit the test date (RemNote) | **Test date per deck**: shows "Test in 3 days · about 2 cards a day to be ready", adds unlearned cards to "Study for test", and caps review intervals so every card comes back before the test. |
+| Students already have sets elsewhere | **Import**: paste a Quizlet or Anki text export ("term, tab, definition" or "term;definition" per line) and each line becomes a card, up to 500. |
+| Visible progress keeps people going | **Learned meter** per deck ("2 of 6 learned · 1 mastered"). |
+| Studying should be one step from your notes | **Study these / Quiz me** buttons in each note's flashcard panel. |
+| Paywalls and ads frustrate students | Everything above is free, with no ads. |
+
+**Workout coach fix.** Pasted plans with sections inside one day ("Abs", "Triceps:", "**Core**", "Superset A") used to become a fake exercise ("Abs 3 × 10") or a separate workout on another day. They now stay as labeled sections of the same day.
+
+### Study sources
+
+- [Flashcard study apps ranked (Unstar)](https://unstar.app/blog/quizlet-anki-brainscape-knowt-studysmarter-flashcard-study-apps-ranked-2026)
+- [Quizlet vs Anki (Capterra)](https://www.capterra.com/compare/202775-229584/Quizlet-vs-Anki)
+- [Anki reviews (Capterra)](https://www.capterra.com/p/229584/Anki/reviews/)
+- [Anki vs Quizlet (G2)](https://www.g2.com/compare/anki-vs-quizlet)
+- [Knowt reviews (Trustpilot)](https://dk.trustpilot.com/review/knowt.io)
+- [Knowt on the App Store](https://apps.apple.com/us/app/id6463744184?l=en-us)
+- [Best Anki alternatives (RemNote blog)](https://www.remnote.com/blog/best-anki-alternatives)
+- [RemNote vs Notion (ToolQuestor)](https://toolquestor.com/vs/remnote-vs-notion)
+- [Notion vs RemNote (SourceForge)](https://sourceforge.net/software/compare/Notion-vs-RemNote)
+- [Distributed and retrieval practice in health professions education (PMC)](https://pmc.ncbi.nlm.nih.gov/articles/PMC11078833/)
+- [Retrieval practice in the classroom (Current Directions in Psychological Science)](https://journals.sagepub.com/doi/full/10.1177/09637214221100484)
+- [Spaced retrieval practice in STEM classrooms (IJ STEM Education)](https://link.springer.com/article/10.1186/s40594-024-00468-5)
+- [The science of effective learning (Nature Reviews Psychology)](https://www.nature.com/articles/s44159-022-00089-1)
+
 ## Sources
 
 - [Why your habit tracker resets you to zero (DEV Community)](https://dev.to/skaraz/why-your-habit-tracker-resets-you-to-zero-and-why-thats-psychologically-damaging-5cho)
