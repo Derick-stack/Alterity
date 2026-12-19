@@ -6,6 +6,7 @@ import { mountNadir } from '../nadir.js';
 import { announceWorkout } from '../workout-habit.js';
 import { celebrate } from '../milestones.js';
 import { mountToday } from '../today.js';
+import { mountPartners } from '../partners.js';
 
 const verses = [
   ['Trust in the LORD with all thine heart; and lean not unto thine own understanding.', 'Proverbs 3:5'],
@@ -44,6 +45,7 @@ const todayPick = values => values[Math.floor(Date.now() / 864e5) % values.lengt
 
 export function initHome() {
   mountToday();
+  mountPartners();
   const goalLabels = { faith: 'Faith', fitness: 'Fitness', focus: 'Focus', habits: 'Habits' };
   const renderProfile = () => {
     const profile = getState();

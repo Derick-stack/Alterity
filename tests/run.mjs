@@ -23,6 +23,12 @@ if (!picked.length || picked.includes('unit')) {
   results.push({ name: 'unit', ok: code === 0, detail: output.match(/# pass \d+/)?.[0] || '', output });
 }
 
+if (!picked.length || picked.includes('rls')) {
+  const { code, output } = await run(process.execPath, ['rls.mjs']);
+  const failures = output.split('\n').filter(line => line.startsWith('FAIL '));
+  results.push({ name: 'rls', ok: code === 0 && !failures.length && /ALL PASS/.test(output), detail: `${output.split('\n').filter(line => line.startsWith('PASS ')).length} database rules`, output });
+}
+
 const server = await startServer();
 for (const name of suites) {
   const runs = name === 'axe' ? [['axe (dark)', { MODE: 'dark' }], ['axe (light)', { MODE: 'light' }]] : [[name, {}]];

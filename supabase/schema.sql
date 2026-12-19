@@ -228,3 +228,131 @@ drop policy if exists owner_all on public.push_subscriptions;
 create policy owner_all on public.push_subscriptions for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
 revoke all on public.push_subscriptions from anon;
 grant select, insert, update, delete on public.push_subscriptions to authenticated;
+
+-- Accountability partners (up to 3 per person). Partners see only each other's Daily Three score
+-- for a day (done_count, which areas), a shared streak, and one-tap encouragements. Nothing else
+-- in either account is readable by the other person.
+create table if not exists public.partnerships (
+  id uuid primary key default gen_random_uuid(),
+  user_a uuid not null references auth.users(id) on delete cascade,
+  user_b uuid not null references auth.users(id) on delete cascade,
+  name_a text not null default '' check (char_length(name_a) <= 40),
+  name_b text not null default '' check (char_length(name_b) <= 40),
+  created_at timestamptz not null default now(),
+  check (user_a <> user_b),
+  unique (user_a, user_b)
+);
+create table if not exists public.partner_invites (
+  code text primary key,
+  inviter uuid not null references auth.users(id) on delete cascade,
+  inviter_name text not null default '' check (char_length(inviter_name) <= 40),
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default now() + interval '7 days',
+  used_at timestamptz
+);
+create table if not exists public.daily_status (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  day date not null,
+  done_count smallint not null check (done_count between 0 and 3),
+  done_areas text[] not null default '{}' check (cardinality(done_areas) <= 3),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, day)
+);
+create table if not exists public.cheers (
+  id uuid primary key default gen_random_uuid(),
+  from_user uuid not null references auth.users(id) on delete cascade,
+  to_user uuid not null references auth.users(id) on delete cascade,
+  kind text not null check (kind in ('pray', 'keep', 'proud')),
+  day date not null,
+  created_at timestamptz not null default now(),
+  unique (from_user, to_user, kind, day)
+);
+create index if not exists partnerships_user_b_idx on public.partnerships(user_b);
+create index if not exists cheers_to_idx on public.cheers(to_user, day);
+
+-- True when the signed-in person and `other` are partners. SECURITY DEFINER so policies can check
+-- partnerships without recursing into its own policy.
+create or replace function public.is_partner(other uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.partnerships
+    where (user_a = auth.uid() and user_b = other) or (user_b = auth.uid() and user_a = other));
+$$;
+
+alter table public.partnerships enable row level security;
+alter table public.partner_invites enable row level security;
+alter table public.daily_status enable row level security;
+alter table public.cheers enable row level security;
+
+drop policy if exists partners_read on public.partnerships;
+create policy partners_read on public.partnerships for select to authenticated using (auth.uid() in (user_a, user_b));
+drop policy if exists partners_end on public.partnerships;
+create policy partners_end on public.partnerships for delete to authenticated using (auth.uid() in (user_a, user_b));
+-- partner_invites has no policies: it is reached only through the functions below.
+
+drop policy if exists status_owner on public.daily_status;
+create policy status_owner on public.daily_status for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+drop policy if exists status_partner_read on public.daily_status;
+create policy status_partner_read on public.daily_status for select to authenticated using (public.is_partner(user_id));
+
+drop policy if exists cheers_send on public.cheers;
+create policy cheers_send on public.cheers for insert to authenticated with check (from_user = auth.uid() and public.is_partner(to_user));
+drop policy if exists cheers_read on public.cheers;
+create policy cheers_read on public.cheers for select to authenticated using (auth.uid() in (from_user, to_user));
+drop policy if exists cheers_undo on public.cheers;
+create policy cheers_undo on public.cheers for delete to authenticated using (from_user = auth.uid());
+
+revoke all on public.partnerships, public.partner_invites, public.daily_status, public.cheers from anon;
+revoke all on public.partner_invites from authenticated;
+grant select, delete on public.partnerships to authenticated;
+grant select, insert, update, delete on public.daily_status to authenticated;
+grant select, insert, delete on public.cheers to authenticated;
+
+create or replace function public.partner_count(person uuid) returns integer
+language sql stable security definer set search_path = public as $$
+  select count(*)::integer from public.partnerships where person in (user_a, user_b);
+$$;
+
+-- Makes a one-time invite code (valid 7 days). Older unused codes from the same person are dropped.
+create or replace function public.create_partner_invite(p_name text) returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  new_code text := replace(gen_random_uuid()::text, '-', '');
+begin
+  if me is null then raise exception 'Sign in first.'; end if;
+  if public.partner_count(me) >= 3 then raise exception 'You already have 3 partners.'; end if;
+  delete from public.partner_invites where inviter = me and used_at is null;
+  insert into public.partner_invites (code, inviter, inviter_name) values (new_code, me, left(coalesce(trim(p_name), ''), 40));
+  return new_code;
+end;
+$$;
+
+-- Who sent this invite, so the recipient can decide. Reveals only the inviter's chosen name.
+create or replace function public.peek_partner_invite(p_code text) returns table (inviter_name text, status text)
+language sql stable security definer set search_path = public as $$
+  select i.inviter_name,
+    case when i.used_at is not null then 'used' when i.expires_at < now() then 'expired' when i.inviter = auth.uid() then 'own' else 'ok' end
+  from public.partner_invites i where i.code = p_code and auth.uid() is not null;
+$$;
+
+create or replace function public.accept_partner_invite(p_code text, p_name text) returns uuid
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  invite public.partner_invites%rowtype;
+  new_id uuid;
+begin
+  if me is null then raise exception 'Sign in first.'; end if;
+  select * into invite from public.partner_invites where code = p_code for update;
+  if not found or invite.used_at is not null or invite.expires_at < now() then raise exception 'This invite link has expired or was already used.'; end if;
+  if invite.inviter = me then raise exception 'That is your own invite link.'; end if;
+  if exists (select 1 from public.partnerships where (user_a = invite.inviter and user_b = me) or (user_a = me and user_b = invite.inviter)) then raise exception 'You are already partners.'; end if;
+  if public.partner_count(me) >= 3 or public.partner_count(invite.inviter) >= 3 then raise exception 'One of you already has 3 partners.'; end if;
+  insert into public.partnerships (user_a, user_b, name_a, name_b) values (invite.inviter, me, invite.inviter_name, left(coalesce(trim(p_name), ''), 40)) returning id into new_id;
+  update public.partner_invites set used_at = now() where code = p_code;
+  return new_id;
+end;
+$$;
+
+revoke all on function public.is_partner(uuid), public.partner_count(uuid), public.create_partner_invite(text), public.peek_partner_invite(text), public.accept_partner_invite(text, text) from public, anon;
+grant execute on function public.is_partner(uuid), public.create_partner_invite(text), public.peek_partner_invite(text), public.accept_partner_invite(text, text) to authenticated;

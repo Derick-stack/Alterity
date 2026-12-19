@@ -16,4 +16,4 @@ npx playwright install chromium
 npm test
 ```
 
-`npm test` runs the unit tests (`tests/unit.mjs`, plain `node --test`) and every browser suite in `tests/e2e/` against a small local server, then prints one line per suite. Run some suites only with `node tests/run.mjs study ux`, or serve the site with `npm run serve` (http://localhost:8765/). GitHub Actions runs the same command on every pull request and every push to main (`.github/workflows/tests.yml`).
+`npm test` runs the unit tests (`tests/unit.mjs`, plain `node --test`), the database rules test (`tests/rls.mjs`: `supabase/schema.sql` in an in-process Postgres, checking who can read what), and every browser suite in `tests/e2e/` against a small local server, then prints one line per suite. Run some suites only with `node tests/run.mjs study ux`, or serve the site with `npm run serve` (http://localhost:8765/). GitHub Actions runs the same command on every pull request and every push to main (`.github/workflows/tests.yml`).

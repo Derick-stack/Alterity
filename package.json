@@ -8,8 +8,11 @@
     "serve": "node tests/server.mjs"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "axe-core": "4.14.1",
     "playwright": "1.63.0"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }
