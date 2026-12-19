@@ -3,6 +3,7 @@ import { isScheduled, parseHabitDate } from './habit-utils.js';
 const STORAGE_KEY = 'lassitude';
 const SCHEMA_VERSION = 6;
 const listeners = new Set();
+export const DAILY_AREAS = ['faith', 'fitness', 'focus', 'study'];
 export const THEMES = ['midnight', 'emerald', 'royal', 'ocean', 'sunset', 'rose', 'violet'];
 
 const defaults = () => ({
@@ -52,6 +53,10 @@ const defaults = () => ({
   studyNotebooks: ['General'],
   studyCards: {},
   studyExams: {},
+  dailyPicks: ['faith', 'fitness', 'focus'],
+  dailyChecks: {},
+  studyDays: {},
+  dailyDone: {},
   gardenHistory: [],
   accountSync: { migratedUserId: '', lastSyncedAt: '' },
   plant: 0,
@@ -248,6 +253,13 @@ function migrate(value) {
   next.studyCards = objectOrEmpty(next.studyCards);
   // Test dates per deck: { 'Biology': '2027-01-20' }.
   next.studyExams = Object.fromEntries(Object.entries(objectOrEmpty(next.studyExams)).filter(([deck, date]) => typeof deck === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date || '')).slice(0, 100));
+  // The Daily Three: which three areas Home asks for, manual check-offs per day, study reviews per day, finished days.
+  const picks = arrayOrEmpty(next.dailyPicks).filter(area => DAILY_AREAS.includes(area));
+  next.dailyPicks = [...new Set(picks)].length === 3 ? [...new Set(picks)] : defaults().dailyPicks;
+  const dayMap = (value, keep) => Object.fromEntries(Object.entries(objectOrEmpty(value)).filter(([day, entry]) => /^\d{4}-\d{2}-\d{2}$/.test(day) && keep(entry)).slice(-400));
+  next.dailyChecks = dayMap(next.dailyChecks, entry => entry && typeof entry === 'object');
+  next.studyDays = dayMap(next.studyDays, entry => Number(entry) > 0);
+  next.dailyDone = dayMap(next.dailyDone, Boolean);
   next.focusSessions = arrayOrEmpty(next.focusSessions);
   next.gardenHistory = arrayOrEmpty(next.gardenHistory);
   next.accountSync = { ...defaults().accountSync, ...objectOrEmpty(next.accountSync) };
@@ -452,6 +464,7 @@ export function finishOnboarding(preferences = {}, skipped = false) {
     if (preferences.workoutDays) draft.workoutDays = preferences.workoutDays;
     if (['bodyweight', 'dumbbells', 'gym'].includes(preferences.equipment)) draft.workoutPrefs.equipment = preferences.equipment;
     if (preferences.reminders) draft.reminders = { ...draft.reminders, ...preferences.reminders };
+    if (Array.isArray(preferences.dailyPicks) && preferences.dailyPicks.length === 3 && preferences.dailyPicks.every(area => DAILY_AREAS.includes(area))) draft.dailyPicks = [...preferences.dailyPicks];
     draft.onboarding = { completed: true, skipped, startedAt: draft.onboarding.startedAt || Date.now() };
   });
 }
@@ -483,6 +496,30 @@ export function updateCalendarEvent(id, changes) {
   });
 }
 
+export function setDailyPicks(picks) {
+  return update(draft => { draft.dailyPicks = picks; });
+}
+
+export function toggleDailyCheck(area, done, date = getDayKey()) {
+  return update(draft => {
+    const day = { ...(draft.dailyChecks[date] || {}) };
+    if (done) day[area] = true; else delete day[area];
+    if (Object.keys(day).length) draft.dailyChecks[date] = day; else delete draft.dailyChecks[date];
+  });
+}
+
+export function logStudyReview(date = getDayKey()) {
+  return update(draft => { draft.studyDays[date] = (Number(draft.studyDays[date]) || 0) + 1; });
+}
+
+export function markDayComplete(date = getDayKey()) {
+  return update(draft => {
+    if (draft.dailyDone[date]) return;
+    draft.dailyDone[date] = true;
+    draft.xp += 30;
+  });
+}
+
 export function markDevotionalRead() {
   return update(draft => {
     draft.devotionalRead[getDayKey()] = true;
@@ -511,7 +548,7 @@ export function clearData() {
 const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 // Backups are untrusted files: copy only plain JSON data, drop prototype-polluting keys,
-// cap depth and string length, and keep only the top-level keys Lassitude knows.
+// cap depth and string length, and keep only the top-level keys Alterity knows.
 function sanitizeImport(value, depth = 0) {
   if (depth > 12) return undefined;
   if (typeof value === 'string') return value.slice(0, 20000);

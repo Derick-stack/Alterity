@@ -275,7 +275,7 @@ export function initCalendar() {
   }
 
   function exportICS() {
-    downloadFile('lassitude-calendar.ics', serializeICS(getState().calendarEvents), 'text/calendar;charset=utf-8');
+    downloadFile('alterity-calendar.ics', serializeICS(getState().calendarEvents), 'text/calendar;charset=utf-8');
     toast('Calendar exported as an ICS file.');
   }
 
@@ -306,7 +306,7 @@ export function initCalendar() {
       const key = getDayKey(now);
       const minute = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
       getState().calendarEvents.filter(item => item.reminder && item.time === minute && item.remindedFor !== key && occursOn(item, now)).forEach(item => {
-        new Notification('Lassitude calendar reminder', { body: item.title });
+        new Notification('Alterity calendar reminder', { body: item.title });
         updateCalendarEvent(item.id, { remindedFor: key });
       });
     }, 30000);

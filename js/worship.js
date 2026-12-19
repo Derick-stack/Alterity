@@ -116,9 +116,9 @@ export async function initWorship() {
 
   function shareInvite(series, day, dayIndex, minutes) {
     const url = new URL('workouts.html#worship', location.href).href;
-    const text = `I’m doing the 7-day “${series.title}” workout-as-worship series on Lassitude. Day ${dayIndex + 1}: ${day.reference} and a ${minutes}-minute workout you can do at home at any level. Want to do it with me this week?`;
+    const text = `I’m doing the 7-day “${series.title}” workout-as-worship series on Alterity. Day ${dayIndex + 1}: ${day.reference} and a ${minutes}-minute workout you can do at home at any level. Want to do it with me this week?`;
     if (navigator.share) {
-      navigator.share({ title: `${series.title} · Lassitude`, text, url }).catch(() => {});
+      navigator.share({ title: `${series.title} · Alterity`, text, url }).catch(() => {});
       return;
     }
     navigator.clipboard?.writeText(`${text} ${url}`).then(() => toast('Invite copied. Paste it into a text or group chat.'), () => toast(`${text} ${url}`, { duration: 10000 }));

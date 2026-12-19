@@ -5,7 +5,7 @@ const REVEAL_TARGETS = 'main .card, main .workout-section, main .setting-group, 
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce';
 
 export function initPageTransitions() {
-  // Show the loading screen before leaving for another Lassitude page.
+  // Show the loading screen before leaving for another Alterity page.
   document.addEventListener('click', event => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const link = event.target.closest('a[href]');

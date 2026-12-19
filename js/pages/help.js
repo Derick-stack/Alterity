@@ -1,4 +1,4 @@
-import { $, $$, h } from '../ui.js';
+import { $, $$, h, unfold } from '../ui.js';
 
 const topics = [
   ['Home', 'Daily verse, routine, focus music, challenge, and NADIR coach.', 'index.html'],
@@ -70,6 +70,7 @@ function startTour() {
     title.textContent = label;
     tip.textContent = `This is the ${label.toLowerCase()} section. Use its visible controls to take action.`;
     next.textContent = index === targets.length - 1 ? 'Finish tour' : 'Next';
+    unfold(target.querySelector('h2') || target);
     target.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
   next.addEventListener('click', () => {

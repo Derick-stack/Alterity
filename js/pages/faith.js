@@ -1,5 +1,5 @@
 import { getDayKey, getState, markDevotionalRead, update } from '../store.js';
-import { $, confirmDialog, h, saved, toast } from '../ui.js';
+import { $, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
 
 export function initFaith() {
   let readings = [];
@@ -64,6 +64,10 @@ export function initFaith() {
     const length = Number(plan.planId) || 0;
     const entry = getCurrentReading();
     const title = $('#reading-title');
+    // One gold action: "Start plan" until a plan is running, then "Mark today read".
+    $('#reading-plan-form button:not([type=button]):not(.ghost), #reading-plan-form button.start-plan')?.classList.add('start-plan');
+    $('#reading-plan-form .start-plan')?.classList.toggle('ghost', Boolean(length && entry));
+    $('#mark-reading')?.classList.toggle('ghost', !(length && entry));
     if (!entry) {
       const complete = length > 0 && plan.completedDays.length >= length;
       title.textContent = complete ? 'Plan complete' : 'Today’s reading';
@@ -125,7 +129,7 @@ export function initFaith() {
     const list = $('#prayer-entry-list');
     list.replaceChildren();
     const entries = getState().prayerEntries.slice(0, 10);
-    if (!entries.length) list.append(h('li', { class: 'empty' }, 'Private prayer entries will appear here.'));
+    if (!entries.length) list.append(emptyState('li', 'Nothing written yet. One honest sentence is a prayer.', 'Write today’s prayer', '#prayer-entry'));
     entries.forEach(entry => {
       const row = h('li', {}, h('span', {}, `${entry.date}: ${entry.text}`), h('button', { class: 'x', type: 'button', 'aria-label': 'Delete prayer entry' }, '×'));
       row.querySelector('button').addEventListener('click', () => removeWithUndo('prayerEntries', entry.id, renderPrayerEntries, 'Prayer entry deleted.'));
@@ -149,7 +153,7 @@ export function initFaith() {
     const list = $('#prayer-request-list');
     list.replaceChildren();
     const requests = getState().prayerRequests;
-    if (!requests.length) list.append(h('li', { class: 'empty' }, 'Add a request to keep it in your private list.'));
+    if (!requests.length) list.append(emptyState('li', 'Keep the people and needs you’re praying for in one private list.', 'Add a request', '#request-title'));
     requests.forEach(request => {
       const answered = h('input', { type: 'checkbox', checked: request.answered, 'aria-label': `${request.answered ? 'Mark unanswered' : 'Mark answered'}: ${request.title}` });
       answered.addEventListener('change', () => { update(state => { const item = state.prayerRequests.find(entry => entry.id === request.id); if (item) item.answered = answered.checked; }); toast(answered.checked ? 'Marked answered.' : 'Marked active.'); renderPrayerRequests(); });
@@ -176,7 +180,7 @@ export function initFaith() {
     const container = $('#flashcard-review');
     container.replaceChildren();
     const due = getState().scriptureCards.filter(card => card.dueDate <= getDayKey());
-    if (!due.length) { container.append(h('p', { class: 'empty' }, getState().scriptureCards.length ? 'No cards due today. Review again on the due date.' : 'Add a verse card to begin spaced review.')); return; }
+    if (!due.length) { container.append(getState().scriptureCards.length ? h('p', { class: 'empty' }, 'No cards due today. Review again on the due date.') : emptyState('p', 'Memorize a verse with short daily reviews.', 'Add a verse', '#card-reference')); return; }
     const card = due[0];
     const reveal = h('button', { type: 'button', class: 'ghost' }, revealedCardId === card.id ? 'Hide verse' : `Reveal ${card.reference}`);
     reveal.addEventListener('click', () => { revealedCardId = revealedCardId === card.id ? '' : card.id; renderFlashcards(); });
@@ -222,7 +226,7 @@ export function initFaith() {
     const list = $('#gratitude-list');
     list.replaceChildren();
     const entries = getState().gratitude.slice(0, 14);
-    if (!entries.length) list.append(h('li', { class: 'empty' }, 'Your gratitude notes are private and saved here.'));
+    if (!entries.length) list.append(emptyState('li', 'Name one thing you’re thankful for today.', 'Add gratitude', '#gratitude-entry'));
     entries.forEach(entry => {
       const row = h('li', {}, h('span', {}, `${entry.date}: ${entry.text}`), h('button', { class: 'x', type: 'button', 'aria-label': 'Delete gratitude entry' }, '×'));
       row.querySelector('button').addEventListener('click', () => removeWithUndo('gratitude', entry.id, renderGratitude, 'Gratitude entry deleted.'));

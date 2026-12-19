@@ -5,6 +5,7 @@ import { $, $$, h, toast } from '../ui.js';
 import { mountNadir } from '../nadir.js';
 import { announceWorkout } from '../workout-habit.js';
 import { celebrate } from '../milestones.js';
+import { mountToday } from '../today.js';
 
 const verses = [
   ['Trust in the LORD with all thine heart; and lean not unto thine own understanding.', 'Proverbs 3:5'],
@@ -42,6 +43,7 @@ function renderBackupNudge() {
 const todayPick = values => values[Math.floor(Date.now() / 864e5) % values.length];
 
 export function initHome() {
+  mountToday();
   const goalLabels = { faith: 'Faith', fitness: 'Fitness', focus: 'Focus', habits: 'Habits' };
   const renderProfile = () => {
     const profile = getState();
@@ -50,10 +52,10 @@ export function initHome() {
     $('#greet').textContent = profile.name ? `${hello}, ${profile.name}` : hello;
     // A row of zeros on day one reads as failure; show one friendly next step until there's progress to show.
     const fresh = !profile.xp;
-    $('.hero .stats').hidden = fresh;
+    $('.home-habits .stats').hidden = fresh;
     $('#first-day').hidden = !fresh;
     $('#comeback').hidden = fresh || !missedYesterday(profile);
-    $('#dashboard-priorities').textContent = profile.profileGoals.length ? `Your priorities: ${profile.profileGoals.map(goal => goalLabels[goal] || goal).join(' · ')}` : 'Choose a small action and build from there.';
+    if ($('#dashboard-priorities')) $('#dashboard-priorities').textContent = profile.profileGoals.length ? `Your priorities: ${profile.profileGoals.map(goal => goalLabels[goal] || goal).join(' · ')}` : 'Choose a small action and build from there.';
     $('#workoutPersonalization').textContent = `${profile.workoutExperience} level · ${profile.workoutDays} training days per week · ${EQUIPMENT_LABELS[profile.workoutPrefs.equipment].toLowerCase()}`;
   };
   renderProfile();
@@ -123,6 +125,7 @@ export function initHome() {
   $$('[data-pl]').forEach(button => button.addEventListener('click', () => {
     const playlist = playlistIds[button.dataset.pl];
     if (!playlist) return;
+    $$('[data-pl]').forEach(other => other.setAttribute('aria-pressed', String(other === button)));
     $('#player').replaceChildren(h('iframe', {
       src: `https://open.spotify.com/embed/playlist/${playlist}`,
       height: '352', title: `${button.textContent} playlist`, loading: 'lazy', allow: 'encrypted-media'

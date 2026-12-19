@@ -1,5 +1,6 @@
 import { finishOnboarding, getState, getDayKey, update } from '../store.js';
 import { $, $$, applyTheme, h, toast } from '../ui.js';
+import { TRACKS, trackOf } from '../daily-three.js';
 
 const starterOptions = [
   ['scripture', 'Read scripture'], ['workout', 'Workout'], ['water', 'Drink 8 glasses of water'],
@@ -25,7 +26,8 @@ export function showOnboardingIfNeeded() {
     workoutExperience: getState().workoutExperience,
     workoutDays: getState().workoutDays,
     equipment: getState().workoutPrefs.equipment,
-    reminders: { ...getState().reminders }
+    reminders: { ...getState().reminders },
+    dailyPicks: [...getState().dailyPicks]
   };
   let step = 0;
   let dialog;
@@ -40,6 +42,8 @@ export function showOnboardingIfNeeded() {
     if (step === 0) {
       values.name = $('#wizard-name', dialog).value.trim();
       values.goals = $$('input[name="wizard-goal"]:checked', dialog).map(input => input.value);
+      const track = TRACKS.find(item => item.id === $('input[name="wizard-track"]:checked', dialog)?.value);
+      if (track) values.dailyPicks = [...track.picks];
       if (!values.starterHabits.length || !values.pickedHabits) values.starterHabits = suggestHabits(values.goals);
     } else if (step === 1) {
       values.pickedHabits = true;
@@ -77,11 +81,11 @@ export function showOnboardingIfNeeded() {
     applyTheme();
     dialog.close();
     toast(permissionDenied ? 'Setup saved. Browser notifications are unavailable or were not allowed.' : 'Your routine is ready.');
-    if (reminderEnabled) toast('Reminder set for when Lassitude is open.');
+    if (reminderEnabled) toast('Reminder set for when Alterity is open.');
   };
 
   const render = () => {
-    const title = ['Welcome to Lassitude', 'Your starter habits', 'Your rhythm'][step];
+    const title = ['Welcome to Alterity', 'Your starter habits', 'Your rhythm'][step];
     const description = [
       'A calm daily space for faith, fitness and focus. Setup takes about a minute, and you can change everything later.',
       'We picked these from your priorities. Keep them, or choose up to three.',
@@ -90,6 +94,7 @@ export function showOnboardingIfNeeded() {
     const content = [];
     if (step === 0) {
       content.push(h('ul', { class: 'wizard-perks' },
+        h('li', {}, h('strong', {}, 'A Daily Three:'), ' one small faith, fitness, focus or study action each day'),
         h('li', {}, h('strong', {}, 'Check off habits'), ' with one tap and keep forgiving streaks'),
         h('li', {}, h('strong', {}, 'Guided workouts'), ' that fit your equipment'),
         h('li', {}, h('strong', {}, 'Focus timer, devotionals'), ' and a friendly coach, NADIR'),
@@ -98,6 +103,11 @@ export function showOnboardingIfNeeded() {
       content.push(h('fieldset', { class: 'wizard-options' }, h('legend', {}, 'What matters to you?'), goalOptions.map(goal => {
         const input = h('input', { type: 'checkbox', name: 'wizard-goal', value: goal.toLowerCase(), checked: values.goals.includes(goal.toLowerCase()) });
         return h('label', { class: 'choice' }, input, h('span', {}, goal));
+      })));
+      const current = trackOf(values.dailyPicks).id;
+      content.push(h('fieldset', { class: 'wizard-options wizard-tracks' }, h('legend', {}, 'Your Daily Three'), TRACKS.map(track => {
+        const input = h('input', { type: 'radio', name: 'wizard-track', value: track.id, checked: track.id === current });
+        return h('label', { class: 'choice' }, input, h('span', {}, track.label));
       })));
     } else if (step === 1) {
       const fieldset = h('fieldset', { class: 'wizard-options', id: 'wizard-habits' }, h('legend', {}, 'Choose 1 to 3 habits'));
@@ -163,11 +173,12 @@ export function startReminderScheduler() {
   const check = () => {
     const state = getState();
     if (!state.reminders.enabled || !('Notification' in window) || Notification.permission !== 'granted') return;
+    if (state.reminders.push) return; // the server sends it as a push notification instead
     const now = new Date();
     const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     const today = getDayKey(now);
     if (time < state.reminders.time || state.reminders.lastSent === today) return;
-    new Notification('Lassitude reminder', { body: 'Take a moment for your routine today.' });
+    new Notification('Alterity reminder', { body: 'Take a moment for your routine today.' });
     update(draft => { draft.reminders.lastSent = today; });
   };
   window.setInterval(check, 30000);

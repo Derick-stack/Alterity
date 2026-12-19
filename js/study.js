@@ -1,7 +1,7 @@
 import { supabaseConfigured } from './config.js';
 import { extractCards } from './card-maker.js';
-import { getState, update } from './store.js';
-import { $, confirmDialog, h, saved, toast } from './ui.js';
+import { getState, logStudyReview, update } from './store.js';
+import { $, confirmDialog, h, saved, toast, emptyState } from './ui.js';
 
 // Notes and spaced-repetition flashcards for the Focus page.
 // Flashcards are made automatically from whatever is in a note (see card-maker.js).
@@ -64,13 +64,13 @@ export function openPasteDialog() {
   const text = h('textarea', { id: 'paste-text', rows: '10', maxlength: '20000', placeholder: 'Paste class notes, a sermon outline, a study guide, vocabulary… anything.', 'aria-describedby': 'paste-found' });
   const title = h('input', { type: 'text', id: 'paste-title-input', maxlength: '120', placeholder: 'Title (optional)', 'aria-label': 'Note title (optional)' });
   const notebook = h('select', { 'aria-label': 'Notebook' }, getState().studyNotebooks.map(book => h('option', { value: book }, book)));
-  const found = h('p', { id: 'paste-found', class: 'paste-found', 'aria-live': 'polite' }, 'Lassitude will find definitions, key terms, verses, dates and questions in your notes.');
+  const found = h('p', { id: 'paste-found', class: 'paste-found', 'aria-live': 'polite' }, 'Alterity will find definitions, key terms, verses, dates and questions in your notes.');
   const preview = h('ul', { class: 'paste-preview' });
   const create = h('button', { value: 'ok', disabled: true }, 'Make flashcards');
   const update_ = () => {
     const cards = extractCards(text.value);
     create.disabled = !text.value.trim();
-    found.textContent = !text.value.trim() ? 'Lassitude will find definitions, key terms, verses, dates and questions in your notes.' : cards.length ? `Found ${cards.length} flashcard${cards.length === 1 ? '' : 's'}. You can review and hide any of them after saving.` : 'No flashcards found yet. The note will still be saved, and you can add cards by hand.';
+    found.textContent = !text.value.trim() ? 'Alterity will find definitions, key terms, verses, dates and questions in your notes.' : cards.length ? `Found ${cards.length} flashcard${cards.length === 1 ? '' : 's'}. You can review and hide any of them after saving.` : 'No flashcards found yet. The note will still be saved, and you can add cards by hand.';
     preview.replaceChildren(...cards.slice(0, 3).map(card => h('li', {}, h('strong', {}, card.front), h('span', {}, card.back.split('\n')[0]))));
     if (cards.length > 3) preview.append(h('li', { class: 'more' }, `+ ${cards.length - 3} more`));
   };
@@ -199,7 +199,7 @@ export function initNotes() {
     const list = $('#note-list');
     list.replaceChildren();
     if (!items.length) {
-      list.append(h('li', { class: 'empty' }, query ? 'No notes match your search.' : notes().length ? 'No notes in this notebook yet.' : 'No notes yet. Tap “New note” to start.'));
+      list.append(query || notes().length ? h('li', { class: 'empty' }, query ? 'No notes match your search.' : 'No notes in this notebook yet.') : emptyState('li', 'No notes yet. Your class notes become flashcards automatically.', 'Write your first note', '#new-note'));
       return;
     }
     items.forEach(note => {
@@ -305,7 +305,7 @@ export function initNotes() {
           const button = h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `${card.skipped ? 'Restore' : 'Hide'} card: ${card.front}`, title: card.skipped ? 'Restore' : 'Hide' }, card.skipped ? '↺' : '×');
           button.addEventListener('click', () => toggleSkip(card));
           return h('li', { class: card.skipped ? 'is-skipped' : '' }, h('span', { class: 'card-kind' }, KIND_LABELS[card.kind] || 'Card'), h('div', { class: 'card-qa' }, h('strong', {}, card.front), h('span', {}, card.back)), button);
-        })) : h('p', { class: 'empty' }, 'No flashcards yet. Add definitions (“Term: meaning”), key sentences (“X is …”), verses, or questions.'));
+        })) : emptyState('p', 'No flashcards yet. Write notes with definitions (“Term: meaning”) and they turn into cards.', 'Open notes', () => { location.hash = 'notes'; }));
       cardPanel.open = panelOpen;
     };
     const updateMeta = () => {
@@ -496,7 +496,7 @@ export function initStudy(onChange = () => {}) {
         h('div', { class: 'study-hero-actions' }, start, quiz, practice, cards.length ? pasteButton('ghost') : null)),
       cards.length ? null : h('section', { class: 'card study-how' },
         h('h3', {}, 'Make cards from your notes'),
-        h('p', {}, 'Paste notes in any format: class notes, a sermon outline, a vocab list. Lassitude finds the definitions, key terms, verses and questions and turns them into flashcards.'),
+        h('p', {}, 'Paste notes in any format: class notes, a sermon outline, a vocab list. Alterity finds the definitions, key terms, verses and questions and turns them into flashcards.'),
         h('p', {}, 'Have a Quizlet or Anki set? Export it as text and paste it: each “term, tab, definition” or “term;definition” line becomes a card.'),
         pasteButton()),
       deckList.length ? h('div', { class: 'deck-grid' }, deckList.map(deck => {
@@ -612,6 +612,7 @@ export function initStudy(onChange = () => {}) {
     if (!session.practice) {
       const schedule = nextSchedule(card.schedule, id, Date.now(), daysUntilTest(card.deck));
       update(state => { state.studyCards[card.id] = { ...(state.studyCards[card.id] || {}), ...schedule }; });
+      logStudyReview();
       if (id === 'again') { session.queue.push({ ...card, schedule }); session.again += 1; } else session.done += 1;
     } else session.done += 1;
     session.revealed = false;
@@ -675,6 +676,7 @@ export function initStudy(onChange = () => {}) {
     if (session.answered !== null) return;
     const question = session.questions[session.index];
     session.answered = index;
+    logStudyReview();
     if (question.choices[index] === question.card.back) session.correct += 1;
     else {
       session.missed.push(question.card);

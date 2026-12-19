@@ -3,7 +3,7 @@ import { getDayKey, getState, markDevotionalRead, setWater } from './store.js';
 import { habitChain, isScheduled, parseHabitDate } from './habit-utils.js';
 import { $, h, toast } from './ui.js';
 
-// NADIR works offline from the visitor's own Lassitude data. When accounts are configured and the
+// NADIR works offline from the visitor's own Alterity data. When accounts are configured and the
 // visitor is signed in, it asks the `nadir-coach` Edge Function (Claude) instead and falls back to
 // the offline coach if that call fails.
 

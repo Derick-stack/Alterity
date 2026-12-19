@@ -1,6 +1,6 @@
 # Security checklist
 
-Lassitude is a static site (GitHub Pages) with optional Supabase accounts and two Supabase Edge Functions (`delete-account`, `nadir-coach`). This is the result of reviewing it against 20 common website security checks. **Action needed** marks something only the site owner can do in a dashboard.
+Alterity is a static site (GitHub Pages) with optional Supabase accounts and two Supabase Edge Functions (`delete-account`, `nadir-coach`). This is the result of reviewing it against 20 common website security checks. **Action needed** marks something only the site owner can do in a dashboard.
 
 | # | Check | Status |
 |---|---|---|
@@ -8,7 +8,7 @@ Lassitude is a static site (GitHub Pages) with optional Supabase accounts and tw
 | 2 | Check env variables | ✅ Edge Functions read `ANTHROPIC_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `ALLOWED_ORIGINS` from Supabase secrets. Nothing secret is in `js/config.js`. |
 | 3 | Check keys in git | ✅ `.gitignore` now blocks `.env`, `.env.*`, `*.pem` and `*.key`. History scan: the only real secret found is the old Groq key above. |
 | 4 | Protect admin routes | ✅ There are no admin pages or admin APIs. |
-| 5 | Add auth | ✅ Supabase Auth (email + password, magic link, optional Google). Passwords are never stored by Lassitude. |
+| 5 | Add auth | ✅ Supabase Auth (email + password, magic link, optional Google). Passwords are never stored by Alterity. |
 | 6 | Check user permissions | ✅ Every table has an `owner_all` policy: users can only read and write rows where `user_id = auth.uid()`. Anonymous access is revoked. Account deletion checks the signed-in user on the server. |
 | 7 | Sanitize user inputs | ✅ Edge Functions validate and size-limit every field (message count and length, note length, typed `DELETE` confirmation) and `nadir-coach` now rejects request bodies over 64 KB. (`delete-account` takes only a one-word confirmation from a signed-in user.) Restored backups are re-validated field by field. |
 | 8 | Protect against XSS | ✅ The app never uses `innerHTML`; all text is inserted as text nodes. A Content-Security-Policy on every page blocks inline and third-party scripts. Workout-post photos must be embedded images (`data:image/…`). |
@@ -21,7 +21,7 @@ Lassitude is a static site (GitHub Pages) with optional Supabase accounts and tw
 | 15 | Check CORS settings | ✅ Both functions answer only origins listed in `ALLOWED_ORIGINS`. Keep that list to your real sites, for example `https://derick-stack.github.io` (no paths or trailing slashes). |
 | 16 | Enable HTTPS | ⚠️ **Action needed:** GitHub repo → Settings → Pages → tick **Enforce HTTPS**. The CSP also upgrades any stray `http:` request. |
 | 17 | Add security headers | ✅ Partly: a CSP and a strict referrer policy are set with `<meta>` tags. ℹ️ GitHub Pages can't send custom headers, so `X-Frame-Options` and HSTS aren't possible there. If you move to Netlify, Vercel or Cloudflare Pages, add those headers in their config. |
-| 18 | Secure cookies | ✅ Lassitude sets no cookies. Supabase keeps the session in browser storage; the CSP limits what scripts could read it. |
+| 18 | Secure cookies | ✅ Alterity sets no cookies. Supabase keeps the session in browser storage; the CSP limits what scripts could read it. |
 | 19 | Disable debug mode | ✅ No debug flags or verbose logging. The only console message is a setup hint when accounts aren't configured. |
 | 20 | Check prod settings | ⚠️ **Action needed** in Supabase: Authentication → URL Configuration (Site URL and redirect URLs set to your real site only); keep **Confirm email** on; turn on **Leaked password protection** if your plan has it; Edge Function secrets set; `schema.sql` applied. |
 

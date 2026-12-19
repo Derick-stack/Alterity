@@ -1,4 +1,4 @@
-# Supabase setup for Lassitude
+# Supabase setup for Alterity
 
 Guest mode works without Supabase. Account creation and cloud sync stay disabled until the two public values in `js/config.js` are replaced.
 
@@ -39,6 +39,34 @@ The service-role secret is used only by the deployed Edge Function. It must neve
 
 ## 4. Guest data and syncing
 
-The first time a guest with local data signs in, Lassitude shows a confirmation dialog before uploading this browser’s data. Declining keeps the guest data local. After confirmation, the app uploads and loads the account’s rows, then syncs later changes. Each user can access only their own rows through RLS. Passwords are never stored in Lassitude tables or localStorage.
+The first time a guest with local data signs in, Alterity shows a confirmation dialog before uploading this browser’s data. Declining keeps the guest data local. After confirmation, the app uploads and loads the account’s rows, then syncs later changes. Each user can access only their own rows through RLS. Passwords are never stored in Alterity tables or localStorage.
 
-If the user chooses to delete their account, cloud deletion happens first. The browser clears its local Lassitude data only after the Edge Function confirms success.
+If the user chooses to delete their account, cloud deletion happens first. The browser clears its local Alterity data only after the Edge Function confirms success.
+
+## 5. Push reminders (optional)
+
+Without this, reminders only appear while Alterity is open in a browser tab. With it, signed-in people get the daily reminder as a real notification, even with the app closed. It works best when the site is installed to the home screen; on iPhone it works **only** when installed.
+
+1. Re-run `supabase/schema.sql`: it adds the `push_subscriptions` table with owner-only RLS.
+2. Generate a VAPID key pair on your own machine: `npx web-push generate-vapid-keys`.
+3. Put the **public** key in `js/config.js` as `VAPID_PUBLIC_KEY`. The private key never goes in the repo.
+4. In Edge Function secrets, set:
+   - `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`: the pair from step 2.
+   - `VAPID_SUBJECT`: a contact push services can reach, such as `mailto:you@your-domain` or your site URL.
+   - `SITE_URL`: the deployed site, such as `https://YOUR_GITHUB_NAME.github.io/YOUR_REPOSITORY`.
+   - `REMINDER_CRON_SECRET`: a long random string (for example, `openssl rand -hex 32`).
+   - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, as in section 3.
+5. Deploy without JWT verification, since the scheduler doesn't sign in. The cron secret protects it instead: `supabase functions deploy send-reminders --no-verify-jwt`.
+6. Schedule it every 15 minutes. In Dashboard → Database → Extensions, enable `pg_cron` and `pg_net`. Save the cron secret in Vault (Dashboard → Project Settings → Vault) under the name `reminder_cron_secret`, then run:
+
+```sql
+select cron.schedule('send-reminders', '*/15 * * * *', $$
+  select net.http_post(
+    url := 'https://YOUR_PROJECT_REF.supabase.co/functions/v1/send-reminders',
+    headers := jsonb_build_object('Content-Type', 'application/json',
+      'x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'reminder_cron_secret')),
+    body := '{}'::jsonb)
+$$);
+```
+
+Each device gets at most one reminder per local day, in the first run at or after its chosen time (a run more than 45 minutes late is skipped). The function deletes subscriptions that a browser has dropped.

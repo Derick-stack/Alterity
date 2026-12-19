@@ -2,6 +2,8 @@ import { THEMES, clearData, exportData, getState, restoreData, update, validateB
 import { supabaseConfigured } from '../config.js';
 import { chatMessageCount, chatTranscript, clearChatHistory } from '../nadir.js';
 import { $, $$, applyTheme, confirmDialog, h, toast } from '../ui.js';
+import { TRACKS, trackOf } from '../daily-three.js';
+import { disablePush, enablePush } from '../push.js';
 
 const THEME_LABELS = { midnight: 'Midnight gold', emerald: 'Emerald', royal: 'Royal blue', ocean: 'Ocean', sunset: 'Warm sunset', rose: 'Rose', violet: 'Midnight violet' };
 const THEME_SWATCH = { midnight: '#d9b25c', emerald: '#58d6a0', royal: '#6f97ff', ocean: '#5cc8e8', sunset: '#ff9a5c', rose: '#f08aa8', violet: '#b48cff' };
@@ -82,6 +84,15 @@ function setupProfile() {
   name.value = getState().name;
   name.addEventListener('change', () => save(state => { state.name = name.value.trim().slice(0, 40); }, 'Display name saved'));
 
+  const tracks = $('#track-options');
+  const currentTrack = trackOf(getState().dailyPicks).id;
+  tracks.replaceChildren(...TRACKS.map(track => {
+    const input = h('input', { type: 'radio', name: 'daily-track', value: track.id, id: `track-${track.id}` });
+    input.checked = track.id === currentTrack;
+    input.addEventListener('change', () => save(state => { state.dailyPicks = [...track.picks]; }, 'Daily Three saved. The tab bar updates on your next page.'));
+    return h('label', { class: 'track-option', for: `track-${track.id}` }, input, h('span', {}, track.label));
+  }));
+
   const goals = $('#goal-options');
   goals.replaceChildren(...GOALS.map(([value, label]) => {
     const input = h('input', { type: 'checkbox', value, id: `goal-${value}` });
@@ -154,9 +165,16 @@ function setupNotifications() {
         enabled = permission === 'granted';
       }
     }
-    update(state => { state.reminders = { ...state.reminders, enabled, time: timeInput.value || '18:00' }; });
+    const time = timeInput.value || '18:00';
+    // Push reaches you with the app closed; without it the reminder only fires while a tab is open.
+    const push = enabled ? await enablePush({ time, areas: getState().dailyPicks }) : (await disablePush(), 'off');
+    update(state => { state.reminders = { ...state.reminders, enabled, time, push: push === 'on' }; });
     enabledInput.checked = enabled;
-    const message = enabled ? `Reminder set for ${timeInput.value}.` : requested ? 'Notifications are blocked or unavailable in this browser. Allow them in your browser’s site settings, then try again.' : 'Reminder turned off.';
+    const message = !enabled
+      ? (requested ? 'Notifications are blocked or unavailable in this browser. Allow them in your browser’s site settings, then try again.' : 'Reminder turned off.')
+      : push === 'on' ? `Reminder set for ${time}. It arrives even when Alterity is closed.`
+        : push === 'signed-out' ? `Reminder set for ${time}, but only while Alterity is open in a tab. Sign in to get it with the app closed.`
+          : `Reminder set for ${time}. This browser can only show it while Alterity is open in a tab.`;
     $('#reminder-status').textContent = message;
     toast(message);
   });
@@ -234,10 +252,10 @@ function setupData() {
     const { outcome } = await installPrompt.userChoice;
     installPrompt = null;
     $('#install-app').hidden = true;
-    if (outcome === 'accepted') { installRow.hidden = true; toast('Installed. Open Lassitude from your home screen.'); }
+    if (outcome === 'accepted') { installRow.hidden = true; toast('Installed. Open Alterity from your home screen.'); }
   });
   $('#export').addEventListener('click', () => {
-    download(`lassitude-backup-${new Date().toISOString().slice(0, 10)}.json`, exportData(), 'application/json');
+    download(`alterity-backup-${new Date().toISOString().slice(0, 10)}.json`, exportData(), 'application/json');
     localStorage.setItem('lassitude-backup-at', String(Date.now()));
     toast('Backup downloaded');
   });
@@ -246,12 +264,12 @@ function setupData() {
     const chosen = file.files?.[0];
     file.value = '';
     if (!chosen) return;
-    if (chosen.size > 20 * 1024 * 1024) { toast('That file is too large to be a Lassitude backup.'); return; }
+    if (chosen.size > 20 * 1024 * 1024) { toast('That file is too large to be a Alterity backup.'); return; }
     let data;
-    try { data = JSON.parse(await chosen.text()); } catch { toast('That file isn’t a Lassitude backup.'); return; }
-    if (!data || typeof data !== 'object' || Array.isArray(data) || !('habits' in data || 'habitLogs' in data || 'schemaVersion' in data)) { toast('That file isn’t a Lassitude backup.'); return; }
+    try { data = JSON.parse(await chosen.text()); } catch { toast('That file isn’t a Alterity backup.'); return; }
+    if (!data || typeof data !== 'object' || Array.isArray(data) || !('habits' in data || 'habitLogs' in data || 'schemaVersion' in data)) { toast('That file isn’t a Alterity backup.'); return; }
     const backup = validateBackup(data);
-    if (!backup) { toast('That file isn’t a Lassitude backup.'); return; }
+    if (!backup) { toast('That file isn’t a Alterity backup.'); return; }
     if (!await confirmDialog({ title: 'Restore this backup?', message: `This replaces the data in this browser with “${chosen.name}”.`, confirmLabel: 'Restore backup' })) return;
     const previous = JSON.parse(exportData());
     if (!restoreData(backup)) { toast('This backup is too large for this browser’s storage. Nothing was changed.'); return; }
@@ -280,7 +298,7 @@ async function setupAccount() {
     const { supabase } = await import('../auth.js');
     const { data: { session } } = await supabase.auth.getSession();
     const user = session?.user;
-    if (!user) { guest('Sign in to back up your data and use Lassitude on all your devices.'); return; }
+    if (!user) { guest('Sign in to back up your data and use Alterity on all your devices.'); return; }
     const name = user.user_metadata?.display_name || getState().name || user.email;
     const signOut = h('button', { type: 'button', class: 'ghost' }, 'Sign out');
     signOut.addEventListener('click', async () => {

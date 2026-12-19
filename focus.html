@@ -5,18 +5,18 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src https://open.spotify.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="description" content="Focus timer, quick notes and spaced-repetition flashcards in Lassitude.">
+<meta name="description" content="Focus timer, quick notes and spaced-repetition flashcards in Alterity.">
 <meta name="theme-color" content="#070a18">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Lassitude">
-<meta property="og:title" content="Focus · Lassitude">
-<meta property="og:description" content="Focus timer, quick notes and spaced-repetition flashcards in Lassitude.">
+<meta property="og:site_name" content="Alterity">
+<meta property="og:title" content="Focus · Alterity">
+<meta property="og:description" content="Focus timer, quick notes and spaced-repetition flashcards in Alterity.">
 <meta property="og:image" content="icons/og-image.jpg">
 <meta name="twitter:card" content="summary_large_image">
-<title>Focus · Lassitude</title>
+<title>Focus · Alterity</title>
 <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style-luxury.css">
 <script type="module" src="js/app.js"></script>
@@ -76,7 +76,7 @@
 <p class="sound-preview-row"><button type="button" id="sound-preview" class="ghost small-btn">Preview sounds</button><small id="ambient-status" aria-live="polite">Pick a sound to hear it now; it keeps playing while you focus.</small></p>
 <details class="timer-settings">
 <summary>Timer settings</summary>
-<form id="pomodoro-settings" class="focus-settings"><label for="focus-minutes">Focus minutes</label><input id="focus-minutes" type="number" min="1" max="120" required><label for="short-minutes">Short break minutes</label><input id="short-minutes" type="number" min="1" max="60" required><label for="long-minutes">Long break minutes</label><input id="long-minutes" type="number" min="1" max="90" required><label for="long-every">Long break after this many cycles</label><input id="long-every" type="number" min="2" max="8" required><button>Save</button></form>
+<form id="pomodoro-settings" class="focus-settings"><label for="focus-minutes">Focus minutes</label><input id="focus-minutes" type="number" min="1" max="120" required><label for="short-minutes">Short break minutes</label><input id="short-minutes" type="number" min="1" max="60" required><label for="long-minutes">Long break minutes</label><input id="long-minutes" type="number" min="1" max="90" required><label for="long-every">Long break after this many cycles</label><input id="long-every" type="number" min="2" max="8" required><button class="ghost">Save</button></form>
 <small id="focus-settings-status" aria-live="polite"></small>
 </details>
 </section>

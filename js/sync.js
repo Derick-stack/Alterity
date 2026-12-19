@@ -106,7 +106,7 @@ function buildRows(userId, state) {
   const base = { user_id: userId };
   return {
     profiles: [{ ...base, display_name: state.name, avatar: state.avatar || '' }],
-    settings: [{ ...base, data: { name: state.name, xp: state.xp, theme: state.theme, light: state.light, appPrefs: state.appPrefs, reminders: state.reminders, focusPrefs: state.focusPrefs, workoutPrefs: state.workoutPrefs, workoutExperience: state.workoutExperience, workoutDays: state.workoutDays, profileGoals: state.profileGoals, starterHabits: state.starterHabits, onboarding: state.onboarding, firstWeek: state.firstWeek, habitXP: state.habitXP, focusXP: state.focusXP, habitFreezeWeeks: state.habitFreezeWeeks, habits: state.habits, custom: state.custom, devotionalRead: state.devotionalRead, chal: state.chal, plant: state.plant, workoutLogs: state.workoutLogs, miles: state.miles, vision: state.vision, faithPlan: state.faithPlan, worshipSeries: state.worshipSeries, studyNotes: state.studyNotes, studyNotebooks: state.studyNotebooks, studyCards: state.studyCards, studyExams: state.studyExams } }],
+    settings: [{ ...base, data: { name: state.name, xp: state.xp, theme: state.theme, light: state.light, appPrefs: state.appPrefs, reminders: state.reminders, focusPrefs: state.focusPrefs, workoutPrefs: state.workoutPrefs, workoutExperience: state.workoutExperience, workoutDays: state.workoutDays, profileGoals: state.profileGoals, starterHabits: state.starterHabits, onboarding: state.onboarding, firstWeek: state.firstWeek, habitXP: state.habitXP, focusXP: state.focusXP, habitFreezeWeeks: state.habitFreezeWeeks, habits: state.habits, custom: state.custom, devotionalRead: state.devotionalRead, chal: state.chal, plant: state.plant, workoutLogs: state.workoutLogs, miles: state.miles, vision: state.vision, faithPlan: state.faithPlan, worshipSeries: state.worshipSeries, studyNotes: state.studyNotes, studyNotebooks: state.studyNotebooks, studyCards: state.studyCards, studyExams: state.studyExams, dailyPicks: state.dailyPicks, dailyChecks: state.dailyChecks, studyDays: state.studyDays, dailyDone: state.dailyDone } }],
     habits: state.habitDefinitions.map(habit => ({ ...base, habit_id: habit.id, title: habit.title, schedule: habit.schedule, archived: habit.archived, sort_order: habit.order })),
     habit_logs: Object.entries(state.habitLogs).flatMap(([date, logs]) => Object.entries(logs).map(([habitId, log]) => ({ ...base, habit_id: habitId, log_date: date, status: log.status, note: log.note || '', frozen: Boolean(log.freeze), updated_at: toTimestamp(log.updatedAt) }))),
     workouts: state.workoutRoutines.map(routine => ({ ...base, routine_id: routine.id, title: routine.title, schedule_days: routine.days, data: routine })),
@@ -166,7 +166,7 @@ function rowKeys(userId, state) {
   return Object.fromEntries(Object.entries(keyFields).map(([table, fields]) => [table, rows[table].map(row => rowKey(fields, row))]));
 }
 
-const MAP_SETTINGS = ['habitXP', 'focusXP', 'habitFreezeWeeks', 'habits', 'devotionalRead', 'chal', 'studyCards', 'studyExams'];
+const MAP_SETTINGS = ['habitXP', 'focusXP', 'habitFreezeWeeks', 'habits', 'devotionalRead', 'chal', 'studyCards', 'studyExams', 'dailyChecks', 'studyDays', 'dailyDone'];
 const LIST_SETTINGS = ['custom', 'workoutLogs', 'miles', 'vision', 'studyNotes', 'studyNotebooks', 'profileGoals', 'starterHabits'];
 
 function unionList(account, guest) {
@@ -277,7 +277,11 @@ function mergeCloudState(cloud, userId) {
       studyNotes: settings.studyNotes ?? state.studyNotes,
       studyNotebooks: settings.studyNotebooks ?? state.studyNotebooks,
       studyCards: settings.studyCards ?? state.studyCards,
-      studyExams: settings.studyExams ?? state.studyExams
+      studyExams: settings.studyExams ?? state.studyExams,
+      dailyPicks: settings.dailyPicks ?? state.dailyPicks,
+      dailyChecks: settings.dailyChecks ?? state.dailyChecks,
+      studyDays: settings.studyDays ?? state.studyDays,
+      dailyDone: settings.dailyDone ?? state.dailyDone
     });
     state.workoutRoutines = cloud.workouts.map(row => row.data);
     state.workoutSessions = cloud.workout_sessions.map(row => row.data);
