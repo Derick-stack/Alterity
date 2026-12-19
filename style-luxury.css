@@ -436,12 +436,12 @@ fieldset.wizard-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr
 [data-theme=sunset]{--bg1:#170b07;--bg2:#36190f;--gold:#ff9a5c;--gold2:#ffc79e;--glow:rgba(255,154,92,.24)}
 [data-theme=violet]{--bg1:#0e0a1c;--bg2:#221640;--gold:#b48cff;--gold2:#dcc8ff;--glow:rgba(180,140,255,.24)}
 /* Light mode keeps each accent, darkened for 4.5:1 contrast on the light background */
-[data-mode=light][data-theme=emerald]{--gold:#16704b;--gold2:#0f5538;--glow:rgba(22,112,75,.12)}
-[data-mode=light][data-theme=royal]{--gold:#2a4fc4;--gold2:#1f3c99;--glow:rgba(42,79,196,.12)}
-[data-mode=light][data-theme=ocean]{--gold:#0f6a8a;--gold2:#0b5068;--glow:rgba(15,106,138,.12)}
-[data-mode=light][data-theme=sunset]{--gold:#b04a12;--gold2:#8a390d;--glow:rgba(176,74,18,.12)}
-[data-mode=light][data-theme=rose]{--gold:#a8355a;--gold2:#842846;--glow:rgba(168,53,90,.12)}
-[data-mode=light][data-theme=violet]{--gold:#6a3fc2;--gold2:#53309a;--glow:rgba(106,63,194,.12)}
+[data-mode=light][data-theme=emerald]{--bg1:#f2f8f5;--bg2:#dcebe3;--line:#c7dccf;--gold:#16704b;--gold2:#0f5538;--glow:rgba(22,112,75,.12)}
+[data-mode=light][data-theme=royal]{--bg1:#f3f5fc;--bg2:#dde3f5;--line:#c9d1ea;--gold:#2a4fc4;--gold2:#1f3c99;--glow:rgba(42,79,196,.12)}
+[data-mode=light][data-theme=ocean]{--bg1:#f1f7fa;--bg2:#dae9f0;--line:#c5dae4;--gold:#0f6a8a;--gold2:#0b5068;--glow:rgba(15,106,138,.12)}
+[data-mode=light][data-theme=sunset]{--bg1:#fbf5f1;--bg2:#f2e2d6;--line:#e3cfc0;--gold:#b04a12;--gold2:#8a390d;--glow:rgba(176,74,18,.12)}
+[data-mode=light][data-theme=rose]{--bg1:#fbf3f6;--bg2:#f1dde5;--line:#e3c8d3;--gold:#a8355a;--gold2:#842846;--glow:rgba(168,53,90,.12)}
+[data-mode=light][data-theme=violet]{--bg1:#f6f3fc;--bg2:#e6def5;--line:#d6cbea;--gold:#6a3fc2;--gold2:#53309a;--glow:rgba(106,63,194,.12)}
 :root{--glass:color-mix(in srgb,var(--bg1) 72%,transparent);--glass-line:color-mix(in srgb,var(--gold) 28%,var(--line))}
 [data-text=large]{font-size:112.5%}
 [data-motion=reduce] *,[data-motion=reduce] *::before,[data-motion=reduce] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
