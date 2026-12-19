@@ -1,7 +1,7 @@
 // Offline support. Network first, so a fresh deploy is picked up on the next
 // load; the cache is only used when the network fails. Bump VERSION when the
 // file list below changes.
-const VERSION = 'lassitude-v3';
+const VERSION = 'lassitude-v4';
 const PRECACHE = [
   './',
   '404.html',
@@ -85,7 +85,9 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return; // never touch Supabase or other hosts
-  event.respondWith(fetch(request).then(response => {
+  // no-cache: always ask the server whether the file changed (a cheap 304 when it hasn't), so a
+  // deploy shows up on the next visit instead of after the browser's HTTP cache expires.
+  event.respondWith(fetch(request, { cache: 'no-cache' }).then(response => {
     if (response.ok && response.type === 'basic') {
       const copy = response.clone();
       caches.open(VERSION).then(cache => cache.put(request, copy));

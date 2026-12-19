@@ -40,5 +40,10 @@ if (document.body.dataset.page && !['loginPage', 'accountPage'].includes(documen
 
 // Offline support and "install as app". Only on https or localhost, where browsers allow it.
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+  addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}); });
+  // When a new version takes over an already-open page, reload once so nobody keeps seeing the old one.
+  if (navigator.serviceWorker.controller) {
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+  }
 }

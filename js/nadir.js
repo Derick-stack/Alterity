@@ -227,7 +227,8 @@ async function aiReply(history, context) {
 }
 
 function loadHistory() {
-  try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]').filter(item => typeof item?.text === 'string'); } catch { return []; }
+  // The coach was called NADIR before; show older saved messages with its current name.
+  try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]').filter(item => typeof item?.text === 'string').map(item => ({ ...item, text: item.text.replace(/\bNADIR\b/g, 'Meridian') })); } catch { return []; }
 }
 function saveHistory(history) {
   try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-MAX_HISTORY))); } catch { /* History is a convenience; the chat still works without it. */ }
