@@ -3,7 +3,7 @@ import { getDayKey, getState, markDevotionalRead, setWater } from './store.js';
 import { habitChain, isScheduled, parseHabitDate } from './habit-utils.js';
 import { $, h, toast } from './ui.js';
 
-// NADIR works offline from the visitor's own Alterity data. When accounts are configured and the
+// Meridian works offline from the visitor's own Alterity data. When accounts are configured and the
 // visitor is signed in, it asks the `nadir-coach` Edge Function (Claude) instead and falls back to
 // the offline coach if that call fails.
 
@@ -92,7 +92,7 @@ export function describeContext(context) {
 
 const link = (label, href) => ({ label, href });
 const act = (label, run) => ({ label, run });
-// A reply button that sends a follow-up question to NADIR.
+// A reply button that sends a follow-up question to Meridian.
 const ask = (label, question = label) => ({ label, ask: question });
 const actions = {
   focus: link('Start a focus session', 'focus.html'),
@@ -239,7 +239,7 @@ export function clearChatHistory() { saveHistory([]); }
 export function chatTranscript() {
   return loadHistory().map(item => {
     const when = item.at ? new Date(item.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
-    return `[${when}] ${item.role === 'user' ? 'You' : 'NADIR'}: ${item.text}`;
+    return `[${when}] ${item.role === 'user' ? 'You' : 'Meridian'}: ${item.text}`;
   }).join('\n\n');
 }
 
@@ -318,7 +318,7 @@ export function mountNadir(root) {
     send.disabled = true;
     add('user', text.trim());
     chime(true);
-    const typing = h('div', { class: 'ai-typing-indicator', role: 'status', 'aria-label': 'NADIR is typing' }, h('span', { class: 'dot' }), h('span', { class: 'dot' }), h('span', { class: 'dot' }));
+    const typing = h('div', { class: 'ai-typing-indicator', role: 'status', 'aria-label': 'Meridian is typing' }, h('span', { class: 'dot' }), h('span', { class: 'dot' }), h('span', { class: 'dot' }));
     log.append(typing);
     scrollToEnd();
     const context = buildContext();

@@ -28,7 +28,7 @@ Alterity is a static site (GitHub Pages) with optional Supabase accounts and two
 ## Revoke the old Groq key
 
 1. Sign in at console.groq.com → **API Keys**.
-2. Delete the key that starts with `gsk_` and was used for the old NADIR chat.
+2. Delete the key that starts with `gsk_` and was used for the old Meridian chat.
 3. If you still need Groq, create a new key and keep it in a server-side secret, never in the website code.
 
 Deleting the key is what protects you. Rewriting git history would not help, because the repo is public and copies may already exist.
