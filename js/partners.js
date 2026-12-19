@@ -206,7 +206,10 @@ export function mountPartners() {
     const text = 'Be my accountability partner on Alterity? We’ll only see each other’s Daily Three score.';
     const input = h('input', { type: 'text', readonly: '', value: href, id: 'invite-link', class: 'partner-link' });
     const copy = h('button', { type: 'button' }, 'Copy link');
-    const phone = Boolean(navigator.share) && matchMedia('(pointer: coarse)').matches;
+    // Windows' own share window can open as a blank black box, even on touchscreen laptops, so
+    // offer Share only on phones and tablets that aren't Windows. Copy link works everywhere.
+    const windows = /Windows/i.test(navigator.userAgent);
+    const phone = Boolean(navigator.share) && matchMedia('(pointer: coarse)').matches && !windows;
     const share = phone ? h('button', { type: 'button', class: 'ghost' }, 'Share…') : null;
     const close = h('button', { type: 'button', class: 'ghost' }, 'Done');
     const status = h('p', { class: 'field-note', 'aria-live': 'polite' }, 'It works once and expires in 7 days.');
