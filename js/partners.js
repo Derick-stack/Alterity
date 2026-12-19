@@ -1,7 +1,7 @@
 // Accountability partners: up to 3 people who see only each other's Daily Three score for the day,
 // a shared streak and one-tap encouragements. Everything else in either account stays private;
 // the database rules (supabase/schema.sql) enforce that, this file only shows it.
-import { supabaseConfigured } from './config.js';
+import { mayHaveSession, supabaseConfigured } from './config.js';
 import { getDayKey, getState, subscribe } from './store.js';
 import { doneCount, isDone } from './daily-three.js';
 import { $, h, confirmDialog, toast } from './ui.js';
@@ -177,6 +177,8 @@ export function mountPartners() {
     // A duplicate means it was already sent today, which is what the person wanted anyway.
     if (error && error.code !== '23505') { button.disabled = false; toast('Could not send that. Try again in a moment.'); return; }
     data.sent.add(`${partner.id}:${kind}`);
+    // Ask the server to notify them on their phone. Optional: it does nothing until push is set up.
+    if (!error) void client.functions.invoke('notify-cheer', { body: { to: partner.id, kind, day: getDayKey() } }).catch(() => {});
     renderSignedIn();
     toast(`Sent to ${partner.name || 'your partner'}: ${CHEERS[kind].emoji} ${CHEERS[kind].label}`, { success: true });
   }
@@ -238,6 +240,8 @@ export function mountPartners() {
   }
 
   renderGuest();
+  // Guests never need the account library here; the sign-in page loads it.
+  if (!mayHaveSession()) return;
   subscribe(() => { if (user) schedulePublish(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { void publish(); void load(); } });
   setInterval(() => { if (document.visibilityState === 'visible') void load(); }, REFRESH_MS);

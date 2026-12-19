@@ -1,4 +1,4 @@
-import { supabaseConfigured } from './config.js';
+import { mayHaveSession, supabaseConfigured } from './config.js';
 import { getDayKey, getState, markDevotionalRead, setWater } from './store.js';
 import { habitChain, isScheduled, parseHabitDate } from './habit-utils.js';
 import { $, h, toast } from './ui.js';
@@ -373,7 +373,7 @@ export function mountNadir(root) {
   };
   showMode(false);
   void (async () => {
-    if (!supabaseConfigured) return;
+    if (!supabaseConfigured || !mayHaveSession()) return;
     try {
       const { supabase } = await import('./auth.js');
       const { data: { session } } = await supabase.auth.getSession();

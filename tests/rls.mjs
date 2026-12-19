@@ -47,6 +47,8 @@ ok(/row-level security/.test((await as(C, `insert into public.cheers (from_user,
 ok(/row-level security/.test((await as(B, `insert into public.cheers (from_user, to_user, kind, day) values ($1, $2, 'keep', '2026-12-19')`, [A, B])).error || ''), 'cannot send as someone else');
 ok((await as(A, `select kind from public.cheers where to_user = $1`, [A])).rows?.length === 1, 'A reads cheers sent to them');
 ok((await as(C, `select * from public.cheers`)).rows?.length === 0, 'C reads no cheers');
+ok((await as(B, `delete from public.cheers where from_user = $1 returning id`, [B])).rows?.length === 0, 'a sent cheer cannot be deleted and re-sent');
+ok(/permission denied/.test((await as(B, `update public.cheers set notified_at = null where from_user = $1`, [B])).error || ''), 'sender cannot reset the notified flag');
 // limit of 3
 for (const [who, name] of [[C, 'Cy'], [D, 'Di'], [E, 'Ed']]) {
   const c2 = (await as(A, `select public.create_partner_invite('Ann') as code`)).rows?.[0]?.code;
@@ -63,4 +65,13 @@ let anonErr = ''; try { await db.query(`select * from public.daily_status`); } c
 ok(/permission denied/.test(anonErr), 'anon has no access');
 let anonFn = ''; try { await db.query(`select public.create_partner_invite('x')`); } catch (error) { anonFn = error.message; }
 ok(/permission denied/.test(anonFn), 'anon cannot create invites');
+// problem reports: anyone may add, nobody may read
+let anonReport = ''; try { await db.query(`insert into public.problem_reports (message, page) values ('Button did nothing', '/index.html')`); } catch (error) { anonReport = error.message; }
+ok(!anonReport, 'guest can send a problem report', anonReport);
+let anonRead = ''; try { await db.query(`select * from public.problem_reports`); } catch (error) { anonRead = error.message; }
+ok(/permission denied/.test(anonRead), 'guest cannot read problem reports');
+let longReport = ''; try { await db.query(`insert into public.problem_reports (message) values (repeat('x', 2001))`); } catch (error) { longReport = error.message; }
+ok(/check constraint|violates/.test(longReport), 'problem report length is limited');
+ok(/permission denied/.test((await as(A, `select * from public.problem_reports`)).error || ''), 'signed-in user cannot read problem reports');
+ok(!(await as(A, `insert into public.problem_reports (message) values ('Sync failed')`)).error, 'signed-in user can send a problem report');
 console.log(fails ? `${fails} FAILED` : 'ALL PASS');

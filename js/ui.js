@@ -214,7 +214,7 @@ export function mountShell() {
     markTabs();
     addEventListener('hashchange', markTabs);
     document.body.append(h('nav', { class: 'tabbar', 'aria-label': 'Quick navigation' }, tabLinks, more));
-    document.body.append(h('footer', {}, h('a', { href: 'settings.html#data' }, 'Your data: export, restore & sync'), ' · ', h('a', { href: 'privacy.html' }, 'Privacy'), ' · ', h('a', { href: 'terms.html' }, 'Terms')));
+    document.body.append(h('footer', {}, h('a', { href: 'settings.html#data' }, 'Your data: export, restore & sync'), ' · ', h('a', { href: 'privacy.html' }, 'Privacy'), ' · ', h('a', { href: 'terms.html' }, 'Terms'), ' · ', reportButton()));
   }
   document.addEventListener('keydown', handleEnterToSubmit);
   labelSaveShortcuts();
@@ -226,6 +226,12 @@ export function mountShell() {
   requestAnimationFrame(initReveal);
   renderStats();
   subscribe(renderStats);
+}
+
+function reportButton() {
+  const button = h('button', { type: 'button', class: 'link-btn footer-report' }, 'Report a problem');
+  button.addEventListener('click', () => { void import('./report.js').then(module => module.openReport()); });
+  return button;
 }
 
 export function toast(message, { actionLabel, onAction, duration = 4000, success = false, detail = '' } = {}) {

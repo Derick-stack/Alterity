@@ -33,13 +33,29 @@ const playlistIds = { focus: '37i9dQZF1DX4sWSpwq3LiO', lofi: '37i9dQZF1DX8Uebhn9
 // Once there are a few days of real progress, nudge toward a backup or an account, at most every two weeks.
 export const BACKUP_AT_KEY = 'lassitude-backup-at';
 const BACKUP_SNOOZE_KEY = 'lassitude-backup-snooze';
+// iPhone and iPad Safari erase a website's saved data after about 7 days without a visit, unless
+// the site was added to the Home Screen. There a guest can lose everything, so warn from day one.
+export function storageAtRisk(nav = navigator, media = matchMedia) {
+  const ios = /iphone|ipad|ipod/i.test(nav.userAgent) || (/Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1);
+  const installed = nav.standalone === true || media('(display-mode: standalone)').matches;
+  return ios && !installed;
+}
 function renderBackupNudge() {
   const nudge = $('#backup-nudge');
   if (!nudge) return;
   const days = Object.keys(getState().habitLogs || {}).length;
   const backedUp = Number(localStorage.getItem(BACKUP_AT_KEY)) || 0;
   const snoozed = Number(localStorage.getItem(BACKUP_SNOOZE_KEY)) || 0;
-  nudge.hidden = days < 3 || Date.now() - backedUp < 30 * 864e5 || Date.now() < snoozed;
+  const risky = storageAtRisk();
+  const started = days >= 1 || getState().xp > 0;
+  $('span', nudge).textContent = risky
+    ? 'On iPhone, Safari can erase this site’s data after 7 days without a visit. Add Alterity to your Home Screen (Share, then Add to Home Screen) or sign in to keep your progress.'
+    : 'Your progress only lives in this browser. Clearing it, or switching phones, erases it.';
+  $('a', nudge).textContent = risky ? 'Sign in to keep it' : 'Back up or sync';
+  $('a', nudge).setAttribute('href', risky ? 'login.html' : 'settings.html#data');
+  nudge.hidden = risky
+    ? !started || Date.now() < snoozed
+    : days < 3 || Date.now() - backedUp < 30 * 864e5 || Date.now() < snoozed;
 }
 const todayPick = values => values[Math.floor(Date.now() / 864e5) % values.length];
 
@@ -65,7 +81,7 @@ export function initHome() {
   renderBackupNudge();
   subscribe(renderBackupNudge);
   $('[data-dismiss-backup]').addEventListener('click', () => {
-    localStorage.setItem(BACKUP_SNOOZE_KEY, String(Date.now() + 14 * 864e5));
+    localStorage.setItem(BACKUP_SNOOZE_KEY, String(Date.now() + (storageAtRisk() ? 3 : 14) * 864e5));
     renderBackupNudge();
   });
   let verseIndex = Math.floor(Date.now() / 864e5) % verses.length;

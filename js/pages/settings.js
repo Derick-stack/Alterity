@@ -1,5 +1,5 @@
 import { THEMES, clearData, exportData, getState, restoreData, update, validateBackup } from '../store.js';
-import { supabaseConfigured } from '../config.js';
+import { mayHaveSession, supabaseConfigured } from '../config.js';
 import { chatMessageCount, chatTranscript, clearChatHistory } from '../nadir.js';
 import { $, $$, applyTheme, confirmDialog, h, toast } from '../ui.js';
 import { TRACKS, trackOf } from '../daily-three.js';
@@ -294,6 +294,7 @@ async function setupAccount() {
     h('div', { class: 'account-row' }, h('span', { class: 'avatar-initial', 'aria-hidden': 'true' }, 'G'), h('div', {}, h('strong', {}, 'Guest mode'), h('p', {}, message))),
     supabaseConfigured ? h('div', { class: 'setting-buttons' }, h('a', { class: 'btn', href: 'login.html' }, 'Sign in'), h('a', { class: 'btn ghost-btn', href: 'login.html?mode=signup' }, 'Create account')) : null].filter(Boolean));
   if (!supabaseConfigured) { guest('Accounts are not available yet. Your data is saved in this browser.'); return; }
+  if (!mayHaveSession()) { guest('Sign in to back up your data and use Alterity on all your devices.'); return; }
   try {
     const { supabase } = await import('../auth.js');
     const { data: { session } } = await supabase.auth.getSession();

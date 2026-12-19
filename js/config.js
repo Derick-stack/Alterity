@@ -11,3 +11,13 @@ export const supabaseConfigured = Boolean(
 // put the PUBLIC key here and the private key in the send-reminders function's secrets.
 // Leave empty to keep reminders in-tab only.
 export const VAPID_PUBLIC_KEY = '';
+
+// The Supabase library is large, so pages load it only when someone may be signed in: a saved
+// session in this browser, or a sign-in link (magic link, confirmation, Google) landing on the page.
+export function mayHaveSession() {
+  if (!supabaseConfigured) return false;
+  try {
+    if (Object.keys(localStorage).some(key => /^sb-.+-auth-token$/.test(key))) return true;
+  } catch { return true; }
+  return /access_token=|refresh_token=|[?&]code=|error_description=|type=(signup|recovery|magiclink|invite|email)/.test(location.hash + location.search);
+}

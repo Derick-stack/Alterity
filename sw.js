@@ -1,7 +1,7 @@
 // Offline support. Network first, so a fresh deploy is picked up on the next
 // load; the cache is only used when the network fails. Bump VERSION when the
 // file list below changes.
-const VERSION = 'lassitude-v5';
+const VERSION = 'lassitude-v6';
 const PRECACHE = [
   './',
   '404.html',
@@ -33,6 +33,7 @@ const PRECACHE = [
   'js/push.js',
   'js/today.js',
   'js/partners.js',
+  'js/report.js',
   'js/daily-three.js',
   'js/charts.js',
   'js/auth-ui.js',
@@ -110,7 +111,7 @@ self.addEventListener('push', event => {
     body: data.body || 'Take a moment for your routine today.',
     icon: 'icons/icon-192.png',
     badge: 'icons/icon-192.png',
-    tag: 'daily-reminder',
+    tag: data.tag === 'cheer' ? `cheer-${Date.now()}` : 'daily-reminder',
     data: { url: data.url || 'index.html' }
   }));
 });

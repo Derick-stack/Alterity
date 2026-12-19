@@ -1,4 +1,4 @@
-import { supabaseConfigured } from './config.js';
+import { mayHaveSession, supabaseConfigured } from './config.js';
 import { $, h, toast } from './ui.js';
 
 let currentUser = null;
@@ -26,7 +26,7 @@ export async function initAuthHeader() {
     area.replaceChildren(h('a', { class: 'account-chip', href: 'account.html' }, h('span', { class: 'avatar-initial', 'aria-hidden': 'true' }, initial), h('span', {}, name)), signout);
   };
   renderGuest();
-  if (!supabaseConfigured) return;
+  if (!supabaseConfigured || !mayHaveSession()) return;
   try {
     const auth = await import('./auth.js');
     client = auth.supabase;

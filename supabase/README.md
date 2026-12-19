@@ -81,3 +81,13 @@ Partners need only the tables and functions at the end of `schema.sql` (run the 
 - `partner_invites`: not readable at all. Invites are created, checked and accepted through `create_partner_invite`, `peek_partner_invite` and `accept_partner_invite`. Codes are random, single-use and expire after 7 days. Each person can have at most 3 partners.
 
 `node tests/rls.mjs` checks all of this against the schema.
+
+### Cheer notifications (optional)
+
+When push reminders are set up (section 5), partners can also get a notification the moment someone sends them 🙏 💪 or 🎉. It uses the same secrets as `send-reminders` plus `ALLOWED_ORIGINS` (section 3). Deploy it with:
+
+```bash
+supabase functions deploy notify-cheer
+```
+
+The function only sends for a cheer the signed-in sender saved in the last 5 minutes, at most once per cheer, and only to their partner's own devices. Until it is deployed, cheers still show on the Partners card.

@@ -9,7 +9,7 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m); if(!c) fails++;};
   let p = await ctx.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); p.on('console',m=>{if(m.type()==='error')errs.push(m.text())});
   await p.goto(B+'index.html',{waitUntil:'networkidle'});
   const head = await p.evaluate(async()=>({icon:!!document.querySelector('link[rel=icon]'), og:document.querySelector('meta[property="og:image"]')?.content, man: await (await fetch('manifest.webmanifest')).json()}));
-  ok(head.icon && head.og==='icons/og-image.jpg','favicon and og:image tags');
+  ok(head.icon && /^https:\/\/derick-stack\.github\.io\/Alterity\/icons\/og-image\.jpg$/.test(head.og||''),'favicon and og:image tags');
   ok(head.man.icons.length===4 && head.man.display==='standalone','manifest parses');
   for (const u of ['icons/icon.svg','icons/icon-192.png','icons/icon-512.png','icons/og-image.jpg','robots.txt','sw.js']) ok((await p.request.get(B+u)).ok(), 'serves '+u);
   await p.evaluate(()=>navigator.serviceWorker.ready); await p.reload({waitUntil:'networkidle'});
