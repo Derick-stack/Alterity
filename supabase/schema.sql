@@ -269,6 +269,8 @@ create table if not exists public.cheers (
 );
 create index if not exists partnerships_user_b_idx on public.partnerships(user_b);
 create index if not exists cheers_to_idx on public.cheers(to_user, day);
+-- Set by the notify-cheer function so each cheer sends at most one push notification.
+alter table public.cheers add column if not exists notified_at timestamptz;
 
 -- True when the signed-in person and `other` are partners. SECURITY DEFINER so policies can check
 -- partnerships without recursing into its own policy.
@@ -299,7 +301,7 @@ create policy cheers_send on public.cheers for insert to authenticated with chec
 drop policy if exists cheers_read on public.cheers;
 create policy cheers_read on public.cheers for select to authenticated using (auth.uid() in (from_user, to_user));
 drop policy if exists cheers_undo on public.cheers;
-create policy cheers_undo on public.cheers for delete to authenticated using (from_user = auth.uid());
+-- No delete policy: a cheer can't be taken back and re-sent to trigger another notification.
 
 revoke all on public.partnerships, public.partner_invites, public.daily_status, public.cheers from anon;
 revoke all on public.partner_invites from authenticated;
@@ -356,3 +358,21 @@ $$;
 
 revoke all on function public.is_partner(uuid), public.partner_count(uuid), public.create_partner_invite(text), public.peek_partner_invite(text), public.accept_partner_invite(text, text) from public, anon;
 grant execute on function public.is_partner(uuid), public.create_partner_invite(text), public.peek_partner_invite(text), public.accept_partner_invite(text, text) to authenticated;
+
+-- Problem reports from the "Report a problem" button. Anyone (guests too) can add one; nobody can
+-- read them through the API. The project owner reads them in Dashboard → Table Editor.
+-- A report holds only what the person typed plus page, browser and recent error messages: no
+-- account data, no email, no user id.
+create table if not exists public.problem_reports (
+  id uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  message text not null check (char_length(message) between 1 and 2000),
+  page text not null default '' check (char_length(page) <= 200),
+  browser text not null default '' check (char_length(browser) <= 400),
+  details jsonb not null default '{}'::jsonb check (octet_length(details::text) <= 6000)
+);
+alter table public.problem_reports enable row level security;
+drop policy if exists reports_add on public.problem_reports;
+create policy reports_add on public.problem_reports for insert to anon, authenticated with check (true);
+revoke all on public.problem_reports from anon, authenticated;
+grant insert on public.problem_reports to anon, authenticated;

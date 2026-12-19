@@ -17,6 +17,7 @@ async function setup(browser, { signedIn = true, partners = [], status = [], che
     if (signedIn && !localStorage.getItem('sb-tkibyqkudkttsuruasyd-auth-token')) localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 'test-token', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: me }));
   }, { me: ME, signedIn });
   await ctx.route('**/auth/v1/user**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ME) }));
+  await ctx.route('**/functions/v1/notify-cheer', route => { calls.push({ method: 'POST', table: 'fn/notify-cheer', body: JSON.parse(route.request().postData() || '{}') }); return route.fulfill({ status: 200, contentType: 'application/json', body: '{"sent":1}' }); });
   await ctx.route('**/rest/v1/**', async route => {
     const req = route.request();
     const url = new URL(req.url());
@@ -75,6 +76,8 @@ async function setup(browser, { signedIn = true, partners = [], status = [], che
     const sent = calls.find(c => c.method === 'POST' && c.table === 'cheers');
     ok(sent && sent.body.to_user === SAM && sent.body.kind === 'keep' && sent.body.from_user === ME.id, 'cheer is sent to Sam', JSON.stringify(sent?.body));
     ok(await sam.locator('button.cheer', { hasText: '💪' }).isDisabled(), 'sent cheer button is disabled');
+    const notify = calls.find(c => c.table === 'fn/notify-cheer');
+    ok(notify && notify.body.to === SAM && notify.body.kind === 'keep' && notify.body.day === key(0), 'asks the server to notify Sam', JSON.stringify(notify?.body));
 
     await page.locator('#today .today-check:not([disabled])').first().click();
     await page.waitForTimeout(1300);
