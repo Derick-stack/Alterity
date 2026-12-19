@@ -3,7 +3,7 @@ const axeSource = require('fs').readFileSync(require.resolve('axe-core/axe.min.j
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce', bypassCSP: true });
-  await ctx.addInitScript(mode => { if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, appPrefs: { mode } })); }, process.env.MODE || 'dark');
+  await ctx.addInitScript(([mode, theme]) => { if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, appPrefs: { mode }, theme })); }, [process.env.MODE || 'dark', process.env.THEME || 'midnight']);
   const page = await ctx.newPage();
   const totals = {};
   for (const p of (process.argv[2] || 'index,start,focus,calendar,workouts,progress,faith,habits,future,settings,login,account,privacy,terms').split(',')) {
