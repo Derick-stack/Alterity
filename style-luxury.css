@@ -1342,3 +1342,4 @@ section[data-folded]{padding-bottom:.4rem}
 .report-dialog textarea{width:100%;margin:.3rem 0 .6rem}
 .report-details summary{cursor:pointer;font-size:.9rem}
 .report-preview{max-height:12rem;overflow:auto;font-size:.75rem;white-space:pre-wrap;word-break:break-word;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.6rem}
+.invite-dialog .partner-link{width:100%;margin:.3rem 0 .2rem}

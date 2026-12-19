@@ -12,7 +12,6 @@ async function setup(browser, { signedIn = true, partners = [], status = [], che
   const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'] });
   const calls = [];
   await ctx.addInitScript(({ me, signedIn }) => {
-    delete Navigator.prototype.share;
     if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, accountSync: signedIn ? { migratedUserId: me.id } : {} }));
     if (signedIn && !localStorage.getItem('sb-tkibyqkudkttsuruasyd-auth-token')) localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 'test-token', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: me }));
   }, { me: ME, signedIn });
@@ -84,8 +83,16 @@ async function setup(browser, { signedIn = true, partners = [], status = [], che
     const after = calls.filter(c => c.method === 'POST' && c.table === 'daily_status').at(-1);
     ok(after.body.done_count === 1 && after.body.done_areas.length === 1, 'checking one off republishes 1/3', JSON.stringify(after.body));
 
+    ok(!/null/.test(await card.innerText()), 'no stray "null" on the card');
     await card.getByRole('button', { name: 'Invite another partner' }).click();
-    await page.waitForTimeout(400);
+    const inviteDialog = page.locator('dialog.invite-dialog');
+    await inviteDialog.waitFor();
+    ok(/index\.html\?partner=abc123def456$/.test(await inviteDialog.locator('input').inputValue()), 'invite window shows the link');
+    ok(await inviteDialog.getByRole('button', { name: /Share/ }).count() === 0, 'no system share button on desktop');
+    await inviteDialog.getByRole('button', { name: 'Copy link' }).click();
+    await page.waitForTimeout(300);
+    ok(/Copied/.test(await inviteDialog.innerText()), 'copy confirms');
+    await inviteDialog.getByRole('button', { name: 'Done' }).click();
     const clip = await page.evaluate(() => navigator.clipboard.readText());
     ok(/index\.html\?partner=abc123def456$/.test(clip), 'invite link copied', clip);
     const rpc = calls.find(c => c.table === 'rpc/create_partner_invite');

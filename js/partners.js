@@ -109,11 +109,11 @@ export function mountPartners() {
     const canInvite = data.partners.length < MAX_PARTNERS;
     const invite = h('button', { type: 'button', class: data.partners.length ? 'ghost small' : 'small' }, data.partners.length ? 'Invite another partner' : 'Invite a partner');
     invite.addEventListener('click', createInvite);
-    body.replaceChildren(
+    body.replaceChildren(...[
       data.partners.length ? h('ul', { class: 'partner-list' }, ...rows) : h('p', {}, 'Add up to 3 people who keep you going. You each see only the other’s Daily Three score for the day. Nothing else in your account is shared.'),
       received,
       canInvite ? invite : h('small', {}, `You have ${MAX_PARTNERS} partners, the most allowed.`),
-      h('p', { class: 'field-note' }, 'Partners see your score (like 2/3) and which areas are done. Not your notes, prayers, journal or habits.'));
+      h('p', { class: 'field-note' }, 'Partners see your score (like 2/3) and which areas are done. Not your notes, prayers, journal or habits.')].filter(Boolean));
   };
 
   const render = () => (user ? renderSignedIn() : renderGuest());
@@ -197,17 +197,35 @@ export function mountPartners() {
     if (error || !code) { toast(error?.message?.includes('3 partners') ? 'You already have 3 partners.' : 'Could not create an invite. Try again.'); return; }
     const link = new URL('index.html', location.href);
     link.search = `?partner=${code}`;
-    const text = 'Be my accountability partner on Alterity? We’ll only see each other’s Daily Three score.';
-    if (navigator.share) {
-      try { await navigator.share({ title: 'Alterity partner invite', text, url: link.href }); return; } catch (shareError) { if (shareError?.name === 'AbortError') return; }
-    }
-    try { await navigator.clipboard.writeText(link.href); toast('Invite link copied. It works once and expires in 7 days.', { success: true }); }
-    catch { showLink(link.href); }
+    showInvite(link.href);
   }
 
-  function showLink(href) {
-    const input = h('input', { type: 'text', readonly: '', value: href, 'aria-label': 'Invite link', class: 'partner-link' });
-    body.append(h('p', { class: 'field-note' }, 'Copy this link and send it to your partner. It works once and expires in 7 days.'), input);
+  // Our own small window with the link, rather than the system share sheet straight away: on Windows
+  // that sheet can open as a blank black box. Phones also get a Share button for their messaging apps.
+  function showInvite(href) {
+    const text = 'Be my accountability partner on Alterity? We’ll only see each other’s Daily Three score.';
+    const input = h('input', { type: 'text', readonly: '', value: href, id: 'invite-link', class: 'partner-link' });
+    const copy = h('button', { type: 'button' }, 'Copy link');
+    const phone = Boolean(navigator.share) && matchMedia('(pointer: coarse)').matches;
+    const share = phone ? h('button', { type: 'button', class: 'ghost' }, 'Share…') : null;
+    const close = h('button', { type: 'button', class: 'ghost' }, 'Done');
+    const status = h('p', { class: 'field-note', 'aria-live': 'polite' }, 'It works once and expires in 7 days.');
+    const dialog = h('dialog', { class: 'dialog invite-dialog', 'aria-labelledby': 'invite-title' },
+      h('h2', { id: 'invite-title' }, 'Invite a partner'),
+      h('p', {}, 'Send this link to one person. When they open it and sign in, you’ll each see the other’s Daily Three score. Nothing else is shared.'),
+      h('label', { for: 'invite-link' }, 'Invite link'), input, status,
+      h('div', { class: 'dialog-actions' }, close, share, copy));
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(href); status.textContent = 'Copied. Paste it in a text or message to your partner.'; copy.textContent = 'Copied ✓'; }
+      catch { input.select(); status.textContent = 'Select the link above and copy it (Ctrl+C, or long-press on a phone).'; }
+    });
+    share?.addEventListener('click', async () => {
+      try { await navigator.share({ title: 'Alterity partner invite', text, url: href }); dialog.close(); } catch { /* cancelled */ }
+    });
+    close.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
     input.select();
   }
 
