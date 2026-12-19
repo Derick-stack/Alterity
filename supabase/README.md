@@ -70,3 +70,14 @@ $$);
 ```
 
 Each device gets at most one reminder per local day, in the first run at or after its chosen time (a run more than 45 minutes late is skipped). The function deletes subscriptions that a browser has dropped.
+
+## 6. Accountability partners
+
+Partners need only the tables and functions at the end of `schema.sql` (run the whole file again in the SQL Editor; it is safe to re-run). Nothing to deploy. What each person can reach:
+
+- `partnerships`: only rows they are in; either partner can delete (end) it.
+- `daily_status`: their own rows, plus read-only access to a partner's rows while they are partners. A row holds only the day, a 0–3 count and which areas were done.
+- `cheers`: send only to a partner, one of each kind per day; read only ones they sent or received.
+- `partner_invites`: not readable at all. Invites are created, checked and accepted through `create_partner_invite`, `peek_partner_invite` and `accept_partner_invite`. Codes are random, single-use and expire after 7 days. Each person can have at most 3 partners.
+
+`node tests/rls.mjs` checks all of this against the schema.

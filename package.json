@@ -1,0 +1,18 @@
+{
+  "name": "alterity",
+  "private": true,
+  "description": "Alterity: one daily routine for faith, fitness and focus. Static site; these packages are only for tests.",
+  "scripts": {
+    "test": "node tests/run.mjs",
+    "test:unit": "node --test tests/unit.mjs",
+    "serve": "node tests/server.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "axe-core": "4.14.1",
+    "playwright": "1.63.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

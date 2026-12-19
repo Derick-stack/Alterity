@@ -1,7 +1,7 @@
 // Offline support. Network first, so a fresh deploy is picked up on the next
 // load; the cache is only used when the network fails. Bump VERSION when the
 // file list below changes.
-const VERSION = 'lassitude-v4';
+const VERSION = 'lassitude-v5';
 const PRECACHE = [
   './',
   '404.html',
@@ -32,6 +32,7 @@ const PRECACHE = [
   'js/app.js',
   'js/push.js',
   'js/today.js',
+  'js/partners.js',
   'js/daily-three.js',
   'js/charts.js',
   'js/auth-ui.js',
