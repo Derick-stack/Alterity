@@ -64,13 +64,13 @@ export function openPasteDialog() {
   const text = h('textarea', { id: 'paste-text', rows: '10', maxlength: '20000', placeholder: 'Paste class notes, a sermon outline, a study guide, vocabulary… anything.', 'aria-describedby': 'paste-found' });
   const title = h('input', { type: 'text', id: 'paste-title-input', maxlength: '120', placeholder: 'Title (optional)', 'aria-label': 'Note title (optional)' });
   const notebook = h('select', { 'aria-label': 'Notebook' }, getState().studyNotebooks.map(book => h('option', { value: book }, book)));
-  const found = h('p', { id: 'paste-found', class: 'paste-found', 'aria-live': 'polite' }, 'Lassitude will find definitions, key terms, verses, dates and questions in your notes.');
+  const found = h('p', { id: 'paste-found', class: 'paste-found', 'aria-live': 'polite' }, 'Alterity will find definitions, key terms, verses, dates and questions in your notes.');
   const preview = h('ul', { class: 'paste-preview' });
   const create = h('button', { value: 'ok', disabled: true }, 'Make flashcards');
   const update_ = () => {
     const cards = extractCards(text.value);
     create.disabled = !text.value.trim();
-    found.textContent = !text.value.trim() ? 'Lassitude will find definitions, key terms, verses, dates and questions in your notes.' : cards.length ? `Found ${cards.length} flashcard${cards.length === 1 ? '' : 's'}. You can review and hide any of them after saving.` : 'No flashcards found yet. The note will still be saved, and you can add cards by hand.';
+    found.textContent = !text.value.trim() ? 'Alterity will find definitions, key terms, verses, dates and questions in your notes.' : cards.length ? `Found ${cards.length} flashcard${cards.length === 1 ? '' : 's'}. You can review and hide any of them after saving.` : 'No flashcards found yet. The note will still be saved, and you can add cards by hand.';
     preview.replaceChildren(...cards.slice(0, 3).map(card => h('li', {}, h('strong', {}, card.front), h('span', {}, card.back.split('\n')[0]))));
     if (cards.length > 3) preview.append(h('li', { class: 'more' }, `+ ${cards.length - 3} more`));
   };
@@ -496,7 +496,7 @@ export function initStudy(onChange = () => {}) {
         h('div', { class: 'study-hero-actions' }, start, quiz, practice, cards.length ? pasteButton('ghost') : null)),
       cards.length ? null : h('section', { class: 'card study-how' },
         h('h3', {}, 'Make cards from your notes'),
-        h('p', {}, 'Paste notes in any format: class notes, a sermon outline, a vocab list. Lassitude finds the definitions, key terms, verses and questions and turns them into flashcards.'),
+        h('p', {}, 'Paste notes in any format: class notes, a sermon outline, a vocab list. Alterity finds the definitions, key terms, verses and questions and turns them into flashcards.'),
         h('p', {}, 'Have a Quizlet or Anki set? Export it as text and paste it: each “term, tab, definition” or “term;definition” line becomes a card.'),
         pasteButton()),
       deckList.length ? h('div', { class: 'deck-grid' }, deckList.map(deck => {

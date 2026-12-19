@@ -939,7 +939,7 @@ html.reveal-on .reveal{opacity:0;transform:translate3d(0,40px,0);transition:opac
 html.reveal-on .reveal.is-in{opacity:1;transform:none}
 
 /* ---- Loading screen between pages ---- */
-html::after{content:"Lassitude";position:fixed;inset:0;z-index:100;display:grid;place-items:center;font:800 clamp(2rem,6vw,3rem)/1 var(--font-display);letter-spacing:-.035em;color:var(--gold);background:radial-gradient(600px 400px at 50% 45%,var(--glow),transparent 70%),var(--bg1);pointer-events:none;animation:loader-out .5s cubic-bezier(.16,1,.3,1) .12s both}
+html::after{content:"Alterity";position:fixed;inset:0;z-index:100;display:grid;place-items:center;font:800 clamp(2rem,6vw,3rem)/1 var(--font-display);letter-spacing:-.035em;color:var(--gold);background:radial-gradient(600px 400px at 50% 45%,var(--glow),transparent 70%),var(--bg1);pointer-events:none;animation:loader-out .5s cubic-bezier(.16,1,.3,1) .12s both}
 html::before{content:"";position:fixed;z-index:101;top:0;left:0;height:3px;width:100%;transform-origin:left;background:linear-gradient(90deg,var(--gold),var(--gold2));box-shadow:0 0 12px var(--glow);pointer-events:none;animation:loader-bar .55s cubic-bezier(.16,1,.3,1) both}
 html.is-leaving::after{animation:loader-in .25s ease-out both}
 html.is-leaving::before{animation:loader-bar-leave 1.2s cubic-bezier(.16,1,.3,1) both}

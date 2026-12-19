@@ -98,7 +98,7 @@ function bindExport() {
   button.addEventListener('click', () => {
     const blob = new Blob([exportData()], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
-    const link = h('a', { href: url, download: 'lassitude-account-data.json' });
+    const link = h('a', { href: url, download: 'alterity-account-data.json' });
     document.body.append(link);
     link.click();
     link.remove();

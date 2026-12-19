@@ -77,11 +77,11 @@ export function showOnboardingIfNeeded() {
     applyTheme();
     dialog.close();
     toast(permissionDenied ? 'Setup saved. Browser notifications are unavailable or were not allowed.' : 'Your routine is ready.');
-    if (reminderEnabled) toast('Reminder set for when Lassitude is open.');
+    if (reminderEnabled) toast('Reminder set for when Alterity is open.');
   };
 
   const render = () => {
-    const title = ['Welcome to Lassitude', 'Your starter habits', 'Your rhythm'][step];
+    const title = ['Welcome to Alterity', 'Your starter habits', 'Your rhythm'][step];
     const description = [
       'A calm daily space for faith, fitness and focus. Setup takes about a minute, and you can change everything later.',
       'We picked these from your priorities. Keep them, or choose up to three.',
@@ -167,7 +167,7 @@ export function startReminderScheduler() {
     const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     const today = getDayKey(now);
     if (time < state.reminders.time || state.reminders.lastSent === today) return;
-    new Notification('Lassitude reminder', { body: 'Take a moment for your routine today.' });
+    new Notification('Alterity reminder', { body: 'Take a moment for your routine today.' });
     update(draft => { draft.reminders.lastSent = today; });
   };
   window.setInterval(check, 30000);

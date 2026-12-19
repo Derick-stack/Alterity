@@ -107,7 +107,7 @@ export function mountShell() {
       }
     });
     const help = h('button', { id: 'help-trigger', class: 'help-trigger ghost', type: 'button', 'aria-label': 'Open help' }, '?');
-    header.replaceChildren(h('div', { class: 'bar' }, h('a', { class: 'brand', href: 'index.html' }, 'Lassitude'), menu, nav, help));
+    header.replaceChildren(h('div', { class: 'bar' }, h('a', { class: 'brand', href: 'index.html' }, 'Alterity'), menu, nav, help));
     // Phones get the most-used pages in a bottom bar within thumb reach; "More" opens the full menu above it.
     const more = h('button', { type: 'button', class: 'tab-link', 'aria-controls': 'main-nav', 'aria-expanded': 'false' }, icon('more'), h('span', {}, 'More'));
     const setOpen = open => {

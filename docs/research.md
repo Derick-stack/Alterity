@@ -1,6 +1,6 @@
-# What people want from apps like Lassitude
+# What people want from apps like Alterity
 
-Research notes from December 2026, comparing Lassitude with similar apps:
+Research notes from December 2026, comparing Alterity with similar apps:
 habit trackers (Streaks, Habitica and others), Bible and prayer apps (YouVersion,
 Hallow, Glorify), focus apps (Forest) and workout apps.
 
@@ -31,7 +31,7 @@ claims; the repeated themes are more reliable than any single number.
 | Bugs, missing daily content | Glorify | unitQ reports complaints about bugs and missed daily content. |
 | Shallow badges | Workout apps | RevenueCat says badges and streaks alone often don't improve retention. |
 
-## What Lassitude changed in response
+## What Alterity changed in response
 
 | Finding | Change |
 | --- | --- |
@@ -39,7 +39,7 @@ claims; the repeated themes are more reliable than any single number.
 | Missed-day guilt | Marking "No" now says your done days still count and suggests not missing twice in a row. Home shows a gentle "Yesterday got away from you?" line with a link to log yesterday. |
 | Milestones keep people going | Celebrations at 3, 7, 14, 21, 30, 50, 75, 100, 150, 200 and 365 days, plus a note on a habit's first check-off. |
 | Short plans get finished | A 5-day reading plan is now the default. |
-| Billing distrust in paid faith apps | The welcome and Start here pages say Lassitude is free to use, has no ads, and needs no account. |
+| Billing distrust in paid faith apps | The welcome and Start here pages say Alterity is free to use, has no ads, and needs no account. |
 | Long onboarding | Already addressed: setup is 3 short steps with smart defaults and a "Just look around" option. |
 | Forgiveness | Already in place: Skip keeps the chain, the weekly freeze, and catching up on yesterday. |
 | Manual effort | Already in place: one-tap check-offs, quick-add habits, and workouts that check off the Workout habit. |
@@ -66,7 +66,7 @@ Compared with Quizlet, Anki, Knowt, RemNote and Notion, plus research on how stu
 | RemNote | Flashcards made from notes, exam scheduling | More restrictive free plan |
 | Notion | Flexible workspace | No built-in spaced repetition |
 
-**What Lassitude changed.**
+**What Alterity changed.**
 
 | Finding | Change |
 | --- | --- |

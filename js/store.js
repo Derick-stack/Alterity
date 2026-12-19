@@ -511,7 +511,7 @@ export function clearData() {
 const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 // Backups are untrusted files: copy only plain JSON data, drop prototype-polluting keys,
-// cap depth and string length, and keep only the top-level keys Lassitude knows.
+// cap depth and string length, and keep only the top-level keys Alterity knows.
 function sanitizeImport(value, depth = 0) {
   if (depth > 12) return undefined;
   if (typeof value === 'string') return value.slice(0, 20000);

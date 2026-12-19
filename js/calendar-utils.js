@@ -43,7 +43,7 @@ function parseICSDate(value) {
 }
 
 export function serializeICS(events) {
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Lassitude//Calendar//EN', 'CALSCALE:GREGORIAN'];
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Alterity//Calendar//EN', 'CALSCALE:GREGORIAN'];
   events.forEach(event => {
     lines.push('BEGIN:VEVENT', `UID:${escapeICS(event.id)}@lassitude`, `DTSTART:${event.date.replaceAll('-', '')}T${(event.time || '09:00').replace(':', '')}00`, `SUMMARY:${escapeICS(event.title)}`, `CATEGORIES:${escapeICS(event.type || 'custom')}`);
     const frequency = event.recurrence?.frequency || 'none';

@@ -234,10 +234,10 @@ function setupData() {
     const { outcome } = await installPrompt.userChoice;
     installPrompt = null;
     $('#install-app').hidden = true;
-    if (outcome === 'accepted') { installRow.hidden = true; toast('Installed. Open Lassitude from your home screen.'); }
+    if (outcome === 'accepted') { installRow.hidden = true; toast('Installed. Open Alterity from your home screen.'); }
   });
   $('#export').addEventListener('click', () => {
-    download(`lassitude-backup-${new Date().toISOString().slice(0, 10)}.json`, exportData(), 'application/json');
+    download(`alterity-backup-${new Date().toISOString().slice(0, 10)}.json`, exportData(), 'application/json');
     localStorage.setItem('lassitude-backup-at', String(Date.now()));
     toast('Backup downloaded');
   });
@@ -246,12 +246,12 @@ function setupData() {
     const chosen = file.files?.[0];
     file.value = '';
     if (!chosen) return;
-    if (chosen.size > 20 * 1024 * 1024) { toast('That file is too large to be a Lassitude backup.'); return; }
+    if (chosen.size > 20 * 1024 * 1024) { toast('That file is too large to be a Alterity backup.'); return; }
     let data;
-    try { data = JSON.parse(await chosen.text()); } catch { toast('That file isn’t a Lassitude backup.'); return; }
-    if (!data || typeof data !== 'object' || Array.isArray(data) || !('habits' in data || 'habitLogs' in data || 'schemaVersion' in data)) { toast('That file isn’t a Lassitude backup.'); return; }
+    try { data = JSON.parse(await chosen.text()); } catch { toast('That file isn’t a Alterity backup.'); return; }
+    if (!data || typeof data !== 'object' || Array.isArray(data) || !('habits' in data || 'habitLogs' in data || 'schemaVersion' in data)) { toast('That file isn’t a Alterity backup.'); return; }
     const backup = validateBackup(data);
-    if (!backup) { toast('That file isn’t a Lassitude backup.'); return; }
+    if (!backup) { toast('That file isn’t a Alterity backup.'); return; }
     if (!await confirmDialog({ title: 'Restore this backup?', message: `This replaces the data in this browser with “${chosen.name}”.`, confirmLabel: 'Restore backup' })) return;
     const previous = JSON.parse(exportData());
     if (!restoreData(backup)) { toast('This backup is too large for this browser’s storage. Nothing was changed.'); return; }
@@ -280,7 +280,7 @@ async function setupAccount() {
     const { supabase } = await import('../auth.js');
     const { data: { session } } = await supabase.auth.getSession();
     const user = session?.user;
-    if (!user) { guest('Sign in to back up your data and use Lassitude on all your devices.'); return; }
+    if (!user) { guest('Sign in to back up your data and use Alterity on all your devices.'); return; }
     const name = user.user_metadata?.display_name || getState().name || user.email;
     const signOut = h('button', { type: 'button', class: 'ghost' }, 'Sign out');
     signOut.addEventListener('click', async () => {

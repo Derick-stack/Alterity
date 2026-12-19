@@ -5,7 +5,7 @@ December 2026. Measured on a 390×844 phone viewport with Playwright, not guesse
 ## 1. First-time visitor (arrived from a shared link)
 
 - **Won't use it:** the link preview was blank: no image, no favicon, nothing in the tab but a generic globe. A blank preview looks like spam, and most people never click. **Fixed:** an icon, a share image, and Open Graph and Twitter tags on every page.
-- **Won't use it:** the name. "Lassitude" means tiredness and lack of energy. That is a strange name for an app that promises energy and discipline. It's memorable, but people who know the word will find it off-putting, and people who don't can't spell it. Your call; not changed.
+- **Was a problem:** the old name, "Lassitude", means tiredness and lack of energy. **Fixed:** renamed to Alterity, December 2026.
 - **Would use it:** no sign-up wall, free, and Home shows four things to check off right away.
 
 ## 2. Busy everyday user (parent, student, works full time)
@@ -55,7 +55,7 @@ December 2026. Measured on a 390×844 phone viewport with Playwright, not guesse
 
 ## Bottom line
 
-People would use Lassitude because it's free, private, needs no account, and is the only one combining faith, fitness and focus. People won't stay because:
+People would use Alterity because it's free, private, needs no account, and is the only one combining faith, fitness and focus. People won't stay because:
 
 1. It does too many things at a shallow depth.
 2. Without real push reminders, nothing brings them back.

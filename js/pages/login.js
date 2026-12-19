@@ -52,7 +52,7 @@ export function initLogin() {
   else showTab(['signup', 'reset'].includes(params.get('mode')) ? params.get('mode') : 'signin');
 
   if (!supabaseConfigured) {
-    console.info('Lassitude accounts are off: add your Supabase project URL and anon key to js/config.js and apply supabase/schema.sql.');
+    console.info('Alterity accounts are off: add your Supabase project URL and anon key to js/config.js and apply supabase/schema.sql.');
     $('#auth-unavailable').hidden = false;
     $('.auth-guest').classList.add('auth-guest-primary');
     $$('.auth-form button[type="submit"], #magic-link, #google-signin').forEach(button => { button.disabled = true; });

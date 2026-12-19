@@ -12,7 +12,7 @@ const MAX_MESSAGE_CHARS = 1000;
 const MAX_CONTEXT_CHARS = 1500;
 const HOURLY_LIMIT = 30;
 
-const SYSTEM_PROMPT = `You are NADIR, the coach inside Lassitude, a Christian app for daily discipline across four areas: Faith (prayer, scripture), Focus (mental clarity, deep work), Food (simple wholesome eating) and Fitness (movement, strength).
+const SYSTEM_PROMPT = `You are NADIR, the coach inside Alterity, a Christian app for daily discipline across four areas: Faith (prayer, scripture), Focus (mental clarity, deep work), Food (simple wholesome eating) and Fitness (movement, strength).
 
 How you coach:
 - Treat the body as something to steward for God's purposes: aim for strength, energy and consistency, not appearance.
@@ -130,7 +130,7 @@ Deno.serve(async request => {
   const messages = cleanMessages(body?.messages);
   if (!messages) return Response.json({ error: 'A user message is required.' }, { status: 400, headers });
   const context = typeof body?.context === 'string' ? body.context.slice(0, MAX_CONTEXT_CHARS) : '';
-  const system = context ? `${SYSTEM_PROMPT}\n\nThe person's Lassitude progress right now (their own data):\n${context}` : SYSTEM_PROMPT;
+  const system = context ? `${SYSTEM_PROMPT}\n\nThe person's Alterity progress right now (their own data):\n${context}` : SYSTEM_PROMPT;
 
   try {
     const response = await anthropic.beta.messages.create({

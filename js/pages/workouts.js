@@ -612,7 +612,7 @@ export function initWorkouts() {
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.fillStyle = '#f3d68f';
     context.font = 'bold 38px Georgia';
-    context.fillText('Lassitude · Workout log', 64, 82);
+    context.fillText('Alterity · Workout log', 64, 82);
     context.fillStyle = '#e8ecf4';
     context.font = '28px Arial';
     context.fillText(`${post.date} · ${post.mood} · energy ${post.energy}/10`, 64, 140);
@@ -628,7 +628,7 @@ export function initWorkouts() {
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     if (!blob) { toast('Could not create the share image.'); return; }
     const url = URL.createObjectURL(blob);
-    const link = h('a', { href: url, download: `lassitude-workout-${post.date}.png` });
+    const link = h('a', { href: url, download: `alterity-workout-${post.date}.png` });
     document.body.append(link);
     link.click();
     link.remove();

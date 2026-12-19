@@ -1,4 +1,4 @@
-# Supabase setup for Lassitude
+# Supabase setup for Alterity
 
 Guest mode works without Supabase. Account creation and cloud sync stay disabled until the two public values in `js/config.js` are replaced.
 
@@ -39,6 +39,6 @@ The service-role secret is used only by the deployed Edge Function. It must neve
 
 ## 4. Guest data and syncing
 
-The first time a guest with local data signs in, Lassitude shows a confirmation dialog before uploading this browser’s data. Declining keeps the guest data local. After confirmation, the app uploads and loads the account’s rows, then syncs later changes. Each user can access only their own rows through RLS. Passwords are never stored in Lassitude tables or localStorage.
+The first time a guest with local data signs in, Alterity shows a confirmation dialog before uploading this browser’s data. Declining keeps the guest data local. After confirmation, the app uploads and loads the account’s rows, then syncs later changes. Each user can access only their own rows through RLS. Passwords are never stored in Alterity tables or localStorage.
 
-If the user chooses to delete their account, cloud deletion happens first. The browser clears its local Lassitude data only after the Edge Function confirms success.
+If the user chooses to delete their account, cloud deletion happens first. The browser clears its local Alterity data only after the Edge Function confirms success.
