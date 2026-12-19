@@ -121,6 +121,33 @@ async function setup(browser, { signedIn = true, partners = [], status = [], che
     await ctx.close();
   }
 
+  // 1b. Share button: shown on a phone, hidden on a Windows touchscreen laptop.
+  for (const [label, options, expected] of [
+    ['Android phone', { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36', hasTouch: true, isMobile: true, viewport: { width: 412, height: 900 } }, 1],
+    ['Windows touchscreen', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', hasTouch: true }, 0]
+  ]) {
+    const ctx = await browser.newContext({ ...options, serviceWorkers: 'block' });
+    await ctx.addInitScript(me => {
+      localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, accountSync: { migratedUserId: me.id } }));
+      localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: me }));
+      if (!navigator.share) navigator.share = () => Promise.resolve();
+      const real = window.matchMedia.bind(window);
+      window.matchMedia = query => query === '(pointer: coarse)' ? { matches: true, media: query, addEventListener() {}, removeEventListener() {} } : real(query);
+    }, ME);
+    await ctx.route('**/auth/v1/user**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ME) }));
+    await ctx.route('**/rest/v1/**', route => {
+      const table = new URL(route.request().url()).pathname.replace(/.*\/rest\/v1\//, '');
+      if (table === 'rpc/create_partner_invite') return route.fulfill({ status: 200, contentType: 'application/json', body: '"abc123def456"' });
+      return route.request().method() === 'GET' ? route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }) : route.fulfill({ status: 201, body: '' });
+    });
+    const page = await ctx.newPage();
+    await page.goto(BASE + 'index.html', { waitUntil: 'networkidle' });
+    await page.locator('#partners').getByRole('button', { name: 'Invite a partner' }).click();
+    await page.locator('dialog.invite-dialog').waitFor();
+    ok(await page.locator('dialog.invite-dialog').getByRole('button', { name: /Share/ }).count() === expected, `${label}: Share button ${expected ? 'shown' : 'hidden'}`);
+    await ctx.close();
+  }
+
   // 2. Accepting an invite link while signed in.
   {
     const { ctx, page, calls, errors } = await setup(browser);
