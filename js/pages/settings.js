@@ -215,18 +215,18 @@ function setupChat() {
   };
   renderCount();
   $('#chat-export').addEventListener('click', () => {
-    download(`nadir-chat-${new Date().toISOString().slice(0, 10)}.txt`, chatTranscript(), 'text/plain');
+    download(`meridian-chat-${new Date().toISOString().slice(0, 10)}.txt`, chatTranscript(), 'text/plain');
     toast('Transcript downloaded');
   });
   $('#chat-clear').addEventListener('click', async () => {
-    if (!await confirmDialog({ title: 'Clear chat history?', message: 'This deletes your saved conversation with NADIR from this browser.', confirmLabel: 'Clear history', danger: true })) return;
+    if (!await confirmDialog({ title: 'Clear chat history?', message: 'This deletes your saved conversation with Meridian from this browser.', confirmLabel: 'Clear history', danger: true })) return;
     clearChatHistory();
     renderCount();
     toast('Chat history cleared');
   });
   $('#ai-status').textContent = supabaseConfigured
-    ? 'When you are signed in and AI replies are enabled on the server, NADIR answers with Claude using your recent messages and a short summary of today’s progress. Guests use the built-in offline coach.'
-    : 'NADIR is using its built-in offline coach. Nothing you type leaves this browser.';
+    ? 'When you are signed in and AI replies are enabled on the server, Meridian answers with Claude using your recent messages and a short summary of today’s progress. Guests use the built-in offline coach.'
+    : 'Meridian is using its built-in offline coach. Nothing you type leaves this browser.';
 }
 
 function setupData() {

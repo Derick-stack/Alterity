@@ -1,7 +1,7 @@
 import { $, $$, h, unfold } from '../ui.js';
 
 const topics = [
-  ['Home', 'Daily verse, routine, focus music, challenge, and NADIR coach.', 'index.html'],
+  ['Home', 'Daily verse, routine, focus music, challenge, and Meridian coach.', 'index.html'],
   ['Start', 'Set up your first week and add a simple calendar event.', 'start.html'],
   ['Focus', 'Focus timer with a growing tree, quick notes with templates, and flashcards that come back right before you forget.', 'focus.html'],
   ['Calendar', 'Month, week and day views of events, planned workouts, habits and goal deadlines. Tap a day to see its list.', 'calendar.html'],
@@ -10,7 +10,7 @@ const topics = [
   ['Faith', 'Reading plans, prayer journal and requests, scripture memory cards, and a gratitude log.', 'faith.html'],
   ['Progress', 'Track habits, water, reflections, prayer time, and streaks.', 'progress.html'],
   ['Future', 'Save goals with due dates, milestones, and vision items.', 'future.html'],
-  ['Settings', 'Profile, appearance, notifications, training, NADIR chat, data backup, account and legal.', 'settings.html'],
+  ['Settings', 'Profile, appearance, notifications, training, Meridian chat, data backup, account and legal.', 'settings.html'],
   ['Account', 'Sign in, sync across devices, change email or password, or delete your account.', 'account.html']
 ];
 

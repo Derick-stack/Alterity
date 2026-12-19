@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src https://open.spotify.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="description" content="Manage your Alterity profile, appearance, notifications, training, NADIR chat, data, account and legal information.">
+<meta name="description" content="Manage your Alterity profile, appearance, notifications, training, Meridian chat, data, account and legal information.">
 <meta name="theme-color" content="#070a18">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Alterity">
 <meta property="og:title" content="Settings · Alterity">
-<meta property="og:description" content="Manage your Alterity profile, appearance, notifications, training, NADIR chat, data, account and legal information.">
+<meta property="og:description" content="Manage your Alterity profile, appearance, notifications, training, Meridian chat, data, account and legal information.">
 <meta property="og:image" content="icons/og-image.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <title>Settings · Alterity</title>
@@ -34,7 +34,7 @@
 <button type="button" role="tab" id="tab-appearance" aria-controls="panel-appearance" data-panel="appearance">Appearance</button>
 <button type="button" role="tab" id="tab-notifications" aria-controls="panel-notifications" data-panel="notifications">Notifications</button>
 <button type="button" role="tab" id="tab-training" aria-controls="panel-training" data-panel="training">Training &amp; focus</button>
-<button type="button" role="tab" id="tab-chat" aria-controls="panel-chat" data-panel="chat">NADIR &amp; chat</button>
+<button type="button" role="tab" id="tab-chat" aria-controls="panel-chat" data-panel="chat">Meridian &amp; chat</button>
 <button type="button" role="tab" id="tab-data" aria-controls="panel-data" data-panel="data">Data &amp; privacy</button>
 <button type="button" role="tab" id="tab-account" aria-controls="panel-account" data-panel="account">Account &amp; security</button>
 <button type="button" role="tab" id="tab-legal" aria-controls="panel-legal" data-panel="legal">Legal &amp; about</button>
@@ -48,8 +48,8 @@
 </div>
 <div class="setting-group">
 <h3>Your profile</h3>
-<div class="setting-row"><div class="setting-text"><label for="name">Display name</label><p>Shown in greetings and by NADIR.</p></div><input type="text" id="name" maxlength="40" autocomplete="nickname" placeholder="Your first name"></div>
-<fieldset class="setting-row setting-stack"><legend class="setting-text"><span class="setting-label">Focus areas</span><p>NADIR prioritizes these when it suggests your next step.</p></legend><div class="chip-options" id="goal-options"></div></fieldset>
+<div class="setting-row"><div class="setting-text"><label for="name">Display name</label><p>Shown in greetings and by Meridian.</p></div><input type="text" id="name" maxlength="40" autocomplete="nickname" placeholder="Your first name"></div>
+<fieldset class="setting-row setting-stack"><legend class="setting-text"><span class="setting-label">Focus areas</span><p>Meridian prioritizes these when it suggests your next step.</p></legend><div class="chip-options" id="goal-options"></div></fieldset>
 </div>
 <div class="setting-group">
 <h3>Training profile</h3>
@@ -106,7 +106,7 @@
 </section>
 
 <section class="settings-panel" role="tabpanel" id="panel-chat" aria-labelledby="tab-chat" hidden>
-<h2>NADIR &amp; chat</h2>
+<h2>Meridian &amp; chat</h2>
 <div class="setting-group">
 <h3>Chat</h3>
 <div class="setting-row"><div class="setting-text"><label for="chat-sound">Message sounds</label><p>Soft chimes when you send and receive.</p></div><input type="checkbox" role="switch" class="switch" id="chat-sound"></div>
@@ -120,7 +120,7 @@
 <div class="setting-group">
 <h3>AI replies</h3>
 <p class="setting-hint" id="ai-status"></p>
-<p class="setting-hint">NADIR gives general guidance only. It is not a doctor, counselor or pastor. In a crisis in the U.S., call or text 988.</p>
+<p class="setting-hint">Meridian gives general guidance only. It is not a doctor, counselor or pastor. In a crisis in the U.S., call or text 988.</p>
 </div>
 </section>
 
@@ -134,7 +134,7 @@
 </div>
 <div class="setting-group">
 <h3>Privacy</h3>
-<p class="setting-hint">Alterity has no third-party ads or analytics trackers. Guest data stays in this browser. Account data syncs to the cloud and is visible only to you. Signed-in NADIR chats are sent to an AI service to write replies; see the Privacy Policy for details.</p>
+<p class="setting-hint">Alterity has no third-party ads or analytics trackers. Guest data stays in this browser. Account data syncs to the cloud and is visible only to you. Signed-in Meridian chats are sent to an AI service to write replies; see the Privacy Policy for details.</p>
 <div class="setting-links"><a href="privacy.html">Privacy policy</a><a href="terms.html">Terms of service</a></div>
 </div>
 <div class="setting-group danger-zone">
@@ -167,7 +167,7 @@
 </div>
 <div class="setting-group">
 <h3>Health and AI disclaimer</h3>
-<p class="setting-hint">Workouts, nutrition tips and NADIR replies are general information, not medical, mental-health or professional advice. Talk to a doctor before starting a new exercise program, and stop if you feel pain or unwell.</p>
+<p class="setting-hint">Workouts, nutrition tips and Meridian replies are general information, not medical, mental-health or professional advice. Talk to a doctor before starting a new exercise program, and stop if you feel pain or unwell.</p>
 </div>
 <div class="setting-group">
 <h3>About</h3>

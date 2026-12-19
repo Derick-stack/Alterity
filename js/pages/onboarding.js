@@ -97,7 +97,7 @@ export function showOnboardingIfNeeded() {
         h('li', {}, h('strong', {}, 'A Daily Three:'), ' one small faith, fitness, focus or study action each day'),
         h('li', {}, h('strong', {}, 'Check off habits'), ' with one tap and keep forgiving streaks'),
         h('li', {}, h('strong', {}, 'Guided workouts'), ' that fit your equipment'),
-        h('li', {}, h('strong', {}, 'Focus timer, devotionals'), ' and a friendly coach, NADIR'),
+        h('li', {}, h('strong', {}, 'Focus timer, devotionals'), ' and a friendly coach, Meridian'),
         h('li', {}, h('strong', {}, 'Free to use'), ', with no ads and no account needed')));
       content.push(h('label', { for: 'wizard-name' }, 'What should we call you? ', h('span', { class: 'field-note' }, '(optional)')), h('input', { id: 'wizard-name', type: 'text', maxlength: '40', autocomplete: 'nickname', value: values.name }));
       content.push(h('fieldset', { class: 'wizard-options' }, h('legend', {}, 'What matters to you?'), goalOptions.map(goal => {

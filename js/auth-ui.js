@@ -11,7 +11,7 @@ export async function initAuthHeader() {
   if (!bar) return;
   const area = h('div', { id: 'auth-controls', class: 'auth-controls', 'aria-live': 'polite' });
   bar.append(area);
-  // Other modules (save toasts, NADIR) read this to say where data goes.
+  // Other modules (save toasts, Meridian) read this to say where data goes.
   const renderGuest = () => { delete document.documentElement.dataset.account; area.replaceChildren(h('a', { class: 'btn auth-link', href: 'login.html' }, 'Sign in / Sync')); };
   const renderSignedIn = user => {
     currentUser = user;
