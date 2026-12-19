@@ -11,6 +11,7 @@ let fails = 0; const ok = (c, m, x='') => { console.log((c?'PASS ':'FAIL ')+m+(c
     const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
     await p.clock.install();
     await p.goto('http://localhost:8765/login.html?mode=signup', { waitUntil: 'networkidle' });
+    ok(!(await p.locator('#google-signin').isVisible()), 'Google button hidden until the provider is turned on');
     await p.fill('#signup-email', 'test@example.com'); await p.fill('#signup-password', 'Correct-horse-42!'); await p.check('#signup-age');
     await p.click('#signup-form button[type=submit]');
     if (existing) {

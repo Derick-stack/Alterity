@@ -1,4 +1,4 @@
-import { supabaseConfigured } from '../config.js';
+import { GOOGLE_SIGN_IN, supabaseConfigured } from '../config.js';
 import { $, $$, h, toast } from '../ui.js';
 
 const COPY = {
@@ -73,7 +73,7 @@ export function initLogin() {
       button.tabIndex = selected ? 0 : -1;
     });
     $('.auth-tabs').hidden = tab === 'recovery';
-    $('#social-block').hidden = tab === 'reset' || tab === 'recovery';
+    $('#social-block').hidden = !GOOGLE_SIGN_IN || tab === 'reset' || tab === 'recovery';
     Object.entries(forms).forEach(([name, form]) => { form.hidden = name !== tab; });
     $('#auth-title').textContent = COPY[tab].title;
     $('#auth-subtitle').textContent = COPY[tab].subtitle;
