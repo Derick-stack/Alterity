@@ -7,3 +7,7 @@ export const supabaseConfigured = Boolean(
   SUPABASE_ANON_KEY.length > 20 &&
   !SUPABASE_ANON_KEY.includes('YOUR_SUPABASE_ANON_KEY')
 );
+// Web push reminders (optional). Generate a key pair with `npx web-push generate-vapid-keys`,
+// put the PUBLIC key here and the private key in the send-reminders function's secrets.
+// Leave empty to keep reminders in-tab only.
+export const VAPID_PUBLIC_KEY = '';

@@ -1,7 +1,7 @@
 // Offline support. Network first, so a fresh deploy is picked up on the next
 // load; the cache is only used when the network fails. Bump VERSION when the
 // file list below changes.
-const VERSION = 'lassitude-v2';
+const VERSION = 'lassitude-v3';
 const PRECACHE = [
   './',
   '404.html',
@@ -30,6 +30,10 @@ const PRECACHE = [
   'fonts/inter-latin-ext-wght-normal.woff2',
   'fonts/inter-latin-wght-normal.woff2',
   'js/app.js',
+  'js/push.js',
+  'js/today.js',
+  'js/daily-three.js',
+  'js/charts.js',
   'js/auth-ui.js',
   'js/auth.js',
   'js/calendar-utils.js',
@@ -92,5 +96,29 @@ self.addEventListener('fetch', event => {
     if (cached) return cached;
     if (request.mode === 'navigate') return caches.match('index.html');
     return Response.error();
+  }));
+});
+
+// Daily reminder pushed by the send-reminders Edge Function.
+self.addEventListener('push', event => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data?.text() }; }
+  event.waitUntil(self.registration.showNotification(data.title || 'Alterity', {
+    body: data.body || 'Take a moment for your routine today.',
+    icon: 'icons/icon-192.png',
+    badge: 'icons/icon-192.png',
+    tag: 'daily-reminder',
+    data: { url: data.url || 'index.html' }
+  }));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || 'index.html', self.location.href);
+  if (url.origin !== self.location.origin) return;
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(windows => {
+    const open = windows.find(client => new URL(client.url).origin === url.origin);
+    if (open) { open.navigate(url.href).catch(() => {}); return open.focus(); }
+    return self.clients.openWindow(url.href);
   }));
 });

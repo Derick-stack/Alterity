@@ -1,5 +1,5 @@
 import { getDayKey, getState, update } from '../store.js';
-import { $, $$, confirmDialog, h, saved, toast } from '../ui.js';
+import { $, $$, confirmDialog, h, saved, toast, unfold, emptyState } from '../ui.js';
 import { initWorship } from '../worship.js';
 import { initWorkoutCoach } from '../workout-coach.js';
 import { announceWorkout } from '../workout-habit.js';
@@ -111,6 +111,7 @@ export function initWorkouts() {
       const add = h('button', { type: 'button', class: 'ghost exercise-add', 'aria-label': `Add ${exercise.name} to current routine` }, 'Add to routine');
       add.addEventListener('click', () => {
         if (!draft) newRoutine();
+        unfold($('#routine-builder'));
         draft.exercises.push({ id: exercise.id, sets: 3, reps: 10, weight: 0, rest: 60, notes: '' });
         renderRoutineExercises();
         $('#routine-status').textContent = `${exercise.name} added. Save the routine to keep this change.`;
@@ -147,6 +148,7 @@ export function initWorkouts() {
     $('#muscle-filter').value = '';
     renderMuscleGroups();
     renderLibrary();
+    if (scroll) unfold($('#exercise-library'));
     if (scroll) $('#exercise-library-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
@@ -168,7 +170,7 @@ export function initWorkouts() {
   function renderPrograms() {
     const list = $('#program-list');
     list.replaceChildren(...programs.map(program => {
-      const button = h('button', { type: 'button', class: 'program-use' }, 'Preview and equip');
+      const button = h('button', { type: 'button', class: 'ghost program-use' }, 'Preview and equip');
       button.addEventListener('click', () => coach.equipProgram(program));
       return h('article', { class: 'program-item' }, h('h3', {}, program.title), h('p', {}, program.description), h('small', {}, programSize(program)), button);
     }));
@@ -493,7 +495,7 @@ export function initWorkouts() {
       recentVolume || !recentReps ? h('div', { class: 'history-stat' }, h('strong', {}, formatVolume(recentVolume)), h('span', {}, 'volume this week')) : h('div', { class: 'history-stat' }, h('strong', {}, String(recentReps)), h('span', {}, 'bodyweight reps this week')), h('div', { class: 'history-stat' }, h('strong', {}, String(sessions.length)), h('span', {}, 'saved sessions')));
     const list = $('#session-history');
     list.replaceChildren();
-    if (!sessions.length) list.append(h('li', { class: 'empty' }, 'No finished workouts yet. Start a routine above to build your history.'));
+    if (!sessions.length) list.append(emptyState('li', 'No finished workouts yet.', 'Start a 10-minute workout', quickStart));
     sessions.slice(0, 20).forEach(session => list.append(h('li', {}, h('div', {}, h('strong', {}, session.title), h('span', {}, `${session.date} · ${Math.max(1, Math.round(session.durationSeconds / 60))} min · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'}`)), h('span', {}, session.volume ? formatVolume(session.volume) : `Bodyweight · ${totalReps(session)} reps`))));
     const groups = new Map();
     sessions.forEach(session => (session.exercises || []).forEach(exercise => {
@@ -590,7 +592,7 @@ export function initWorkouts() {
     if (!list) return;
     list.replaceChildren();
     const posts = getState().workoutPosts;
-    if (!posts.length) list.append(h('li', { class: 'empty' }, 'Your private workout notes will appear here.'));
+    if (!posts.length) list.append(emptyState('li', 'Jot down how today’s training felt. Notes stay private.', 'Write a note', '#post-text'));
     posts.slice(0, 20).forEach(post => {
       const article = h('li', { class: 'workout-post' }, h('div', {}, h('strong', {}, `${post.date} · Private`), h('span', {}, `${post.mood} mood · energy ${post.energy}/10`)));
       if (post.photo) article.append(h('img', { src: post.photo, alt: 'Photo attached to private workout post' }));

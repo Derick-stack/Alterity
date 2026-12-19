@@ -43,6 +43,9 @@
 <div class="settings-panels">
 <section class="settings-panel" role="tabpanel" id="panel-profile" aria-labelledby="tab-profile">
 <h2>Profile</h2>
+<div class="setting-group" id="daily-three">
+<h3>Your Daily Three</h3><fieldset class="setting-row setting-stack"><legend class="setting-text"><span class="setting-label">What Today asks for each day</span><p>Today shows one action from each of these three. The bottom tab bar follows your pick.</p></legend><div class="track-options" id="track-options"></div></fieldset>
+</div>
 <div class="setting-group">
 <h3>Your profile</h3>
 <div class="setting-row"><div class="setting-text"><label for="name">Display name</label><p>Shown in greetings and by NADIR.</p></div><input type="text" id="name" maxlength="40" autocomplete="nickname" placeholder="Your first name"></div>
@@ -80,7 +83,7 @@
 <form class="setting-group" id="reminderForm">
 <h3>Daily reminder</h3>
 <div class="setting-row"><div class="setting-text"><label for="reminder-enabled">Daily check-in reminder</label><p>A browser notification to pray, move and focus.</p></div><input type="checkbox" role="switch" class="switch" id="reminder-enabled"></div>
-<div class="setting-row"><div class="setting-text"><label for="reminder-time">Reminder time</label><p>Notifications need browser permission, and this site open in a tab near that time.</p></div><input id="reminder-time" type="time" required></div>
+<div class="setting-row"><div class="setting-text"><label for="reminder-time">Reminder time</label><p>Signed in, it arrives even with Alterity closed (best when installed as an app). As a guest, it shows only while a tab is open.</p></div><input id="reminder-time" type="time" required></div>
 <div class="setting-actions"><button>Save reminder</button><small id="reminder-status" aria-live="polite"></small></div>
 </form>
 </section>

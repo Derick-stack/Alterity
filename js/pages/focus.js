@@ -1,5 +1,5 @@
 import { finishFocusSession, getDayKey, getState, update } from '../store.js';
-import { $, $$, confirmDialog, h, saved, toast } from '../ui.js';
+import { $, $$, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
 import { addToParkingLot, dueCount, initNotes, initStudy } from '../study.js';
 
 const RING = 2 * Math.PI * 100;
@@ -298,7 +298,7 @@ export function initFocus() {
     const sessionsByTask = state.focusSessions.reduce((counts, session) => { if (session.type === 'focus' && session.taskId) counts[session.taskId] = (counts[session.taskId] || 0) + 1; return counts; }, {});
     const list = $('#focus-task-list');
     list.replaceChildren();
-    if (!state.focusTasks.length) list.append(h('li', { class: 'empty' }, 'Add what you need to get done, then pick it on the timer.'));
+    if (!state.focusTasks.length) list.append(emptyState('li', 'Add what you need to get done, then pick it on the timer.', 'Add a task', '#focus-task-title'));
     [...state.focusTasks].sort((a, b) => Number(a.done) - Number(b.done)).forEach(task => {
       const done = h('input', { type: 'checkbox', checked: task.done, 'aria-label': `${task.done ? 'Reopen' : 'Complete'} ${task.title}` });
       done.addEventListener('change', () => { update(data => { const item = data.focusTasks.find(entry => entry.id === task.id); if (item) item.done = done.checked; }); toast(done.checked ? 'Nice, task done.' : 'Task reopened.'); renderTasks(); });
@@ -346,7 +346,7 @@ export function initFocus() {
     const recent = state.gardenHistory.slice(0, 24).reverse();
     const row = $('#garden-history');
     row.replaceChildren();
-    if (!recent.length) { row.append(h('p', { class: 'empty' }, 'Finish your first focus session to plant a tree.')); return; }
+    if (!recent.length) { row.append(emptyState('p', 'Finish your first focus session to plant a tree.', 'Start a session', '#start')); return; }
     recent.forEach(item => row.append(h('span', { class: 'garden-tree', title: `${item.date}: ${item.outcome === 'withered' ? 'withered' : 'grown'}` }, item.outcome === 'withered' ? '🍂' : '🌳')));
   }
   function renderStats() {

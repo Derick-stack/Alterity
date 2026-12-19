@@ -15,6 +15,25 @@ export function h(tag, attributes = {}, ...children) {
   return element;
 }
 
+/**
+ * An empty list or panel with one clear next step. `action` is a function, or a selector:
+ * a field to focus, or a button to click.
+ */
+export function emptyState(tag, text, label, action) {
+  // Outlined when the section already has its own gold submit button; gold only when it's the lone action.
+  const button = h('button', { type: 'button', class: 'small empty-go' }, label);
+  queueMicrotask(() => { if (button.closest('section, .card')?.querySelector('form button:not([type=button]):not(.ghost)')) button.classList.add('ghost'); });
+  button.addEventListener('click', () => {
+    if (typeof action === 'function') { action(); return; }
+    const target = document.querySelector(action);
+    if (!target) return;
+    unfold(target);
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (target.matches('input, textarea, select')) target.focus({ preventScroll: true }); else target.click();
+  });
+  return h(tag, { class: 'empty empty-action' }, h('span', {}, text), button);
+}
+
 const iconPaths = {
   home: 'M3 10.5 12 3l9 7.5M5.5 9v11h13V9M9 20v-6h6v6',
   start: 'M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8m0-12.8-2.8 2.8m-7.2 7.2-2.8 2.8M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
@@ -26,6 +45,7 @@ const iconPaths = {
   workouts: 'M6 8v8m12-8v8M3 10v4m18-4v4M6 12h12M6 6v12m12-12v12',
   habits: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
   faith: 'M12 3v18m-7-11h14m-12-4h10',
+  study: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Zm0 15A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5ZM9 7h7m-7 4h5',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   menu: 'M4 6h16M4 12h16M4 18h16'
 };
@@ -70,11 +90,71 @@ function renderStats() {
   });
 }
 
+// Fold-away sections. <details data-fold="key"> and <section data-fold="key"> remember open/closed per key.
+// Sections get a Hide/Show button in their heading; links to anything inside a folded section unfold it.
+const FOLD_KEY = 'alterity-folds';
+const readFolds = () => { try { return JSON.parse(localStorage.getItem(FOLD_KEY)) || {}; } catch { return {}; } };
+const saveFold = (key, open) => {
+  const folds = readFolds();
+  folds[key] = open ? 'open' : 'closed';
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify(folds)); } catch { /* storage full: folding still works for this visit */ }
+};
+/** Opens the folded section (or <details>) that holds an element, before code scrolls to it. */
+export function unfold(element) {
+  element?.closest?.('section[data-folded]')?.unfold?.();
+  const details = element?.closest?.('details');
+  if (details && !details.open) details.open = true;
+}
+
+export function initFolds(root = document) {
+  const folds = readFolds();
+  root.querySelectorAll('details[data-fold]').forEach(details => {
+    if (folds[details.dataset.fold]) details.open = folds[details.dataset.fold] === 'open';
+    details.addEventListener('toggle', () => saveFold(details.dataset.fold, details.open));
+  });
+  root.querySelectorAll('section[data-fold]').forEach(section => {
+    let heading = section.querySelector(':scope > .section-heading');
+    const title = section.querySelector('h2')?.textContent || 'section';
+    if (!heading) {
+      const h2 = section.querySelector(':scope > h2');
+      if (!h2) return;
+      heading = h('div', { class: 'section-heading fold-heading' });
+      h2.before(heading);
+      heading.append(h2);
+    }
+    if (heading.querySelector('.fold-btn')) return;
+    const button = h('button', { type: 'button', class: 'ghost small fold-btn', 'aria-expanded': 'true' });
+    const set = (open, remember = true) => {
+      section.toggleAttribute('data-folded', !open);
+      button.setAttribute('aria-expanded', String(open));
+      button.textContent = open ? 'Hide' : 'Show';
+      button.setAttribute('aria-label', `${open ? 'Hide' : 'Show'} ${title}`);
+      if (remember) saveFold(section.dataset.fold, open);
+    };
+    const remembered = folds[section.dataset.fold];
+    set(remembered ? remembered === 'open' : section.dataset.foldDefault !== 'closed', false);
+    button.addEventListener('click', () => set(section.hasAttribute('data-folded')));
+    section.unfold = () => set(true);
+    heading.append(button);
+  });
+  const unfoldTarget = hash => {
+    const target = hash && hash.length > 1 ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
+    target?.closest('section[data-folded]')?.unfold?.();
+    const details = target?.closest('details');
+    if (details && !details.open) details.open = true;
+  };
+  document.addEventListener('click', event => {
+    const link = event.target.closest?.('a[href*="#"]');
+    if (link && link.pathname === location.pathname) unfoldTarget(link.hash);
+  });
+  unfoldTarget(location.hash);
+}
+
 export function mountShell() {
   const header = $('#site-header');
   // Six everyday pages stay in the bar; the rest sit under "More" so the header fits on one row.
   const primaryItems = [
-    ['index.html', 'Home', 'home'], ['focus.html', 'Focus', 'focus'], ['workouts.html', 'Workouts', 'workouts'],
+    ['index.html', 'Today', 'home'], ['focus.html', 'Focus', 'focus'], ['workouts.html', 'Workouts', 'workouts'],
     ['habits.html', 'Habits', 'habits'], ['faith.html', 'Faith', 'faith'], ['calendar.html', 'Calendar', 'calendar']
   ];
   const secondaryItems = [
@@ -118,13 +198,27 @@ export function mountShell() {
     more.addEventListener('click', () => setOpen(nav.dataset.open !== 'true'));
     document.addEventListener('keydown', event => { if (event.key === 'Escape' && nav.dataset.open === 'true') { setOpen(false); more.focus(); } });
     document.addEventListener('click', event => { if (nav.dataset.open === 'true' && !nav.contains(event.target) && !more.contains(event.target) && !menu.contains(event.target)) setOpen(false); });
-    const tabs = [['index.html', 'Home', 'home'], ['workouts.html', 'Workouts', 'workouts'], ['focus.html', 'Focus', 'focus'], ['faith.html', 'Faith', 'faith']];
-    document.body.append(h('nav', { class: 'tabbar', 'aria-label': 'Quick navigation' },
-      tabs.map(([url, label, symbol]) => h('a', { class: 'tab-link', href: url, ...(url === current ? { 'aria-current': 'page' } : {}) }, icon(symbol), h('span', {}, label))), more));
+    // The bottom bar follows the person's Daily Three: Today, then one tab per area, then More.
+    const areaTabs = { faith: ['faith.html', 'Faith', 'faith'], fitness: ['workouts.html', 'Workouts', 'workouts'], focus: ['focus.html', 'Focus', 'focus'], study: ['focus.html#study', 'Study', 'study'] };
+    const tabs = [['index.html', 'Today', 'home'], ...getState().dailyPicks.map(area => areaTabs[area])];
+    const tabLinks = tabs.map(([url, label, symbol]) => h('a', { class: 'tab-link', href: url }, icon(symbol), h('span', {}, label)));
+    const markTabs = () => {
+      const studyHash = ['#study', '#notes'].includes(location.hash);
+      const hasStudyTab = tabs.some(([url]) => url === 'focus.html#study');
+      tabLinks.forEach((link, index) => {
+        const [page, hash] = tabs[index][0].split('#');
+        const active = page === current && (hash ? studyHash : !(hasStudyTab && page === 'focus.html' && studyHash));
+        if (active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+      });
+    };
+    markTabs();
+    addEventListener('hashchange', markTabs);
+    document.body.append(h('nav', { class: 'tabbar', 'aria-label': 'Quick navigation' }, tabLinks, more));
     document.body.append(h('footer', {}, h('a', { href: 'settings.html#data' }, 'Your data: export, restore & sync'), ' · ', h('a', { href: 'privacy.html' }, 'Privacy'), ' · ', h('a', { href: 'terms.html' }, 'Terms')));
   }
   document.addEventListener('keydown', handleEnterToSubmit);
   labelSaveShortcuts();
+  initFolds();
   if (!$('#toast-region')) document.body.append(h('div', { id: 'toast-region', class: 'toast-region', 'aria-live': 'polite', 'aria-atomic': 'false' }));
   applyTheme();
   initMesh();

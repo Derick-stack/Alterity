@@ -1,7 +1,7 @@
 import { supabaseConfigured } from './config.js';
 import { extractCards } from './card-maker.js';
-import { getState, update } from './store.js';
-import { $, confirmDialog, h, saved, toast } from './ui.js';
+import { getState, logStudyReview, update } from './store.js';
+import { $, confirmDialog, h, saved, toast, emptyState } from './ui.js';
 
 // Notes and spaced-repetition flashcards for the Focus page.
 // Flashcards are made automatically from whatever is in a note (see card-maker.js).
@@ -199,7 +199,7 @@ export function initNotes() {
     const list = $('#note-list');
     list.replaceChildren();
     if (!items.length) {
-      list.append(h('li', { class: 'empty' }, query ? 'No notes match your search.' : notes().length ? 'No notes in this notebook yet.' : 'No notes yet. Tap “New note” to start.'));
+      list.append(query || notes().length ? h('li', { class: 'empty' }, query ? 'No notes match your search.' : 'No notes in this notebook yet.') : emptyState('li', 'No notes yet. Your class notes become flashcards automatically.', 'Write your first note', '#new-note'));
       return;
     }
     items.forEach(note => {
@@ -305,7 +305,7 @@ export function initNotes() {
           const button = h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `${card.skipped ? 'Restore' : 'Hide'} card: ${card.front}`, title: card.skipped ? 'Restore' : 'Hide' }, card.skipped ? '↺' : '×');
           button.addEventListener('click', () => toggleSkip(card));
           return h('li', { class: card.skipped ? 'is-skipped' : '' }, h('span', { class: 'card-kind' }, KIND_LABELS[card.kind] || 'Card'), h('div', { class: 'card-qa' }, h('strong', {}, card.front), h('span', {}, card.back)), button);
-        })) : h('p', { class: 'empty' }, 'No flashcards yet. Add definitions (“Term: meaning”), key sentences (“X is …”), verses, or questions.'));
+        })) : emptyState('p', 'No flashcards yet. Write notes with definitions (“Term: meaning”) and they turn into cards.', 'Open notes', () => { location.hash = 'notes'; }));
       cardPanel.open = panelOpen;
     };
     const updateMeta = () => {
@@ -612,6 +612,7 @@ export function initStudy(onChange = () => {}) {
     if (!session.practice) {
       const schedule = nextSchedule(card.schedule, id, Date.now(), daysUntilTest(card.deck));
       update(state => { state.studyCards[card.id] = { ...(state.studyCards[card.id] || {}), ...schedule }; });
+      logStudyReview();
       if (id === 'again') { session.queue.push({ ...card, schedule }); session.again += 1; } else session.done += 1;
     } else session.done += 1;
     session.revealed = false;
@@ -675,6 +676,7 @@ export function initStudy(onChange = () => {}) {
     if (session.answered !== null) return;
     const question = session.questions[session.index];
     session.answered = index;
+    logStudyReview();
     if (question.choices[index] === question.card.back) session.correct += 1;
     else {
       session.missed.push(question.card);
