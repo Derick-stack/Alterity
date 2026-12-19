@@ -27,6 +27,18 @@ const workouts = [
 const EQUIPMENT_ALLOWS = { bodyweight: ['none'], dumbbells: ['none', 'dumbbells'], gym: ['none', 'dumbbells', 'gym'] };
 const challenges = ['Work with no distractions for one hour', 'Pray or reflect for 10 minutes', 'Stretch for 15 minutes', 'Walk 20 minutes without your phone', 'Write down three things you’re grateful for', 'Drink 8 glasses of water', 'Call someone you haven’t spoken to in a while', 'Plan tomorrow’s top three tasks'];
 const playlistIds = { focus: '37i9dQZF1DX4sWSpwq3LiO', lofi: '37i9dQZF1DX8Uebhn9wzrS', hype: '37i9dQZF1DX76Wlfdnj7AP', worship: '37i9dQZF1DXcfZ6moR6J0P' };
+// Guests keep everything in localStorage, which a cleared browser or a new phone wipes out.
+// Once there are a few days of real progress, nudge toward a backup or an account, at most every two weeks.
+export const BACKUP_AT_KEY = 'lassitude-backup-at';
+const BACKUP_SNOOZE_KEY = 'lassitude-backup-snooze';
+function renderBackupNudge() {
+  const nudge = $('#backup-nudge');
+  if (!nudge) return;
+  const days = Object.keys(getState().habitLogs || {}).length;
+  const backedUp = Number(localStorage.getItem(BACKUP_AT_KEY)) || 0;
+  const snoozed = Number(localStorage.getItem(BACKUP_SNOOZE_KEY)) || 0;
+  nudge.hidden = days < 3 || Date.now() - backedUp < 30 * 864e5 || Date.now() < snoozed;
+}
 const todayPick = values => values[Math.floor(Date.now() / 864e5) % values.length];
 
 export function initHome() {
@@ -46,6 +58,12 @@ export function initHome() {
   };
   renderProfile();
   subscribe(renderProfile);
+  renderBackupNudge();
+  subscribe(renderBackupNudge);
+  $('[data-dismiss-backup]').addEventListener('click', () => {
+    localStorage.setItem(BACKUP_SNOOZE_KEY, String(Date.now() + 14 * 864e5));
+    renderBackupNudge();
+  });
   let verseIndex = Math.floor(Date.now() / 864e5) % verses.length;
   const renderVerse = () => { $('#verse').textContent = verses[verseIndex][0]; $('#verseRef').textContent = verses[verseIndex][1]; };
   renderVerse();

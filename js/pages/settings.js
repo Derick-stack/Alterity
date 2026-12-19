@@ -214,8 +214,31 @@ function setupChat() {
 function setupData() {
   const synced = getState().accountSync.lastSyncedAt;
   $('#storage-status').textContent = synced ? `Saved in this browser and synced to your account. Last synced ${new Date(synced).toLocaleString()}.` : 'Saved only in this browser. Sign in to back it up and use it on other devices.';
+  // "Install as an app": Chromium browsers fire beforeinstallprompt; iPhone Safari needs Share > Add to Home Screen.
+  const installRow = $('#install-row');
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (!standalone && /iphone|ipad|ipod/i.test(navigator.userAgent)) {
+    $('#install-help').textContent = 'On iPhone or iPad: tap Share, then Add to Home Screen. It opens full screen and works offline.';
+    installRow.hidden = false;
+  }
+  let installPrompt = null;
+  addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    installPrompt = event;
+    installRow.hidden = false;
+    $('#install-app').hidden = false;
+  });
+  $('#install-app').addEventListener('click', async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice;
+    installPrompt = null;
+    $('#install-app').hidden = true;
+    if (outcome === 'accepted') { installRow.hidden = true; toast('Installed. Open Lassitude from your home screen.'); }
+  });
   $('#export').addEventListener('click', () => {
     download(`lassitude-backup-${new Date().toISOString().slice(0, 10)}.json`, exportData(), 'application/json');
+    localStorage.setItem('lassitude-backup-at', String(Date.now()));
     toast('Backup downloaded');
   });
   const file = $('#import-file');

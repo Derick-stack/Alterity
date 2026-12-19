@@ -1,0 +1,21 @@
+{
+  "name": "Lassitude",
+  "short_name": "Lassitude",
+  "description": "One daily routine for faith, fitness and focus. Free, no account needed, private by default.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#070a18",
+  "theme_color": "#070a18",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Habits", "url": "./habits.html" },
+    { "name": "Workouts", "url": "./workouts.html" },
+    { "name": "Focus timer", "url": "./focus.html" }
+  ]
+}
