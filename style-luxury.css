@@ -1316,3 +1316,4 @@ section[data-folded]{padding-bottom:.4rem}
 .chart-table summary{cursor:pointer;color:var(--muted)}
 .chart-table table{width:100%;border-collapse:collapse;margin-top:.4rem}
 .chart-table th,.chart-table td{text-align:left;padding:.25rem .3rem;border-bottom:1px solid var(--line);font-weight:400}
+.resend-row{margin:.6rem 0 0;color:var(--muted);font-size:.92rem;display:flex;flex-wrap:wrap;align-items:center;gap:.3rem}

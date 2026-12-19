@@ -23,6 +23,10 @@ export async function createAccount(email, password, displayName = '') {
   });
 }
 
+export async function resendConfirmation(email) {
+  return supabase.auth.resend({ type: 'signup', email, options: { emailRedirectTo: new URL('index.html', location.href).href } });
+}
+
 export async function sendMagicLink(email) {
   return supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: new URL('index.html', location.href).href } });
 }

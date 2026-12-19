@@ -1,5 +1,5 @@
 import { supabaseConfigured } from '../config.js';
-import { $, $$, toast } from '../ui.js';
+import { $, $$, h, toast } from '../ui.js';
 
 const COPY = {
   signin: { title: 'Welcome back', subtitle: 'Sign in to pick up where you left off.' },
@@ -216,14 +216,48 @@ export function initLogin() {
       const { data, error: signUpError } = await api.createAccount(emailFrom(forms.signup), passwordInput.value, $('#signup-name').value);
       if (signUpError) return showError(friendlyError(signUpError));
       if (data.session) { showStatus('Account created. Taking you to today…'); window.setTimeout(() => { location.href = 'index.html'; }, 700); }
-      else {
+      else if (data.user && Array.isArray(data.user.identities) && !data.user.identities.length) {
+        // Supabase answers "success" without sending anything when the email is already registered.
+        showError('An account with this email already exists. Sign in instead, or use “Forgot password?” if you don’t remember it.');
+      } else {
         const email = emailFrom(forms.signup);
         forms.signup.reset();
         updateStrength();
-        showStatus(`Almost done! We sent a confirmation link to ${email}. Open it, then sign in here.`);
+        showStatus(`Almost done! We sent a confirmation link to ${email}. Open it, then sign in here. It can take a few minutes; check spam and promotions too.`);
+        offerResend(email);
       }
     });
   }
+  // "Didn't get it?" with a cooldown, since Supabase limits how often it sends confirmation emails.
+  function offerResend(email) {
+    $('#resend-row')?.remove();
+    const button = h('button', { type: 'button', class: 'ghost small' }, 'Resend email');
+    const note = h('small', { 'aria-live': 'polite' });
+    const row = h('p', { id: 'resend-row', class: 'resend-row' }, 'Didn’t get it? ', button, ' ', note);
+    status.after(row);
+    let timer = 0;
+    const cooldown = seconds => {
+      button.disabled = true;
+      let left = seconds;
+      clearInterval(timer);
+      const tick = () => { button.textContent = left > 0 ? `Resend in ${left}s` : 'Resend email'; if (left-- <= 0) { clearInterval(timer); button.disabled = false; } };
+      tick();
+      timer = setInterval(tick, 1000);
+    };
+    cooldown(60);
+    button.addEventListener('click', async () => {
+      const api = await getAuth();
+      if (!api) return;
+      button.disabled = true;
+      const { error: resendError } = await api.resendConfirmation(email);
+      if (resendError) {
+        const limited = /rate|too many|seconds/i.test(resendError.message || '');
+        note.textContent = limited ? 'Too many emails sent for now. Wait a few minutes, then try again.' : friendlyError(resendError);
+      } else note.textContent = `Sent again to ${email}.`;
+      cooldown(60);
+    });
+  }
+
   async function submitReset(event) {
     event.preventDefault();
     hideMessages();
