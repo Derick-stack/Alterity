@@ -1199,3 +1199,17 @@ input[type=checkbox]:not(.switch):focus-visible{outline:2px solid var(--gold2);o
 .quiz-missed span{color:var(--muted);font-size:.9rem}
 .note-study-actions{display:flex;gap:.5rem;margin:.4rem 0 .7rem}
 .note-study-actions .small-btn{margin:0}
+/* Guest backup reminder; signed-in accounts already sync, so hide it for them. */
+.backup-nudge{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .8rem;margin:.8rem 0;padding:.7rem .9rem;border:1px solid var(--gold);border-radius:12px;background:var(--glow);font-size:.92rem}
+.backup-nudge[hidden],html[data-account="signed-in"] .backup-nudge{display:none}
+.backup-nudge span{flex:1 1 16rem}
+.backup-nudge a{font-weight:600}
+/* In-page jump links for long pages (Workouts). */
+.page-jump{display:flex;gap:.5rem;align-items:center;overflow-x:auto;padding:.3rem 0 .8rem;scrollbar-width:none}
+.page-jump::-webkit-scrollbar{display:none}
+.page-jump span{color:var(--muted);font-size:.85rem;white-space:nowrap}
+.page-jump a{white-space:nowrap;padding:.35rem .8rem;border:1px solid var(--line);border-radius:999px;text-decoration:none;color:var(--text);font-size:.88rem}
+.page-jump a:hover,.page-jump a:focus-visible{border-color:var(--gold);color:var(--gold2)}
+.exercise-more{list-style:none;display:flex;justify-content:center;padding:.6rem 0}
+[id]{scroll-margin-top:5rem}
+.exercise-library .exercise-more{grid-column:1/-1}

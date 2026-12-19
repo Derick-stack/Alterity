@@ -83,11 +83,14 @@ export function initWorkouts() {
 
   function bindFilters() {
     ['exercise-search', 'muscle-filter', 'equipment-filter', 'location-filter', 'difficulty-filter'].forEach(id => {
-      $(`#${id}`).addEventListener('input', renderLibrary);
-      $(`#${id}`).addEventListener('change', renderLibrary);
+      $(`#${id}`).addEventListener('input', () => { libraryLimit = LIBRARY_PAGE; renderLibrary(); });
+      $(`#${id}`).addEventListener('change', () => { libraryLimit = LIBRARY_PAGE; renderLibrary(); });
     });
   }
 
+  // Rendering all ~200 exercises made this page about 50 phone screens long; show a page at a time.
+  const LIBRARY_PAGE = 12;
+  let libraryLimit = LIBRARY_PAGE;
   function renderLibrary() {
     const query = $('#exercise-search').value.trim().toLowerCase();
     const muscle = $('#muscle-filter').value;
@@ -101,10 +104,10 @@ export function initWorkouts() {
       const groupMatch = !muscleGroup || MUSCLE_GROUPS.find(group => group.id === muscleGroup)?.muscles.includes(exercise.muscle);
       return textMatch && groupMatch && (!muscle || exercise.muscle === muscle) && (!equipment || exercise.equipment === equipment) && (!difficulty || exercise.difficulty === difficulty) && (!location || (location === 'bodyweight' ? bodyweight : location === 'home' ? !gymOnly : !bodyweight));
     });
-    $('#exercise-count').textContent = `${matches.length} of ${library.length} exercises`;
+    $('#exercise-count').textContent = matches.length === library.length ? `${library.length} exercises` : `${matches.length} of ${library.length} exercises match`;
     libraryList.replaceChildren();
     if (!matches.length) libraryList.append(h('li', { class: 'empty' }, 'No exercises match those filters. Change a filter or search term.'));
-    matches.forEach(exercise => {
+    matches.slice(0, libraryLimit).forEach(exercise => {
       const add = h('button', { type: 'button', class: 'ghost exercise-add', 'aria-label': `Add ${exercise.name} to current routine` }, 'Add to routine');
       add.addEventListener('click', () => {
         if (!draft) newRoutine();
@@ -116,6 +119,17 @@ export function initWorkouts() {
       libraryList.append(h('li', { class: 'exercise-item' },
         h('div', {}, h('strong', {}, exercise.name), h('span', { class: 'exercise-meta' }, `${exercise.muscle} · ${exercise.equipment} · ${exercise.difficulty}`), h('p', {}, exercise.instructions)), add));
     });
+    const remaining = matches.length - libraryLimit;
+    if (remaining > 0) {
+      const more = h('button', { type: 'button', class: 'ghost' }, `Show ${Math.min(remaining, LIBRARY_PAGE * 2)} more (${remaining} left)`);
+      more.addEventListener('click', () => {
+        const first = libraryLimit;
+        libraryLimit += LIBRARY_PAGE * 2;
+        renderLibrary();
+        libraryList.children[first]?.querySelector('button')?.focus();
+      });
+      libraryList.append(h('li', { class: 'exercise-more' }, more));
+    }
   }
 
   function renderMuscleGroups() {
@@ -129,6 +143,7 @@ export function initWorkouts() {
 
   function showGroup(id, scroll = true) {
     muscleGroup = id;
+    libraryLimit = LIBRARY_PAGE;
     $('#muscle-filter').value = '';
     renderMuscleGroups();
     renderLibrary();

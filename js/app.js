@@ -37,3 +37,8 @@ if (document.body.dataset.page && !['loginPage', 'accountPage'].includes(documen
   startReminderScheduler();
   showOnboardingIfNeeded();
 }
+
+// Offline support and "install as app". Only on https or localhost, where browsers allow it.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+}
