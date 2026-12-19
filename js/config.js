@@ -7,6 +7,11 @@ export const supabaseConfigured = Boolean(
   SUPABASE_ANON_KEY.length > 20 &&
   !SUPABASE_ANON_KEY.includes('YOUR_SUPABASE_ANON_KEY')
 );
+// "Continue with Google". Turn on only after enabling the Google provider in Supabase
+// (Authentication → Sign In / Providers → Google, with a Google Cloud OAuth client); until then
+// the button would only lead to a Supabase error page.
+export const GOOGLE_SIGN_IN = false;
+
 // Web push reminders (optional). Generate a key pair with `npx web-push generate-vapid-keys`,
 // put the PUBLIC key here and the private key in the send-reminders function's secrets.
 // Leave empty to keep reminders in-tab only.
