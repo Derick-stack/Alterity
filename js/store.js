@@ -69,6 +69,7 @@ const defaults = () => ({
   tomorrowPlan: { date: '', text: '' },
   buildProfile: {},
   hiddenSections: [],
+  floorLogs: {},
   weeklyNote: { week: '', text: '', source: '' }
 });
 
@@ -125,7 +126,9 @@ function migrate(value) {
       schedule: {
         type: ['daily', 'weekdays', 'weekly'].includes(schedule.type) ? schedule.type : 'daily',
         days: arrayOrEmpty(schedule.days).map(Number).filter(day => Number.isInteger(day) && day >= 0 && day <= 6),
-        target: Math.max(1, Math.min(7, Number.parseInt(schedule.target, 10) || 3))
+        target: Math.max(1, Math.min(7, Number.parseInt(schedule.target, 10) || 3)),
+        floor: typeof schedule.floor === 'string' ? schedule.floor.slice(0, 80) : '',
+        goal: typeof schedule.goal === 'string' ? schedule.goal.slice(0, 80) : ''
       },
       archived: Boolean(item.archived),
       order: Number.isFinite(Number(item.order)) ? Number(item.order) : index
@@ -298,6 +301,7 @@ function migrate(value) {
   };
   // One planned rest day a week (0 = Sunday … 6 = Saturday, -1 = none) that never breaks the Daily Three streak.
   next.restDay = Number.isInteger(next.restDay) && next.restDay >= 0 && next.restDay <= 6 ? next.restDay : -1;
+  next.floorLogs = Object.fromEntries(Object.entries(objectOrEmpty(next.floorLogs)).filter(([key, day]) => /^\d{4}-\d{2}-\d{2}$/.test(key) && day && typeof day === 'object').map(([key, day]) => [key, Object.fromEntries(Object.entries(day).filter(([, on]) => on === true))]));
   next.hiddenSections = [...new Set(arrayOrEmpty(next.hiddenSections).filter(id => HIDEABLE.includes(id)))];
   const body = objectOrEmpty(next.buildProfile);
   next.buildProfile = {
@@ -408,9 +412,12 @@ export function completeWorkoutHabit(date = getDayKey()) {
   return habit;
 }
 
-export function logHabit(id, status, note = '', date = getDayKey()) {
+export function logHabit(id, status, note = '', date = getDayKey(), { floor = false } = {}) {
   if (!['yes', 'no', 'skip'].includes(status)) return false;
   update(draft => {
+    draft.floorLogs[date] ??= {};
+    if (floor && status === 'yes') draft.floorLogs[date][id] = true;
+    else delete draft.floorLogs[date][id];
     draft.habitLogs[date] ??= {};
     draft.habitLogs[date][id] = { status, note: String(note).slice(0, 500), updatedAt: Date.now(), freeze: false };
     setHabitOnDraft(draft, id, status === 'yes', date);
@@ -421,6 +428,7 @@ export function logHabit(id, status, note = '', date = getDayKey()) {
 export function clearHabitLog(id, date = getDayKey()) {
   return update(draft => {
     if (draft.habitLogs[date]) delete draft.habitLogs[date][id];
+    if (draft.floorLogs[date]) delete draft.floorLogs[date][id];
     if (draft.habits[date]) draft.habits[date][id] = false;
   });
 }

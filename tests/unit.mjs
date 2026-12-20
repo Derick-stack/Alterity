@@ -221,3 +221,43 @@ test('goal planner: every build and equipment gives a full week from real exerci
   assert.deepEqual(program.parts.map(part => part.days[0]), [1, 3, 5]);
   assert.equal(program.parts[0].exercises[0].length, 6);
 });
+
+const momentum = await import(new URL('js/momentum.js', root));
+
+test('momentum: compounds, cools on a miss instead of resetting, floor reps hold it', () => {
+  const habit = { id: 'run', schedule: { type: 'daily', days: [], target: 3 } };
+  const today = new Date(2026, 5, 30, 12);
+  const key = offset => { const date = new Date(2026, 5, 30 - offset, 12); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; };
+  const logs = {};
+  for (let offset = 14; offset >= 1; offset -= 1) logs[key(offset)] = { run: { status: 'yes' } };
+  const steady = momentum.habitMomentum(habit, logs, {}, today);
+  assert.ok(steady.charge > 90, `two weeks of yes charges it: ${steady.charge}`);
+  const missed = { ...logs };
+  delete missed[key(1)];
+  const cooled = momentum.habitMomentum(habit, missed, {}, today);
+  assert.ok(cooled.charge > 70 && cooled.charge < steady.charge, `one miss cools, never resets: ${cooled.charge}`);
+  const floorLogs = { [key(1)]: { run: true } };
+  const held = momentum.habitMomentum(habit, { ...missed, [key(1)]: { run: { status: 'yes' } } }, floorLogs, today);
+  assert.ok(held.charge >= cooled.charge, 'a floor rep does at least as well as a miss');
+  const skipped = momentum.habitMomentum(habit, { ...missed, [key(1)]: { run: { status: 'skip' } } }, {}, today);
+  assert.ok(skipped.charge >= held.charge - 4, 'a skip neither grows nor cools');
+  assert.equal(momentum.habitMomentum(habit, {}, {}, today).charge, 0, 'no history, no charge');
+  assert.equal(momentum.habitMomentum(habit, { [key(0)]: {} }, {}, today).charge, 0, 'unlogged today does not cool');
+});
+
+test('momentum: 14-day average and the stalled-habit check', () => {
+  const habit = { id: 'read', schedule: { type: 'daily', days: [], target: 3 } };
+  const today = new Date(2026, 5, 30, 12);
+  const key = offset => { const date = new Date(2026, 5, 30 - offset, 12); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; };
+  const logs = {};
+  for (let offset = 20; offset >= 8; offset -= 1) logs[key(offset)] = { read: { status: 'yes' } };
+  assert.equal(momentum.isStalled(habit, logs, today), true, 'nothing done for a week');
+  assert.equal(momentum.isStalled(habit, { [key(2)]: { read: { status: 'no' } } }, today), false, 'too new to judge');
+  assert.equal(momentum.isStalled(habit, { ...logs, [key(3)]: { read: { status: 'skip' } } }, today), false, 'a skip is a choice, not a stall');
+  const rows = momentum.dailyCompletion([habit], logs, today, 28);
+  assert.equal(rows.length, 28);
+  assert.equal(rows[0].share, null, 'days before the first log are not zeros');
+  assert.equal(rows[8].share, 1);
+  assert.equal(rows.at(-2).share, 0, 'a scheduled day with no log counts as 0');
+  assert.ok(rows.at(-1).average < rows[20].average, 'average falls as the misses pile up');
+});

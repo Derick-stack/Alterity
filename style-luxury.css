@@ -1401,3 +1401,24 @@ section[data-folded]{padding-bottom:.4rem}
 .planner-day ul{margin:.4rem 0;padding-left:1.1rem}
 .planner-day small{display:block;color:var(--muted)}
 .planner-notes{color:var(--muted);font-size:.92rem}
+/* Momentum over streaks */
+.momentum{grid-column:1/-1;display:grid;gap:.3rem}
+.momentum-track{display:block;height:8px;border-radius:999px;background:var(--line);overflow:hidden}
+.momentum-fill{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--gold),var(--gold2));transition:width .5s ease}
+.momentum-label{font-size:.8rem;color:var(--muted)}
+.habit-goal-link,.habit-item>.field-note{grid-column:1/-1;margin:0}
+.habit-floor{border-style:dashed}
+.habit-audit-card{margin:0 0 1rem;border-color:var(--gold)}
+.habit-audit-card h3{margin:.2rem 0 .4rem;font-size:1.05rem}
+.momentum-chart svg{display:block;width:100%;max-width:420px;height:auto;margin-top:.5rem}
+.momentum-grid-line{stroke:var(--line);stroke-width:1}
+.momentum-trace{fill:none;stroke:var(--gold);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.momentum-dot{fill:var(--gold);stroke:var(--bg1);stroke-width:2}
+.momentum-empty{opacity:.45}
+.momentum-1{background:color-mix(in srgb,var(--gold) 25%,var(--bg1))}
+.momentum-2{background:color-mix(in srgb,var(--gold) 50%,var(--bg1))}
+.momentum-3{background:color-mix(in srgb,var(--gold) 75%,var(--bg1))}
+.momentum-4{background:var(--gold);border-color:var(--gold)}
+.goal-habits{display:block;margin:.2rem 0 0 1.8rem;flex-basis:100%}
+@media (prefers-reduced-motion:reduce){.momentum-fill{transition:none}}
+#momentum-grid,#momentum-grid-days{max-width:300px;gap:.2rem}
