@@ -26,6 +26,7 @@
 <link rel="stylesheet" href="style-luxury.css">
 <script type="module" src="js/app.js"></script>
 <link rel="modulepreload" href="js/pages/calendar.js">
+<link rel="modulepreload" href="js/study-plan.js">
 </head>
 <body data-page="calendarPage">
 <header id="site-header"></header>
@@ -56,10 +57,12 @@
 <input class="sr" type="file" id="calendar-import" accept=".ics,text/calendar" aria-label="Import a calendar file (.ics)" tabindex="-1">
 </div>
 </div>
+<form id="quick-add" class="quick-add-bar"><label for="quick-add-input" class="sr">Quick add an event</label><input id="quick-add-input" type="text" maxlength="120" autocomplete="off" placeholder="Try “Bio test Friday 3pm” or “Practice Tue and Thu 4-6pm every week”" aria-describedby="quick-add-preview"><button type="submit">Add</button></form><p id="quick-add-preview" class="field-note quick-add-preview" aria-live="polite"></p>
 <div id="calendar-grid" class="calendar-grid calendar-month" aria-label="Calendar dates"></div>
 <div class="cal-legend" aria-label="Event colors"><span class="type-workout">Workout</span><span class="type-faith">Faith</span><span class="type-focus">Focus</span><span class="type-deadline">Deadline</span><span class="type-custom">Other</span><span class="legend-habit">✓ Habits done</span></div>
 </section>
 <section class="card calendar-agenda" id="calendar-agenda" aria-live="polite"></section>
+<section class="card study-plan" id="study-plan" aria-live="polite"></section>
 <p id="calendar-status" class="field-note"></p>
 </main>
 </body>

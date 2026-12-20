@@ -40,6 +40,7 @@ const PRECACHE = [
   'js/shared-prayers.js',
   'js/mastery.js',
   'js/momentum.js',
+  'js/study-plan.js',
   'js/build-planner.js',
   'js/report.js',
   'js/daily-three.js',

@@ -1422,3 +1422,19 @@ section[data-folded]{padding-bottom:.4rem}
 .goal-habits{display:block;margin:.2rem 0 0 1.8rem;flex-basis:100%}
 @media (prefers-reduced-motion:reduce){.momentum-fill{transition:none}}
 #momentum-grid,#momentum-grid-days{max-width:300px;gap:.2rem}
+/* Study-first calendar */
+.quick-add-bar{display:flex;gap:.5rem;margin:.75rem 0 .25rem}
+.quick-add-bar input{flex:1;min-width:0;margin:0}
+.quick-add-bar button{margin:0}
+.quick-add-preview{min-height:1.2em;margin:0 0 .75rem}
+.study-plan{margin-top:1rem}
+.study-plan .section-heading{flex-wrap:wrap;gap:.75rem}
+.study-time{display:flex;align-items:center;gap:.5rem}
+.study-time label,.study-time select{margin:0}
+.study-plan-list{list-style:none;margin:0;padding:0;display:grid;gap:.6rem}
+.study-plan-item{display:flex;justify-content:space-between;gap:.75rem;align-items:flex-start;padding:.8rem;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.study-plan-item p{margin:.2rem 0 0}
+.study-plan-item.is-tight{border-color:var(--event-deadline)}
+.study-plan-controls{display:flex;gap:.35rem;align-items:center}
+.study-plan-controls select{margin:0;width:auto}
+.study-plan-item{flex-wrap:wrap}.study-plan-item>div:first-child{flex:1 1 220px}

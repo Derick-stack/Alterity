@@ -106,7 +106,7 @@ function buildRows(userId, state) {
   const base = { user_id: userId };
   return {
     profiles: [{ ...base, display_name: state.name, avatar: state.avatar || '' }],
-    settings: [{ ...base, data: { name: state.name, xp: state.xp, theme: state.theme, light: state.light, appPrefs: state.appPrefs, reminders: state.reminders, focusPrefs: state.focusPrefs, workoutPrefs: state.workoutPrefs, workoutExperience: state.workoutExperience, workoutDays: state.workoutDays, profileGoals: state.profileGoals, starterHabits: state.starterHabits, onboarding: state.onboarding, firstWeek: state.firstWeek, habitXP: state.habitXP, focusXP: state.focusXP, habitFreezeWeeks: state.habitFreezeWeeks, habits: state.habits, custom: state.custom, devotionalRead: state.devotionalRead, chal: state.chal, plant: state.plant, workoutLogs: state.workoutLogs, miles: state.miles, vision: state.vision, faithPlan: state.faithPlan, worshipSeries: state.worshipSeries, studyNotes: state.studyNotes, studyNotebooks: state.studyNotebooks, studyCards: state.studyCards, studyExams: state.studyExams, dailyPicks: state.dailyPicks, dailyChecks: state.dailyChecks, studyDays: state.studyDays, dailyDone: state.dailyDone, biblePlan: state.biblePlan, restDay: state.restDay, hiddenSections: state.hiddenSections, studyTests: state.studyTests, floorLogs: state.floorLogs } }],
+    settings: [{ ...base, data: { name: state.name, xp: state.xp, theme: state.theme, light: state.light, appPrefs: state.appPrefs, reminders: state.reminders, focusPrefs: state.focusPrefs, workoutPrefs: state.workoutPrefs, workoutExperience: state.workoutExperience, workoutDays: state.workoutDays, profileGoals: state.profileGoals, starterHabits: state.starterHabits, onboarding: state.onboarding, firstWeek: state.firstWeek, habitXP: state.habitXP, focusXP: state.focusXP, habitFreezeWeeks: state.habitFreezeWeeks, habits: state.habits, custom: state.custom, devotionalRead: state.devotionalRead, chal: state.chal, plant: state.plant, workoutLogs: state.workoutLogs, miles: state.miles, vision: state.vision, faithPlan: state.faithPlan, worshipSeries: state.worshipSeries, studyNotes: state.studyNotes, studyNotebooks: state.studyNotebooks, studyCards: state.studyCards, studyExams: state.studyExams, dailyPicks: state.dailyPicks, dailyChecks: state.dailyChecks, studyDays: state.studyDays, dailyDone: state.dailyDone, biblePlan: state.biblePlan, restDay: state.restDay, hiddenSections: state.hiddenSections, studyTests: state.studyTests, floorLogs: state.floorLogs, studyWeights: state.studyWeights, studyPrefs: state.studyPrefs } }],
     habits: state.habitDefinitions.map(habit => ({ ...base, habit_id: habit.id, title: habit.title, schedule: habit.schedule, archived: habit.archived, sort_order: habit.order })),
     habit_logs: Object.entries(state.habitLogs).flatMap(([date, logs]) => Object.entries(logs).map(([habitId, log]) => ({ ...base, habit_id: habitId, log_date: date, status: log.status, note: log.note || '', frozen: Boolean(log.freeze), updated_at: toTimestamp(log.updatedAt) }))),
     workouts: state.workoutRoutines.map(routine => ({ ...base, routine_id: routine.id, title: routine.title, schedule_days: routine.days, data: routine })),
@@ -166,7 +166,7 @@ function rowKeys(userId, state) {
   return Object.fromEntries(Object.entries(keyFields).map(([table, fields]) => [table, rows[table].map(row => rowKey(fields, row))]));
 }
 
-const MAP_SETTINGS = ['habitXP', 'focusXP', 'habitFreezeWeeks', 'habits', 'devotionalRead', 'chal', 'studyCards', 'studyExams', 'dailyChecks', 'studyDays', 'dailyDone', 'floorLogs'];
+const MAP_SETTINGS = ['habitXP', 'focusXP', 'habitFreezeWeeks', 'habits', 'devotionalRead', 'chal', 'studyCards', 'studyExams', 'dailyChecks', 'studyDays', 'dailyDone', 'floorLogs', 'studyWeights'];
 const LIST_SETTINGS = ['custom', 'workoutLogs', 'miles', 'vision', 'studyNotes', 'studyNotebooks', 'profileGoals', 'starterHabits'];
 
 function unionList(account, guest) {
@@ -281,7 +281,14 @@ function mergeCloudState(cloud, userId) {
       dailyPicks: settings.dailyPicks ?? state.dailyPicks,
       dailyChecks: settings.dailyChecks ?? state.dailyChecks,
       studyDays: settings.studyDays ?? state.studyDays,
-      dailyDone: settings.dailyDone ?? state.dailyDone
+      dailyDone: settings.dailyDone ?? state.dailyDone,
+      biblePlan: settings.biblePlan ?? state.biblePlan,
+      restDay: settings.restDay ?? state.restDay,
+      hiddenSections: settings.hiddenSections ?? state.hiddenSections,
+      studyTests: settings.studyTests ?? state.studyTests,
+      floorLogs: settings.floorLogs ?? state.floorLogs,
+      studyWeights: settings.studyWeights ?? state.studyWeights,
+      studyPrefs: settings.studyPrefs ?? state.studyPrefs
     });
     state.workoutRoutines = cloud.workouts.map(row => row.data);
     state.workoutSessions = cloud.workout_sessions.map(row => row.data);

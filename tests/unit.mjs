@@ -261,3 +261,49 @@ test('momentum: 14-day average and the stalled-habit check', () => {
   assert.equal(rows.at(-2).share, 0, 'a scheduled day with no log counts as 0');
   assert.ok(rows.at(-1).average < rows[20].average, 'average falls as the misses pile up');
 });
+
+const studyPlan = await import(new URL('js/study-plan.js', root));
+
+test('study calendar: plans backward from the test, around practice, never on a packed day', () => {
+  const today = new Date(2026, 5, 1, 8); // Monday 8am
+  const exams = { 'Bio test': '2026-06-06', 'Chem quiz': '2026-06-04' };
+  // Practice every day 15:00-16:30, and Friday is full from 6am to 11pm.
+  const busyOn = key => [{ time: '15:00', type: 'workout', minutes: 90 }, ...(key === '2026-06-05' ? [{ time: '06:00', type: 'custom', minutes: 1020 }] : [])];
+  const plan = studyPlan.planStudy({ exams, busyOn, today, preferred: '16:00' });
+  const bio = plan.summary.find(item => item.name === 'Bio test');
+  const chem = plan.summary.find(item => item.name === 'Chem quiz');
+  assert.equal(chem.weight, 'quiz');
+  assert.equal(chem.wanted, 2);
+  assert.equal(bio.weight, 'test');
+  assert.ok(bio.late >= 1, 'a session that would be in the past is reported, not faked');
+  plan.blocks.forEach(block => {
+    assert.ok(block.date >= '2026-06-01' && block.date < block.examDate, `${block.name} on ${block.date}`);
+    const start = Number(block.time.slice(0, 2));
+    assert.ok(!(start >= 16 && start < 18), `no study straight after practice: ${block.date} ${block.time}`);
+    assert.notEqual(block.date, '2026-06-05', 'the packed Friday gets nothing');
+  });
+  Object.values(plan.byDate).forEach(list => assert.ok(list.length <= 2, 'at most two blocks a day'));
+  const practice = plan.blocks.filter(block => block.kind === 'Practice test');
+  assert.deepEqual(practice.map(block => block.date).sort(), ['2026-06-03', '2026-06-04'], 'practice test the day before, or earlier when that day is packed');
+  assert.ok(plan.blocks.some(block => block.moved), 'Friday’s session moved earlier');
+  const final = studyPlan.planStudy({ exams: { 'History final': '2026-07-01' }, today }).summary[0];
+  assert.equal(final.weight, 'final');
+  assert.equal(final.planned, 8);
+});
+
+test('study calendar: quick add understands plain English', () => {
+  const now = new Date(2026, 5, 3, 10); // Wednesday
+  const one = studyPlan.parseQuickAdd('Bio test Friday 3pm', now);
+  assert.deepEqual([one.title, one.date, one.time, one.type, one.exam, one.weight], ['Bio test', '2026-06-05', '15:00', 'deadline', true, 'test']);
+  const two = studyPlan.parseQuickAdd('soccer practice every Tue and Thu 4-6pm', now);
+  assert.deepEqual([two.title, two.time, two.minutes, two.type, two.repeat, two.days, two.date], ['Soccer practice', '16:00', 120, 'workout', 'weekly', ['TU', 'TH'], '2026-06-04']);
+  const three = studyPlan.parseQuickAdd('Chem final Dec 12', now);
+  assert.deepEqual([three.title, three.date, three.weight, three.time], ['Chem final', '2026-12-12', 'final', '']);
+  assert.equal(studyPlan.parseQuickAdd('Youth group tonight', now).time, '19:00');
+  assert.equal(studyPlan.parseQuickAdd('Youth group tonight', now).type, 'faith');
+  assert.equal(studyPlan.parseQuickAdd('Dentist tomorrow at 10:30', now).date, '2026-06-04');
+  assert.equal(studyPlan.parseQuickAdd('Dentist tomorrow at 10:30', now).time, '10:30');
+  assert.equal(studyPlan.parseQuickAdd('Essay due 5/1', now).date, '2027-05-01', 'a past date means next year');
+  assert.equal(studyPlan.parseQuickAdd('Quiz next wednesday', now).date, '2026-06-10');
+  assert.equal(studyPlan.parseQuickAdd('   ', now), null);
+});
