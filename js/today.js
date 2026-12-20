@@ -143,7 +143,7 @@ export function showDayComplete(streak) {
   const dialog = h('dialog', { class: 'dialog day-complete', 'aria-labelledby': 'day-complete-title' },
     h('div', { class: 'day-burst', 'aria-hidden': 'true' }, ...Array.from({ length: 14 }, (_, index) => h('i', { style: `--i:${index}` }))),
     h('p', { class: 'eyebrow' }, 'Daily Three complete'),
-    h('h2', { id: 'day-complete-title' }, streak > 1 ? `${streak} full days in a row` : 'You did all three today'),
+    h('h2', { id: 'day-complete-title' }, streak > 1 && !getState().appPrefs.grace ? `${streak} full days in a row` : 'You did all three today'),
     h('p', {}, `${state.dailyPicks.map(area => AREA_INFO[area].label).join(', ')}: done. +30 XP.`),
     h('div', { class: 'dialog-actions' }, close, share));
   close.addEventListener('click', () => dialog.close());

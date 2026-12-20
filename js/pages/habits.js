@@ -167,7 +167,7 @@ export function initHabits() {
         statusButtons.append(floor);
       }
       const noteForm = h('form', { class: 'habit-note-form' });
-      const note = h('input', { type: 'text', maxlength: '500', value: entry?.note || '', placeholder: 'Receipt: 5 words on how it went', 'aria-label': `Note for ${habit.title}` });
+      const note = h('input', { type: 'text', maxlength: '500', value: entry?.note || '', placeholder: 'A few words on how it went', 'aria-label': `Note for ${habit.title}` });
       noteForm.append(note, h('button', { type: 'submit', class: 'ghost' }, 'Save note'));
       noteForm.addEventListener('submit', event => {
         event.preventDefault();
@@ -192,7 +192,10 @@ export function initHabits() {
       const goal = habit.schedule.goal ? [...state.goals, ...state.vision].find(item => item.id === habit.schedule.goal) : null;
       const goalLine = goal ? h('p', { class: 'field-note habit-goal-link' }, `Moves: ${goal.title}`) : null;
       const floorLine = habit.schedule.floor ? h('p', { class: 'field-note' }, `Floor rep: ${habit.schedule.floor}`) : null;
-      list.append(h('li', { class: `habit-item${due ? '' : ' is-rest-day'}` }, title, meter, goalLine, floorLine, statusButtons, noteForm, actions));
+      // Notes and editing live behind one toggle so each card is a single row of Yes / No / Skip.
+      const more = h('details', { class: 'habit-more', ...(entry?.note ? { open: '' } : {}) },
+        h('summary', { 'aria-label': `Note and options for ${habit.title}` }, entry?.note ? 'Note & options' : '⋯ Note & options'), noteForm, actions);
+      list.append(h('li', { class: `habit-item${due ? '' : ' is-rest-day'}` }, title, meter, goalLine, floorLine, statusButtons, more));
     });
 
     renderAudit(active, logs);

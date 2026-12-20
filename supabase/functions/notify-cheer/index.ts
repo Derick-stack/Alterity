@@ -43,16 +43,16 @@ Deno.serve(async request => {
   const { data: { user }, error: authError } = await admin.auth.getUser(token);
   if (authError || !user) return Response.json({ error: 'Session is invalid or expired.' }, { status: 401, headers });
 
+  const { data: link } = await admin.from('partnerships').select('user_a, name_a, name_b')
+    .or(`and(user_a.eq.${user.id},user_b.eq.${to}),and(user_a.eq.${to},user_b.eq.${user.id})`).maybeSingle();
+  if (!link) return Response.json({ sent: 0, reason: 'not-partners' }, { headers });
+
   // Claim the cheer: only one notification per saved cheer, and only while it is fresh.
   const since = new Date(Date.now() - FRESH_MS).toISOString();
   const { data: claimed } = await admin.from('cheers').update({ notified_at: new Date().toISOString() })
     .eq('from_user', user.id).eq('to_user', to).eq('kind', kind).eq('day', day)
     .is('notified_at', null).gte('created_at', since).select('id');
   if (!claimed?.length) return Response.json({ sent: 0, reason: 'no-fresh-cheer' }, { headers });
-
-  const { data: link } = await admin.from('partnerships').select('user_a, name_a, name_b')
-    .or(`and(user_a.eq.${user.id},user_b.eq.${to}),and(user_a.eq.${to},user_b.eq.${user.id})`).maybeSingle();
-  if (!link) return Response.json({ sent: 0, reason: 'not-partners' }, { headers });
   const name = (link.user_a === user.id ? link.name_a : link.name_b) || 'Your partner';
 
   const { data: subscriptions } = await admin.from('push_subscriptions').select('id, endpoint, p256dh, auth').eq('user_id', to);

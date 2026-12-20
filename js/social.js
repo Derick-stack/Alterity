@@ -58,3 +58,27 @@ export function showLinkDialog({ title, intro, href, note, shareText, h }) {
   dialog.showModal();
   input.select();
 }
+
+/** Sends a report to the app owner. Reports are write-only: nobody can read them through the app. */
+export async function reportContent(session, { kind, target, groupId = null, label = '', snapshot = '' }) {
+  const { h, confirmDialog, toast } = await import('./ui.js');
+  if (!session?.client) { toast('Sign in to report.'); return false; }
+  const reason = h('textarea', { id: 'report-reason', maxlength: '500', rows: '3', placeholder: 'What happened? (optional)' });
+  const ok = await confirmDialog({ title: `Report ${label ? `“${label.slice(0, 40)}”` : 'this'}?`, message: 'This goes to the people who run Alterity, not to the person you report. If someone is in danger, tell a trusted adult or call your local emergency number now.', confirmLabel: 'Send report', danger: true,
+    body: h('div', {}, h('label', { for: 'report-reason' }, 'Reason'), reason) });
+  if (!ok) return false;
+  const { error } = await session.client.from('content_reports').insert({ kind, target: String(target).slice(0, 80), group_id: groupId, reason: reason.value.trim().slice(0, 500), snapshot: String(snapshot).slice(0, 400) });
+  if (error) { toast('Could not send the report. You can send up to 20 a day.'); return false; }
+  toast('Report sent. Thank you.', { success: true });
+  return true;
+}
+
+const BLOCK_KEY = 'alterity-blocked';
+export function blockedPeople() {
+  try { return new Set(JSON.parse(localStorage.getItem(BLOCK_KEY) || '[]')); } catch { return new Set(); }
+}
+export function setBlocked(userId, blocked) {
+  const set = blockedPeople();
+  if (blocked) set.add(userId); else set.delete(userId);
+  localStorage.setItem(BLOCK_KEY, JSON.stringify([...set].slice(-200)));
+}

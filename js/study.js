@@ -1,6 +1,6 @@
 import { supabaseConfigured } from './config.js';
 import { extractCards } from './card-maker.js';
-import { getState, logStudyReview, update } from './store.js';
+import { aiLocked, getState, logStudyReview, update } from './store.js';
 import { $, confirmDialog, h, saved, toast, emptyState } from './ui.js';
 
 // Notes and spaced-repetition flashcards for the Focus page.
@@ -45,6 +45,7 @@ const NOTE_TOOLS = [
 
 async function aiEditNote(text, action) {
   if (!supabaseConfigured) return { error: 'unavailable' };
+  if (aiLocked()) return { error: 'locked' };
   try {
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
@@ -72,7 +73,7 @@ function openNoteTools(body, onApply) {
       const result = await aiEditNote(body.value, action);
       options.querySelectorAll('button').forEach(item => { item.disabled = false; });
       button.removeAttribute('aria-busy');
-      if (!result.text) { status.textContent = result.error === 'signed-out' ? 'Sign in to use AI on your notes.' : 'AI couldn’t do that right now. Your note is unchanged.'; return; }
+      if (!result.text) { status.textContent = result.error === 'signed-out' ? 'Sign in to use AI on your notes.' : result.error === 'locked' ? 'AI is turned off in Settings › Family controls.' : 'AI couldn’t do that right now. Your note is unchanged.'; return; }
       const preview = h('textarea', { class: 'note-body note-ai-preview', 'aria-label': 'AI version (you can edit it)', rows: '12' });
       preview.value = result.text;
       const replace = h('button', { type: 'button' }, 'Replace my note');
@@ -95,6 +96,7 @@ function openNoteTools(body, onApply) {
 
 async function aiCardsFor(text) {
   if (!supabaseConfigured) return { error: 'unavailable' };
+  if (aiLocked()) return { error: 'locked' };
   try {
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
@@ -359,7 +361,7 @@ export function initNotes() {
           toast(`AI wrote ${result.cards.length} flashcards`);
           document.dispatchEvent(new CustomEvent('cards-changed'));
         } else {
-          toast(result.error === 'signed-out' ? 'Sign in to use AI flashcards.' : result.error === 'unavailable' ? 'AI flashcards aren’t set up on this site yet.' : 'AI couldn’t make cards right now. Your automatic cards are unchanged.');
+          toast(result.error === 'signed-out' ? 'Sign in to use AI flashcards.' : result.error === 'unavailable' ? 'AI flashcards aren’t set up on this site yet.' : result.error === 'locked' ? 'AI is turned off in Settings › Family controls.' : 'AI couldn’t make cards right now. Your automatic cards are unchanged.');
         }
         renderCardPanel();
         updateMeta();

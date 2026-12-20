@@ -14,7 +14,7 @@ const defaults = () => ({
   xp: 0,
   theme: 'midnight',
   light: false,
-  appPrefs: { mode: 'dark', textSize: 'default', reduceMotion: 'system', chatSound: false, chatAutoScroll: true, chatTimestamps: true },
+  appPrefs: { mode: 'dark', textSize: 'default', reduceMotion: 'system', chatSound: false, chatAutoScroll: true, chatTimestamps: true, grace: false, bibleVersion: 'KJV', noAI: false, noSocial: false, familyPin: '' },
   profileGoals: [],
   starterHabits: [],
   workoutExperience: 'beginner',
@@ -99,7 +99,12 @@ function migrate(value) {
     reduceMotion: ['system', 'on'].includes(prefs.reduceMotion) ? prefs.reduceMotion : 'system',
     chatSound: Boolean(prefs.chatSound),
     chatAutoScroll: prefs.chatAutoScroll !== false,
-    chatTimestamps: prefs.chatTimestamps !== false
+    chatTimestamps: prefs.chatTimestamps !== false,
+    grace: Boolean(prefs.grace),
+    bibleVersion: ['KJV', 'WEB', 'NIV', 'ESV', 'NLT'].includes(prefs.bibleVersion) ? prefs.bibleVersion : 'KJV',
+    noAI: Boolean(prefs.noAI),
+    noSocial: Boolean(prefs.noSocial),
+    familyPin: typeof prefs.familyPin === 'string' && /^[0-9a-f]{64}$/.test(prefs.familyPin) ? prefs.familyPin : ''
   };
   next.profileGoals = arrayOrEmpty(next.profileGoals);
   next.starterHabits = arrayOrEmpty(next.starterHabits);
@@ -664,3 +669,7 @@ export function restoreData(value, keepAccountLink = true) {
 export function exportData() {
   return JSON.stringify(state, null, 2);
 }
+
+/** Family controls in Settings: a parent can turn off the AI coach or partners and groups. */
+export const aiLocked = () => getState().appPrefs.noAI;
+export const socialLocked = () => getState().appPrefs.noSocial;

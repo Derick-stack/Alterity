@@ -43,6 +43,7 @@ const ok = (label, cond, extra = '') => console.log(`${cond ? 'PASS' : 'FAIL'} $
   ok('Workouts: quick routine kept out of weekly plan', s.workoutRoutines.some(r => r.quickStart && r.active === false));
 
   // Program preview
+  if (await page.locator('#programs').evaluate(s => s.hasAttribute('data-folded'))) await page.click('#programs .fold-btn');
   await page.click('.program-item .program-use >> nth=0'); await page.waitForTimeout(300);
   ok('Workouts: Equip opens a preview first', await page.isVisible('dialog .equip-preview'), (await page.textContent('dialog h2')));
   await page.click('dialog button[value=cancel]'); await page.waitForTimeout(200);

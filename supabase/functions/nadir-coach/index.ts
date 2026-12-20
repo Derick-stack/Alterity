@@ -279,6 +279,20 @@ function overLimit(userId: string) {
   return entry.count > HOURLY_LIMIT;
 }
 
+// The real limit lives in the database (use_ai_quota), so it holds across restarts and instances.
+// If that function isn't installed yet, fall back to the in-memory count.
+async function overQuota(token: string, userId: string) {
+  try {
+    const asUser = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { Authorization: `Bearer ${token}` } }
+    });
+    const { data, error } = await asUser.rpc('use_ai_quota', { p_limit: HOURLY_LIMIT });
+    if (!error && typeof data === 'boolean') return !data;
+  } catch { /* fall through */ }
+  return overLimit(userId);
+}
+
 function cleanMessages(value: unknown): Anthropic.MessageParam[] | null {
   if (!Array.isArray(value) || !value.length) return null;
   const messages = value.slice(-MAX_MESSAGES).map(item => ({
@@ -309,7 +323,7 @@ Deno.serve(async request => {
   const supabase = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_ANON_KEY') ?? '', { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: { user }, error: authError } = await supabase.auth.getUser(token);
   if (authError || !user) return Response.json({ error: 'Session is invalid or expired.' }, { status: 401, headers });
-  if (overLimit(user.id)) return Response.json({ error: 'Hourly coaching limit reached.' }, { status: 429, headers });
+  if (await overQuota(token, user.id)) return Response.json({ error: 'Hourly coaching limit reached.' }, { status: 429, headers });
 
   let body;
   let weekly = false;

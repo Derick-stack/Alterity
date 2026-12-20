@@ -89,11 +89,11 @@ const key = (o = 0) => { const d = new Date(); d.setDate(d.getDate() - o); retur
   ok(await p.locator('#routine-builder').evaluate(s => s.hasAttribute('data-folded')), 'routine builder folded by default');
   await p.click('.page-jump a[href="#routine-builder"]');
   ok(!(await p.locator('#routine-builder').evaluate(s => s.hasAttribute('data-folded'))) && await p.isVisible('#routine-title'), 'jump link unfolds it');
+  ok(await p.locator('#history').evaluate(s => s.hasAttribute('data-folded')), 'history folded by default (shorter page)');
   await p.click('#history .fold-btn');
-  ok(await p.locator('#history').evaluate(s => s.hasAttribute('data-folded')), 'Hide folds history');
+  ok(!(await p.locator('#history').evaluate(s => s.hasAttribute('data-folded'))), 'Show unfolds history');
   await p.reload({ waitUntil: 'networkidle' });
-  ok(await p.locator('#history').evaluate(s => s.hasAttribute('data-folded')) && !(await p.locator('#routine-builder').evaluate(s => s.hasAttribute('data-folded'))), 'fold state remembered');
-  await p.click('#history .fold-btn');
+  ok(!(await p.locator('#history').evaluate(s => s.hasAttribute('data-folded'))) && !(await p.locator('#routine-builder').evaluate(s => s.hasAttribute('data-folded'))), 'fold state remembered');
   const go = p.locator('#session-history .empty-go');
   ok(/10-minute workout/.test(await go.innerText()), 'history empty state has one action');
   await go.click();

@@ -70,7 +70,7 @@ export function initFaith() {
       return;
     }
     const reference = formatRanges(status.ranges);
-    const open = h('a', { class: 'btn ghost', href: passageUrl(status.ranges), target: '_blank', rel: 'noopener noreferrer' }, 'Open passage (KJV)');
+    const open = h('a', { class: 'btn ghost', href: passageUrl(status.ranges, getState().appPrefs.bibleVersion), target: '_blank', rel: 'noopener noreferrer' }, `Open passage (${getState().appPrefs.bibleVersion})`);
     const mark = h('button', { type: 'button', 'data-bible-mark': '' }, `Mark day ${status.next} read`);
     mark.addEventListener('click', () => {
       const day = status.next;

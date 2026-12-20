@@ -377,7 +377,7 @@ create policy reports_add on public.problem_reports for insert to anon, authenti
 revoke all on public.problem_reports from anon, authenticated;
 grant insert on public.problem_reports to anon, authenticated;
 
--- Small groups (a youth group, a Bible study): up to 12 people who join with a code. Members see
+-- Small groups (a youth group, a Bible study): up to 40 people who join with a code. Members see
 -- each other's display names, how many members finished their Daily Three today (a count, never
 -- who), and prayer requests shared with the group. A person can be in up to 3 groups.
 create table if not exists public.groups (
@@ -387,6 +387,8 @@ create table if not exists public.groups (
   created_by uuid not null references auth.users(id) on delete cascade,
   created_at timestamptz not null default now()
 );
+-- A short note from the leader that every member sees: this week's verse or challenge.
+alter table public.groups add column if not exists note text not null default '' check (char_length(note) <= 280);
 create table if not exists public.group_members (
   group_id uuid not null references public.groups(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -470,7 +472,8 @@ create policy prayers_add on public.shared_prayers for insert to authenticated w
 drop policy if exists prayers_answer on public.shared_prayers;
 create policy prayers_answer on public.shared_prayers for update to authenticated using (owner = auth.uid()) with check (owner = auth.uid());
 drop policy if exists prayers_delete on public.shared_prayers;
-create policy prayers_delete on public.shared_prayers for delete to authenticated using (owner = auth.uid());
+-- The owner can delete a request; a group's leader can remove any request posted to that group.
+create policy prayers_delete on public.shared_prayers for delete to authenticated using (owner = auth.uid() or (group_id is not null and public.is_group_leader(group_id)));
 
 drop policy if exists support_read on public.prayer_support;
 create policy support_read on public.prayer_support for select to authenticated using (public.can_see_prayer(prayer_id));
@@ -483,7 +486,7 @@ create policy support_undo on public.prayer_support for delete to authenticated 
 
 revoke all on public.groups, public.group_members, public.shared_prayers, public.prayer_support from anon, authenticated;
 grant select, delete on public.groups to authenticated;
-grant update (name) on public.groups to authenticated;
+grant update (name, note) on public.groups to authenticated;
 grant select, delete on public.group_members to authenticated;
 grant select, insert, delete on public.shared_prayers to authenticated;
 grant update (answered) on public.shared_prayers to authenticated;
@@ -505,19 +508,44 @@ begin
   if char_length(trim(coalesce(p_name, ''))) = 0 then raise exception 'Give the group a name.'; end if;
   if public.group_count(me) >= 3 then raise exception 'You are already in 3 groups.'; end if;
   insert into public.groups (name, join_code, created_by)
-    values (left(trim(p_name), 40), upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8)), me) returning id into new_id;
+    values (left(trim(p_name), 40), upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12)), me) returning id into new_id;
   insert into public.group_members (group_id, user_id, display_name, role) values (new_id, me, left(coalesce(trim(p_display), ''), 40), 'leader');
   return new_id;
 end;
 $$;
 
+-- Join codes can't be guessed by brute force: each person gets 20 code lookups an hour.
+create table if not exists public.code_attempts (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  at timestamptz not null default now()
+);
+create index if not exists code_attempts_user_idx on public.code_attempts(user_id, at);
+alter table public.code_attempts enable row level security;
+revoke all on public.code_attempts from anon, authenticated;
+create or replace function public.note_code_attempt() returns void
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  delete from public.code_attempts where at < now() - interval '1 day';
+  if (select count(*) from public.code_attempts where user_id = auth.uid() and at > now() - interval '1 hour') >= 20 then
+    raise exception 'Too many codes tried. Wait an hour, or ask for the invite link.';
+  end if;
+  insert into public.code_attempts (user_id) values (auth.uid());
+end;
+$$;
+revoke all on function public.note_code_attempt() from public, anon, authenticated;
+
 -- What a join code leads to, so the person can decide. Reveals only the name and size.
+drop function if exists public.peek_group(text);
 create or replace function public.peek_group(p_code text) returns table (name text, members integer, status text)
-language sql stable security definer set search_path = public as $$
-  select g.name, (select count(*)::integer from public.group_members m where m.group_id = g.id),
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  if auth.uid() is null then return; end if;
+  perform public.note_code_attempt();
+  return query select g.name, (select count(*)::integer from public.group_members m where m.group_id = g.id),
     case when public.in_group(g.id, auth.uid()) then 'member'
-      when (select count(*) from public.group_members m where m.group_id = g.id) >= 12 then 'full' else 'ok' end
-  from public.groups g where g.join_code = upper(trim(p_code)) and auth.uid() is not null;
+      when (select count(*) from public.group_members m where m.group_id = g.id) >= 40 then 'full' else 'ok' end
+  from public.groups g where g.join_code = upper(trim(p_code));
+end;
 $$;
 
 create or replace function public.join_group(p_code text, p_display text) returns uuid
@@ -527,10 +555,11 @@ declare
   target public.groups%rowtype;
 begin
   if me is null then raise exception 'Sign in first.'; end if;
+  perform public.note_code_attempt();
   select * into target from public.groups where join_code = upper(trim(p_code)) for update;
   if not found then raise exception 'No group has that code.'; end if;
   if public.in_group(target.id, me) then raise exception 'You are already in this group.'; end if;
-  if (select count(*) from public.group_members where group_id = target.id) >= 12 then raise exception 'This group is full (12 people).'; end if;
+  if (select count(*) from public.group_members where group_id = target.id) >= 40 then raise exception 'This group is full (40 people).'; end if;
   if public.group_count(me) >= 3 then raise exception 'You are already in 3 groups.'; end if;
   insert into public.group_members (group_id, user_id, display_name) values (target.id, me, left(coalesce(trim(p_display), ''), 40));
   return target.id;
@@ -541,7 +570,7 @@ $$;
 create or replace function public.new_group_code(g uuid) returns text
 language plpgsql volatile security definer set search_path = public as $$
 declare
-  code text := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8));
+  code text := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12));
 begin
   if not public.is_group_leader(g) then raise exception 'Only the group leader can do that.'; end if;
   update public.groups set join_code = code where id = g;
@@ -560,3 +589,68 @@ $$;
 
 revoke all on function public.in_group(uuid, uuid), public.is_group_member(uuid), public.is_group_leader(uuid), public.can_see_prayer(uuid), public.open_prayer_count(), public.group_count(uuid), public.create_group(text, text), public.peek_group(text), public.join_group(text, text), public.new_group_code(uuid), public.group_today(uuid, date) from public, anon;
 grant execute on function public.is_group_member(uuid), public.is_group_leader(uuid), public.can_see_prayer(uuid), public.open_prayer_count(), public.create_group(text, text), public.peek_group(text), public.join_group(text, text), public.new_group_code(uuid), public.group_today(uuid, date) to authenticated;
+
+
+-- Reports about another person's shared content (a prayer request, a display name, a group).
+-- People can file a report; nobody can read reports through the API. The project owner reviews
+-- them in Dashboard → Table Editor and can remove the content or the account.
+create table if not exists public.content_reports (
+  id uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  reporter uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  kind text not null check (kind in ('prayer', 'member', 'group')),
+  target text not null check (char_length(target) <= 80),
+  group_id uuid references public.groups(id) on delete set null,
+  reason text not null default '' check (char_length(reason) <= 500),
+  snapshot text not null default '' check (char_length(snapshot) <= 400)
+);
+alter table public.content_reports enable row level security;
+drop policy if exists content_reports_add on public.content_reports;
+create or replace function public.my_report_count() returns integer
+language sql stable security definer set search_path = public as $$
+  select count(*)::integer from public.content_reports where reporter = auth.uid() and created_at > now() - interval '1 day';
+$$;
+revoke all on function public.my_report_count() from public, anon;
+grant execute on function public.my_report_count() to authenticated;
+create policy content_reports_add on public.content_reports for insert to authenticated with check (
+  reporter = auth.uid() and public.my_report_count() < 20);
+revoke all on public.content_reports from anon, authenticated;
+grant insert on public.content_reports to authenticated;
+
+-- AI coach limits per person per hour, kept in the database so restarts don't reset them.
+create table if not exists public.ai_usage (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  hour timestamptz not null,
+  count integer not null default 0,
+  primary key (user_id, hour)
+);
+alter table public.ai_usage enable row level security;
+revoke all on public.ai_usage from anon, authenticated;
+create or replace function public.use_ai_quota(p_limit integer) returns boolean
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  bucket timestamptz := date_trunc('hour', now());
+  used integer;
+begin
+  if auth.uid() is null then return false; end if;
+  delete from public.ai_usage where user_id = auth.uid() and hour < bucket - interval '1 day';
+  insert into public.ai_usage (user_id, hour, count) values (auth.uid(), bucket, 1)
+    on conflict (user_id, hour) do update set count = public.ai_usage.count + 1 returning count into used;
+  return used <= greatest(1, least(coalesce(p_limit, 30), 200));
+end;
+$$;
+revoke all on function public.use_ai_quota(integer) from public, anon;
+grant execute on function public.use_ai_quota(integer) to authenticated;
+
+-- "Report a problem" can't be used to flood the table: at most 60 reports in any 10 minutes.
+create or replace function public.limit_problem_reports() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if (select count(*) from public.problem_reports where created_at > now() - interval '10 minutes') >= 60 then
+    raise exception 'Too many reports right now. Please try again later.';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists problem_reports_limit on public.problem_reports;
+create trigger problem_reports_limit before insert on public.problem_reports for each row execute function public.limit_problem_reports();

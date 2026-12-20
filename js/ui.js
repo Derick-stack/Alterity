@@ -68,6 +68,15 @@ export function icon(name) {
   return svg;
 }
 
+/** Days with at least one habit done: a number that only ever grows. */
+export function activeDayCount(state = getState()) {
+  const completed = key => Object.values(state.habits[key] || {}).some(Boolean);
+  return new Set([
+    ...Object.keys(state.habits).filter(completed),
+    ...Object.keys(state.habitLogs).filter(key => Object.values(state.habitLogs[key] || {}).some(entry => entry?.status === 'yes'))
+  ]).size;
+}
+
 function renderStats() {
   const state = getState();
   const level = Math.floor(state.xp / 100) + 1;
@@ -79,11 +88,7 @@ function renderStats() {
     streak += 1;
     date.setDate(date.getDate() - 1);
   }
-  // Days with at least one habit done: a number that only ever grows.
-  const active = new Set([
-    ...Object.keys(state.habits).filter(completed),
-    ...Object.keys(state.habitLogs).filter(key => Object.values(state.habitLogs[key] || {}).some(entry => entry?.status === 'yes'))
-  ]).size;
+  const active = activeDayCount(state);
   $$('[data-stat]').forEach(element => {
     const key = element.dataset.stat;
     element.textContent = key === 'xp' ? String(state.xp) : key === 'level' ? String(level) : key === 'active' ? String(active) : String(streak);
@@ -175,6 +180,10 @@ export function mountShell() {
   secondaryItems.splice(0, secondaryItems.length, ...secondaryItems.filter(shown));
   applyHiddenSections();
   const navLink = ([url, label, symbol]) => h('a', { href: url, ...(url === current ? { 'aria-current': 'page' } : {}) }, icon(symbol), h('span', {}, label));
+  const main = $('main');
+  if (main && !main.id) main.id = 'main';
+  if (main && !$('.skip-link')) document.body.prepend(h('a', { class: 'skip-link', href: '#main' }, 'Skip to main content'));
+  if (main && !main.hasAttribute('tabindex')) main.setAttribute('tabindex', '-1');
   if (header) {
     const moreMenu = h('div', { id: 'nav-more-menu', class: 'nav-more-menu' }, secondaryItems.map(navLink));
     const moreButton = h('button', { type: 'button', class: 'nav-more-btn', 'aria-expanded': 'false', 'aria-controls': 'nav-more-menu', ...(secondaryItems.some(([url]) => url === current) ? { 'data-current': 'true' } : {}) }, icon('more'), h('span', {}, 'More'));
@@ -316,6 +325,7 @@ export function applyTheme(state = getState()) {
   root.dataset.mode = dark ? 'dark' : 'light';
   root.dataset.text = prefs.textSize;
   if (prefs.reduceMotion === 'on') root.dataset.motion = 'reduce'; else delete root.dataset.motion;
+  if (prefs.grace) root.dataset.grace = 'on'; else delete root.dataset.grace;
   if (!followingSystem && systemDark) {
     followingSystem = true;
     systemDark.addEventListener('change', () => { if (getState().appPrefs.mode === 'system') applyTheme(); });

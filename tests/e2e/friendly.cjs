@@ -32,7 +32,7 @@ const ok = (l, c, e = '') => console.log(`${c ? 'PASS' : 'FAIL'} ${l}${e ? ' —
   const qTop = await p.$eval('#today', e => e.getBoundingClientRect().top);
   ok('Home: Today card in first screen', qTop < 400, qTop);
   await p.click('.quick-habit >> nth=0'); await p.waitForTimeout(250);
-  ok('Home: stats appear after first check-off', await p.isVisible('.home-habits .stats') && !(await p.isVisible('#first-day')));
+  ok('Home: stats appear after first check-off, first-week path stays', await p.isVisible('.home-habits .stats') && /Next milestone/.test(await p.textContent('#first-day')));
   
   await ctx.close();
   // B: just look around

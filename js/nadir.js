@@ -1,5 +1,5 @@
 import { mayHaveSession, supabaseConfigured } from './config.js';
-import { getDayKey, getState, markDevotionalRead, setWater } from './store.js';
+import { aiLocked, getDayKey, getState, markDevotionalRead, setWater } from './store.js';
 import { habitChain, isScheduled, parseHabitDate } from './habit-utils.js';
 import { $, h, toast } from './ui.js';
 
@@ -211,7 +211,7 @@ const reply = {
 };
 
 async function aiReply(history, context) {
-  if (!supabaseConfigured) return null;
+  if (!supabaseConfigured || aiLocked()) return null;
   try {
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
@@ -362,7 +362,9 @@ export function mountNadir(root) {
 
   // Say plainly which coach is answering, so "offline" never reads as an error.
   const note = $('[data-nadir-note]', root);
-  const showMode = signedIn => {
+  const showMode = rawSignedIn => {
+    const signedIn = rawSignedIn && !aiLocked();
+    if (aiLocked()) { mode.textContent = 'Built-in coach'; delete mode.dataset.mode; note?.replaceChildren('AI replies are turned off in Settings › Family controls. The built-in coach answers.'); return; }
     mode.textContent = signedIn ? 'AI coach' : 'Built-in coach';
     if (signedIn) mode.dataset.mode = 'ai'; else delete mode.dataset.mode;
     mode.title = signedIn ? 'Replies are written by AI. If it can’t be reached, the built-in coach answers.' : 'Replies come from the built-in coach, which runs in this browser.';
