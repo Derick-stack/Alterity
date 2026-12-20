@@ -91,3 +91,16 @@ supabase functions deploy notify-cheer
 ```
 
 The function only sends for a cheer the signed-in sender saved in the last 5 minutes, at most once per cheer, and only to their partner's own devices. Until it is deployed, cheers still show on the Partners card.
+
+## 7. Free AI: Groq for the coach, Gemini for flashcards
+
+Meridian's AI replies and "Improve with AI" flashcards both run in the `nadir-coach` function. It picks a service by which secrets are set (Edge Functions → Secrets):
+
+| Secret | Used for | Notes |
+|---|---|---|
+| `GROQ_API_KEY` | Coach chat (and flashcards if Gemini is missing or busy) | Free at console.groq.com. Turn on **Zero Data Retention** under Data Controls; the privacy page says it is on. |
+| `GEMINI_API_KEY` | Flashcards only | Free at aistudio.google.com. Free-tier content may be used by Google to improve its products, so coach chats never go here, and the app asks before sending a note. |
+| `ANTHROPIC_API_KEY` | Optional paid fallback | Used for chat only when there's no Groq key. |
+| `GROQ_MODEL`, `GEMINI_MODEL` | Optional | Defaults `llama-3.3-70b-versatile` and `gemini-flash-latest`. If replies fail with a model error, set these to a current model from each service's models page. |
+
+After setting secrets, redeploy: `npx --yes supabase functions deploy nadir-coach`. When a daily free limit runs out, chat falls back to the built-in coach and flashcards to automatic cards, so nothing breaks.

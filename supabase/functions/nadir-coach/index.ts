@@ -1,3 +1,8 @@
+// Meridian's AI replies and AI flashcards. Which AI answers depends on the secrets you set:
+// - Coach chat: Groq (GROQ_API_KEY) if set, otherwise Claude (ANTHROPIC_API_KEY).
+// - Flashcards from study notes: Gemini (GEMINI_API_KEY) if set, otherwise Groq, otherwise Claude.
+// Coach chats can hold prayers and health details, so they never go to Gemini's free tier, which
+// Google may use to improve its products. Optional GROQ_MODEL / GEMINI_MODEL override the models.
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.0';
 
@@ -49,25 +54,82 @@ const CARD_SCHEMA = {
   additionalProperties: false
 };
 
-async function writeFlashcards(text: string, headers: Record<string, string>) {
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const groqModel = () => Deno.env.get('GROQ_MODEL') || 'llama-3.3-70b-versatile';
+const geminiModel = () => Deno.env.get('GEMINI_MODEL') || 'gemini-flash-latest';
+class ProviderError extends Error { constructor(public status: number) { super(`provider ${status}`); } }
+
+type Turn = { role: 'user' | 'assistant'; content: string };
+
+async function askGroq(system: string, messages: Turn[], { json = false, maxTokens = 600 } = {}) {
+  const response = await fetch(GROQ_URL, {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${Deno.env.get('GROQ_API_KEY')}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: groqModel(), max_tokens: maxTokens, temperature: json ? 0.2 : 0.7,
+      messages: [{ role: 'system', content: system }, ...messages],
+      ...(json ? { response_format: { type: 'json_object' } } : {})
+    })
+  });
+  if (!response.ok) throw new ProviderError(response.status);
+  const data = await response.json();
+  return String(data?.choices?.[0]?.message?.content || '').trim();
+}
+
+async function askGemini(system: string, text: string) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel())}:generateContent`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': Deno.env.get('GEMINI_API_KEY') || '', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: 'user', parts: [{ text }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 8000 }
+    })
+  });
+  if (!response.ok) throw new ProviderError(response.status);
+  const data = await response.json();
+  return (data?.candidates?.[0]?.content?.parts || []).map((part: { text?: string }) => part.text || '').join('').trim();
+}
+
+async function askClaude(system: string, messages: Turn[], { json = false, maxTokens = 4000 } = {}) {
   const response = await anthropic.beta.messages.create({
     model: 'claude-opus-5-5',
-    max_tokens: 8000,
-    system: FLASHCARD_PROMPT,
-    messages: [{ role: 'user', content: `<notes>\n${text}\n</notes>` }],
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: CARD_SCHEMA } },
+    max_tokens: maxTokens,
+    system,
+    messages,
+    output_config: json ? { effort: 'low', format: { type: 'json_schema', schema: CARD_SCHEMA } } : { effort: 'low' },
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default'
   } as Anthropic.Beta.MessageCreateParamsNonStreaming);
-  if (response.stop_reason === 'refusal') return Response.json({ error: 'Declined.' }, { status: 422, headers });
-  const json = response.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('');
-  let parsed;
-  try { parsed = JSON.parse(json); } catch { return Response.json({ error: 'Could not read cards.' }, { status: 502, headers }); }
-  const cards = (Array.isArray(parsed?.cards) ? parsed.cards : [])
-    .filter((card: { front?: unknown; back?: unknown }) => typeof card?.front === 'string' && typeof card?.back === 'string' && card.front.trim() && card.back.trim())
-    .slice(0, 40)
-    .map((card: { front: string; back: string }) => ({ front: card.front.trim().slice(0, 220), back: card.back.trim().slice(0, 600) }));
-  return Response.json({ cards }, { status: 200, headers });
+  if (response.stop_reason === 'refusal') throw new ProviderError(422);
+  return response.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
+}
+
+const JSON_SHAPE = '\nReply with JSON only, exactly in this shape: {"cards":[{"front":"question","back":"answer"}]}';
+
+async function writeFlashcards(text: string, headers: Record<string, string>) {
+  const notes = `<notes>\n${text}\n</notes>`;
+  // Try each configured service in order; a failure (limit reached, outage) moves on to the next.
+  const attempts: Array<() => Promise<string>> = [];
+  if (Deno.env.get('GEMINI_API_KEY')) attempts.push(() => askGemini(FLASHCARD_PROMPT + JSON_SHAPE, notes));
+  if (Deno.env.get('GROQ_API_KEY')) attempts.push(() => askGroq(FLASHCARD_PROMPT + JSON_SHAPE, [{ role: 'user', content: notes }], { json: true, maxTokens: 4000 }));
+  if (Deno.env.get('ANTHROPIC_API_KEY')) attempts.push(() => askClaude(FLASHCARD_PROMPT, [{ role: 'user', content: notes }], { json: true, maxTokens: 8000 }));
+  if (!attempts.length) return Response.json({ error: 'Flashcards are not configured.' }, { status: 500, headers });
+  let lastStatus = 502;
+  for (const attempt of attempts) {
+    try {
+      const parsed = JSON.parse((await attempt()).replace(/^```(?:json)?\s*|\s*```$/g, ''));
+      const cards = (Array.isArray(parsed?.cards) ? parsed.cards : [])
+        .filter((card: { front?: unknown; back?: unknown }) => typeof card?.front === 'string' && typeof card?.back === 'string' && card.front.trim() && card.back.trim())
+        .slice(0, 40)
+        .map((card: { front: string; back: string }) => ({ front: card.front.trim().slice(0, 220), back: card.back.trim().slice(0, 600) }));
+      return Response.json({ cards }, { status: 200, headers });
+    } catch (error) {
+      lastStatus = error instanceof ProviderError && error.status === 429 ? 429 : 502;
+    }
+  }
+  return Response.json({ error: lastStatus === 429 ? 'Busy. Try again shortly.' : 'Flashcards are unavailable.' }, { status: lastStatus, headers });
 }
 
 const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
@@ -113,7 +175,6 @@ Deno.serve(async request => {
   const { data: { user }, error: authError } = await supabase.auth.getUser(token);
   if (authError || !user) return Response.json({ error: 'Session is invalid or expired.' }, { status: 401, headers });
   if (overLimit(user.id)) return Response.json({ error: 'Hourly coaching limit reached.' }, { status: 429, headers });
-  if (!Deno.env.get('ANTHROPIC_API_KEY')) return Response.json({ error: 'Coach is not configured.' }, { status: 500, headers });
 
   let body;
   // Refuse oversized bodies before parsing them.
@@ -122,33 +183,23 @@ Deno.serve(async request => {
   if (body?.task === 'flashcards') {
     const text = typeof body.text === 'string' ? body.text.trim().slice(0, MAX_NOTE_CHARS) : '';
     if (!text) return Response.json({ error: 'Note text is required.' }, { status: 400, headers });
-    try { return await writeFlashcards(text, headers); } catch (error) {
-      if (error instanceof Anthropic.RateLimitError) return Response.json({ error: 'Busy. Try again shortly.' }, { status: 429, headers });
-      return Response.json({ error: 'Flashcards are unavailable.' }, { status: 502, headers });
-    }
+    return await writeFlashcards(text, headers);
   }
   const messages = cleanMessages(body?.messages);
   if (!messages) return Response.json({ error: 'A user message is required.' }, { status: 400, headers });
   const context = typeof body?.context === 'string' ? body.context.slice(0, MAX_CONTEXT_CHARS) : '';
   const system = context ? `${SYSTEM_PROMPT}\n\nThe person's Alterity progress right now (their own data):\n${context}` : SYSTEM_PROMPT;
 
+  const useGroq = Boolean(Deno.env.get('GROQ_API_KEY'));
+  if (!useGroq && !Deno.env.get('ANTHROPIC_API_KEY')) return Response.json({ error: 'Coach is not configured.' }, { status: 500, headers });
   try {
-    const response = await anthropic.beta.messages.create({
-      model: 'claude-opus-5-5',
-      max_tokens: 4000,
-      system,
-      messages,
-      output_config: { effort: 'low' },
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default'
-    } as Anthropic.Beta.MessageCreateParamsNonStreaming);
-    if (response.stop_reason === 'refusal') return Response.json({ error: 'Coach declined this request.' }, { status: 422, headers });
-    const reply = response.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
+    const reply = useGroq ? await askGroq(system, messages as Turn[]) : await askClaude(system, messages as Turn[]);
     if (!reply) return Response.json({ error: 'Empty reply.' }, { status: 502, headers });
     return Response.json({ reply }, { status: 200, headers });
   } catch (error) {
-    if (error instanceof Anthropic.RateLimitError) return Response.json({ error: 'Coach is busy. Try again shortly.' }, { status: 429, headers });
-    if (error instanceof Anthropic.APIError) return Response.json({ error: 'Coach is unavailable.' }, { status: 502, headers });
-    return Response.json({ error: 'Coach is unavailable.' }, { status: 500, headers });
+    // The app falls back to its built-in coach on any error, so a limit reached here is not a dead end.
+    if ((error instanceof ProviderError && error.status === 429) || error instanceof Anthropic.RateLimitError) return Response.json({ error: 'Coach is busy. Try again shortly.' }, { status: 429, headers });
+    if (error instanceof ProviderError && error.status === 422) return Response.json({ error: 'Coach declined this request.' }, { status: 422, headers });
+    return Response.json({ error: 'Coach is unavailable.' }, { status: 502, headers });
   }
 });

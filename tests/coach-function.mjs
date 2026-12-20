@@ -1,0 +1,47 @@
+// Checks which AI service the nadir-coach Edge Function uses for chat and flashcards, with every
+// service faked: chats must never go to Gemini, and each limit must fall back sensibly.
+// Run: node tests/coach-function.mjs
+import { build } from 'esbuild';
+import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const here = new URL('.', import.meta.url).pathname;
+const source = readFileSync(new URL('../supabase/functions/nadir-coach/index.ts', import.meta.url), 'utf8')
+  .replace("from 'npm:@anthropic-ai/sdk'", `from '${here}coach/anthropic-stub.mjs'`)
+  .replace("from 'https://esm.sh/@supabase/supabase-js@2.57.0'", `from '${here}coach/supabase-stub.mjs'`);
+const dir = mkdtempSync(join(tmpdir(), 'coach-'));
+writeFileSync(join(dir, 'coach.ts'), source);
+await build({ entryPoints: [join(dir, 'coach.ts')], outfile: join(dir, 'coach.mjs'), format: 'esm', logLevel: 'warning' });
+let handler; const env = { ALLOWED_ORIGINS: 'https://site' };
+globalThis.Deno = { env: { get: k => env[k] }, serve: fn => { handler = fn; } };
+await import(join(dir, 'coach.mjs'));
+const calls = []; let gemini = 200, groq = 200;
+globalThis.fetch = async (url, init) => {
+  calls.push(String(url)); const body = JSON.parse(init.body);
+  if (String(url).includes('groq')) {
+    if (groq !== 200) return new Response('{}', { status: groq });
+    const content = body.response_format ? '{"cards":[{"front":"Q groq","back":"A"}]}' : 'Hi from Groq';
+    return new Response(JSON.stringify({ choices: [{ message: { content } }] }));
+  }
+  if (gemini !== 200) return new Response('{}', { status: gemini });
+  return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '```json\n{"cards":[{"front":"Q gemini","back":"A"}]}\n```' }] } }] }));
+};
+const req = body => new Request('https://x/', { method: 'POST', headers: { origin: 'https://site', authorization: 'Bearer t', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const chat = { messages: [{ role: 'user', content: 'I prayed today' }] }, cards = { task: 'flashcards', text: 'Mitochondria is the powerhouse' };
+let fails = 0; const ok = (c, m, x='') => { console.log((c?'PASS ':'FAIL ')+m+(c?'':' — '+x)); if (!c) fails++; };
+env.ALLOWED_ORIGINS = 'https://site';
+let r = await handler(req(chat)); ok(r.status === 500, 'no keys: coach not configured', r.status);
+env.GROQ_API_KEY = 'g'; env.GEMINI_API_KEY = 'm';
+calls.length = 0; r = await handler(req(chat)); let j = await r.json();
+ok(j.reply === 'Hi from Groq' && calls.every(u => u.includes('groq')), 'chat goes to Groq only', JSON.stringify(calls));
+calls.length = 0; r = await handler(req(cards)); j = await r.json();
+ok(j.cards?.[0]?.front === 'Q gemini' && calls.length === 1 && calls[0].includes('generativelanguage'), 'flashcards go to Gemini', JSON.stringify(j));
+gemini = 429; calls.length = 0; r = await handler(req(cards)); j = await r.json();
+ok(j.cards?.[0]?.front === 'Q groq', 'Gemini limit reached: flashcards fall back to Groq', JSON.stringify(j));
+groq = 429; r = await handler(req(chat)); ok(r.status === 429, 'Groq limit reached: chat says busy (app uses built-in coach)', r.status);
+r = await handler(req(cards)); ok(r.status === 429, 'both limited: flashcards busy', r.status);
+groq = 200; gemini = 200; delete env.GROQ_API_KEY; env.ANTHROPIC_API_KEY = 'a'; globalThis.claudeReply = 'Hi from Claude';
+calls.length = 0; r = await handler(req(chat)); j = await r.json();
+ok(j.reply === 'Hi from Claude' && !calls.some(u => u.includes('generativelanguage')), 'without Groq, chat uses Claude, never Gemini', JSON.stringify(calls));
+console.log(fails ? fails + ' FAILED' : 'ALL PASS');
+process.exit(fails ? 1 : 0);

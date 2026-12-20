@@ -29,9 +29,16 @@ if (!picked.length || picked.includes('rls')) {
   results.push({ name: 'rls', ok: code === 0 && !failures.length && /ALL PASS/.test(output), detail: `${output.split('\n').filter(line => line.startsWith('PASS ')).length} database rules`, output });
 }
 
+if (!picked.length || picked.includes('coach-function')) {
+  const { code, output } = await run(process.execPath, ['coach-function.mjs']);
+  results.push({ name: 'coach-function', ok: code === 0 && /ALL PASS/.test(output), detail: `${output.split('\n').filter(line => line.startsWith('PASS ')).length} AI routing checks`, output });
+}
+
 const server = await startServer();
 for (const name of suites) {
-  const runs = name === 'axe' ? [['axe (dark)', { MODE: 'dark' }], ['axe (light)', { MODE: 'light' }]] : [[name, {}]];
+  // Light mode once per colour theme: themes set their own backgrounds, and one once broke light mode.
+  const themes = ['midnight', 'emerald', 'royal', 'ocean', 'sunset', 'rose', 'violet'];
+  const runs = name === 'axe' ? [['axe (dark)', { MODE: 'dark' }], ...themes.map(theme => [`axe (light, ${theme})`, { MODE: 'light', THEME: theme }])] : [[name, {}]];
   for (const [label, env] of runs) {
     const started = Date.now();
     const { code, output } = await run(process.execPath, [`e2e/${name}.cjs`], env);

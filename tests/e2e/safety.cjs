@@ -88,6 +88,25 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
     await ctx.close();
   }
 
+  // 5. AI flashcards ask once before a note goes to Google Gemini; cancelling sends nothing.
+  {
+    const ctx = await browser.newContext({ serviceWorkers: 'block' });
+    await ctx.addInitScript(() => { if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, studyNotes: [{ id: 'n1', title: 'Cells', body: 'Mitochondria: powerhouse of the cell', notebook: 'General', createdAt: 1, updatedAt: 1 }] })); });
+    let sent = 0;
+    await ctx.route('**/functions/v1/nadir-coach', route => { sent++; return route.fulfill({ status: 200, contentType: 'application/json', body: '{"cards":[]}' }); });
+    const page = await ctx.newPage();
+    await page.goto(BASE + 'focus.html#notes', { waitUntil: 'networkidle' });
+    await page.locator('text=Cells').first().click();
+    await page.evaluate(() => document.querySelectorAll('details.card-panel').forEach(d => { d.open = true; }));
+    await page.getByRole('button', { name: /Improve with AI/ }).click();
+    const dialog = page.locator('dialog[open]');
+    ok(/Google Gemini/.test(await dialog.innerText()) && /not prayers/.test(await dialog.innerText()), 'AI flashcards say the note goes to Gemini first');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await page.waitForTimeout(300);
+    ok(sent === 0 && await page.evaluate(() => localStorage.getItem('alterity-ai-cards-ok')) === null, 'cancelling sends nothing and asks again next time');
+    await ctx.close();
+  }
+
   await browser.close();
   console.log(fails ? fails + ' FAILED' : 'ALL PASS');
   process.exit(fails ? 1 : 0);

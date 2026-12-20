@@ -4,7 +4,7 @@ import { habitChain, isScheduled, parseHabitDate } from './habit-utils.js';
 import { $, h, toast } from './ui.js';
 
 // Meridian works offline from the visitor's own Alterity data. When accounts are configured and the
-// visitor is signed in, it asks the `nadir-coach` Edge Function (Claude) instead and falls back to
+// visitor is signed in, it asks the `nadir-coach` Edge Function (Groq, or Claude) instead and falls back to
 // the offline coach if that call fails.
 
 const HISTORY_KEY = 'lassitude-nadir-chat';

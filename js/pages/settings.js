@@ -225,7 +225,7 @@ function setupChat() {
     toast('Chat history cleared');
   });
   $('#ai-status').textContent = supabaseConfigured
-    ? 'When you are signed in and AI replies are enabled on the server, Meridian answers with Claude using your recent messages and a short summary of today’s progress. Guests use the built-in offline coach.'
+    ? 'When you are signed in and AI replies are enabled on the server, Meridian answers with AI (Groq) using your recent messages and a short summary of today’s progress. Coach chats are never sent to Google. Guests use the built-in offline coach.'
     : 'Meridian is using its built-in offline coach. Nothing you type leaves this browser.';
 }
 

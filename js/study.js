@@ -283,6 +283,12 @@ export function initNotes() {
           renderCardPanel(); updateMeta(); document.dispatchEvent(new CustomEvent('cards-changed'));
           return;
         }
+        // Say once where the note goes: Gemini's free tier may use it to improve Google's products.
+        if (localStorage.getItem('alterity-ai-cards-ok') !== '1') {
+          const ok = await confirmDialog({ title: 'Send this note to Google Gemini?', message: 'AI flashcards send this note’s text to Google’s Gemini. On the free tier Google may use it to improve its products, and people may review it. Use it for study notes, not prayers or personal entries. Your automatic cards always stay on this device.', confirmLabel: 'Send note' });
+          if (!ok) return;
+          localStorage.setItem('alterity-ai-cards-ok', '1');
+        }
         aiButton.disabled = true;
         aiButton.setAttribute('aria-busy', 'true');
         aiButton.textContent = 'Writing cards…';
