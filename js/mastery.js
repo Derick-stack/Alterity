@@ -2,7 +2,7 @@
 // missed, round after round, until you've answered everything right. Then take the full test again
 // for a 100. Questions come from AI (signed in) or are built from your flashcards (always works).
 import { supabaseConfigured } from './config.js';
-import { getState, logStudyReview, update } from './store.js';
+import { aiLocked, getState, logStudyReview, update } from './store.js';
 import { h, confirmDialog, toast } from './ui.js';
 
 export const REASONS = { misread: 'Misread the question', forgot: 'Forgot it', time: 'Rushed', concept: 'Didn’t know the concept' };
@@ -42,6 +42,7 @@ export function mistakeRadar(tests = getState().studyTests) {
 
 async function aiQuestions(text, difficulty, count) {
   if (!supabaseConfigured) return { error: 'unavailable' };
+  if (aiLocked()) return { error: 'locked' };
   try {
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
@@ -141,7 +142,7 @@ function openCreate({ root, back, cards }) {
     useAi.disabled = true; useAi.setAttribute('aria-busy', 'true'); status.textContent = 'Writing your questions…';
     const result = await aiQuestions(text, level.value, Number(count.value));
     useAi.disabled = false; useAi.removeAttribute('aria-busy');
-    if (!result.questions) { status.textContent = result.error === 'signed-out' ? 'Sign in to use AI questions, or use your flashcards.' : 'AI couldn’t write questions right now. Try “Use my flashcards”.'; return; }
+    if (!result.questions) { status.textContent = result.error === 'signed-out' ? 'Sign in to use AI questions, or use your flashcards.' : result.error === 'locked' ? 'AI is off (Family controls). Use your flashcards.' : 'AI couldn’t write questions right now. Try “Use my flashcards”.'; return; }
     save(result.questions, 'ai');
   });
   cancel.addEventListener('click', () => dialog.close());

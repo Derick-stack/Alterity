@@ -1,8 +1,9 @@
 // Prayer requests shared with your partners or one of your groups. Others tap "Praying"; you mark
 // a request answered later. Your private prayer list on this page never leaves this device.
 import { supabaseConfigured } from './config.js';
+import { socialLocked } from './store.js';
 import { $, h, confirmDialog, toast } from './ui.js';
-import { displayName, socialSession } from './social.js';
+import { blockedPeople, displayName, reportContent, setBlocked, socialSession } from './social.js';
 
 export const MAX_OPEN = 10;
 const ago = iso => {
@@ -12,7 +13,7 @@ const ago = iso => {
 
 export function mountSharedPrayers() {
   const card = $('#shared-prayers');
-  if (!card || !supabaseConfigured) return;
+  if (!card || !supabaseConfigured || socialLocked()) return;
   card.hidden = false;
   const body = $('[data-shared-body]', card);
   let session = null;
@@ -46,7 +47,10 @@ export function mountSharedPrayers() {
       await load();
     });
     const label = item => (item.group_id ? groups.find(group => group.id === item.group_id)?.name || 'Group' : 'Partners');
-    const rows = prayers.map(item => {
+    const blocked = blockedPeople();
+    const hiddenCount = prayers.filter(item => blocked.has(item.owner)).length;
+    const leads = id => groups.some(group => group.id === id && group.created_by === me);
+    const rows = prayers.filter(item => !blocked.has(item.owner)).map(item => {
       const mine = item.owner === me;
       const praying = support.filter(row => row.prayer_id === item.id);
       const iPray = praying.some(row => row.user_id === me);
@@ -65,6 +69,22 @@ export function mountSharedPrayers() {
         pray.addEventListener('click', () => togglePraying(item, iPray));
         actions.push(pray);
       }
+      if (!mine) {
+        if (item.group_id && leads(item.group_id)) {
+          const remove = h('button', { type: 'button', class: 'link-btn' }, 'Remove');
+          remove.addEventListener('click', () => removePrayer(item, true));
+          actions.push(remove);
+        }
+        const report = h('button', { type: 'button', class: 'link-btn' }, 'Report');
+        report.addEventListener('click', () => reportContent(session, { kind: 'prayer', target: item.id, groupId: item.group_id, label: item.owner_name, snapshot: item.body }));
+        const hide = h('button', { type: 'button', class: 'link-btn' }, 'Hide this person');
+        hide.addEventListener('click', async () => {
+          if (!(await confirmDialog({ title: `Hide ${item.owner_name || 'this person'}’s requests?`, message: 'Only on this device. They aren’t told. You can show them again below.', confirmLabel: 'Hide' }))) return;
+          setBlocked(item.owner, true);
+          render();
+        });
+        actions.push(report, hide);
+      }
       return h('li', { class: `shared-prayer${item.answered ? ' is-answered' : ''}`, 'data-shared': item.id },
         h('span', { class: 'shared-meta' }, `${mine ? 'You' : item.owner_name || 'Someone'} · ${label(item)} · ${ago(item.created_at)}`),
         h('p', {}, item.body),
@@ -72,8 +92,15 @@ export function mountSharedPrayers() {
           h('small', {}, item.answered ? 'Answered ✓' : praying.length ? `${praying.length} praying` : 'Be the first to pray'), ...actions));
     });
     body.replaceChildren(form, rows.length ? h('ul', { class: 'shared-list' }, ...rows) : h('p', { class: 'empty' }, 'No shared requests yet.'),
-      h('p', { class: 'field-note' }, 'Partner requests are seen by your partners; group requests by that group. Text can’t be edited after sharing, only deleted.'));
+      hiddenCount ? unhideButton(hiddenCount) : null,
+      h('p', { class: 'field-note' }, 'Partner requests are seen by your partners; group requests by that group. Text can’t be edited after sharing, only deleted. Anything wrong? Tap Report.'));
   };
+
+  function unhideButton(count) {
+    const button = h('button', { type: 'button', class: 'link-btn', 'data-unhide': '' }, `Show ${count} hidden ${count === 1 ? 'request' : 'requests'}`);
+    button.addEventListener('click', () => { localStorage.removeItem('alterity-blocked'); render(); });
+    return button;
+  }
 
   async function load() {
     const { client, user } = session;
@@ -83,7 +110,7 @@ export function mountSharedPrayers() {
     ]);
     if (list.error) { body.replaceChildren(h('p', {}, 'Shared requests could not load right now.')); return; }
     const ids = (mine.data || []).map(row => row.group_id);
-    groups = ids.length ? ((await client.from('groups').select('id,name').in('id', ids)).data || []) : [];
+    groups = ids.length ? ((await client.from('groups').select('id,name,created_by').in('id', ids)).data || []) : [];
     prayers = list.data || [];
     support = prayers.length ? ((await client.from('prayer_support').select('prayer_id,user_id').in('prayer_id', prayers.map(item => item.id))).data || []) : [];
     render();
@@ -106,8 +133,8 @@ export function mountSharedPrayers() {
     await load();
   }
 
-  async function removePrayer(item) {
-    if (!(await confirmDialog({ title: 'Delete this request?', message: 'It disappears for everyone it was shared with.', confirmLabel: 'Delete', danger: true }))) return;
+  async function removePrayer(item, asLeader = false) {
+    if (!(await confirmDialog({ title: asLeader ? 'Remove this request from the group?' : 'Delete this request?', message: asLeader ? 'As the leader you can take down a request that doesn’t belong. It disappears for everyone.' : 'It disappears for everyone it was shared with.', confirmLabel: asLeader ? 'Remove' : 'Delete', danger: true }))) return;
     const { error } = await session.client.from('shared_prayers').delete().eq('id', item.id);
     if (error) { toast('Could not delete it. Try again.'); return; }
     await load();

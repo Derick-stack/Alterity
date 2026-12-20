@@ -17,7 +17,7 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m); if(!c) fails++;};
   ok(await p.locator('#backup-nudge').isHidden(),'no backup nudge for new user');
   await ctx.setOffline(true);
   await p.goto(B+'habits.html'); ok((await p.locator('h1').innerText())==='Habits','habits page loads offline');
-  await p.goto(B+'workouts.html'); await p.waitForSelector('.exercise-item');
+  await p.goto(B+'workouts.html'); await p.click('#exercise-library-section .fold-btn'); await p.waitForSelector('.exercise-item');
   ok(await p.locator('.exercise-item').count()===12,'library works offline, shows 12');
   await ctx.setOffline(false);
   const more = p.locator('.exercise-more button'); ok(/Show 24 more/.test(await more.innerText()),'show more button label: '+await more.innerText());

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src https://open.spotify.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://tkibyqkudkttsuruasyd.supabase.co wss://tkibyqkudkttsuruasyd.supabase.co; frame-src https://open.spotify.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Sign in to Alterity to sync your private routine across devices, or continue as a guest.">
@@ -34,7 +34,7 @@
 <div class="auth-layout">
 <aside class="auth-welcome" aria-labelledby="auth-welcome-title">
 <p class="auth-eyebrow">Faith · Focus · Food · Fitness</p>
-<h1 id="auth-welcome-title">Steward your strength, one day at a time.</h1>
+<h1 id="auth-welcome-title">Get a little stronger every day.</h1>
 <blockquote class="auth-verse">“Do you not know that your bodies are temples of the Holy Spirit?”<cite>1 Corinthians 6:19</cite></blockquote>
 <ul class="auth-benefits">
 <li><span aria-hidden="true">✓</span> Keep habits, workouts and prayer streaks in sync on every device</li>
@@ -109,6 +109,10 @@ Continue with Google
 <div class="field">
 <label class="check-row" for="signup-age"><input id="signup-age" type="checkbox" required> <span>I am at least 13 years old (16 in the EEA or UK) and agree to the <a href="terms.html">Terms</a> and <a href="privacy.html">Privacy Policy</a>.</span></label>
 <p class="field-error" data-error-for="signup-age"></p>
+</div>
+<div class="field">
+<label class="check-row" for="signup-guardian"><input id="signup-guardian" type="checkbox" required> <span>If I’m under 18, a parent or guardian knows I’m using Alterity and said it’s OK.</span></label>
+<p class="field-error" data-error-for="signup-guardian"></p>
 </div>
 <button type="submit" class="auth-submit">Create account</button>
 </form>

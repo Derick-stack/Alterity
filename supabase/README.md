@@ -94,7 +94,7 @@ The function only sends for a cheer the signed-in sender saved in the last 5 min
 
 ### Groups and shared prayer requests
 
-Also in `schema.sql`; re-run it, nothing to deploy. A group has up to 12 members and each person can be in 3.
+Also in `schema.sql`; re-run it, nothing to deploy. A group has up to 40 members and each person can be in 3. Join codes are 12 characters, and each account can try 20 codes an hour. Reports from the “Report” buttons go to `content_reports`; read them in the Table Editor (the app itself cannot read them).
 
 - `groups`, `group_members`: readable only by members. People join only through `peek_group` and `join_group` with an 8-character code; leaders can rename, reset the code with `new_group_code`, remove members or end the group.
 - `group_today`: a count of members who finished their Daily Three on a day. Members never read each other's `daily_status` rows.

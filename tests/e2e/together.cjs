@@ -84,7 +84,8 @@ async function setup(browser, { signedIn = true, memberships = [], groups = [], 
   {
     const { ctx, page, calls } = await setup(browser, { signedIn: false });
     await page.goto(BASE + 'index.html', { waitUntil: 'networkidle' });
-    ok(await page.locator('#groups').isVisible() && /Sign in to start or join/.test(await page.locator('#groups').innerText()), 'guest sees a sign-in prompt for groups');
+    ok(await page.locator('#groups').isHidden(), 'guest without an invite sees no empty groups card');
+    ok(/Partners and groups/.test(await page.locator('#partners').innerText()), 'guest sees one short pointer to partners and groups');
     await page.goto(BASE + 'faith.html', { waitUntil: 'networkidle' });
     ok(/Sign in to share/.test(await page.locator('#shared-prayers').innerText()), 'guest sees a sign-in prompt for shared requests');
     ok(!calls.length, 'guests make no account requests', JSON.stringify(calls.map(call => call.table)));

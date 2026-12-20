@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src https://open.spotify.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://tkibyqkudkttsuruasyd.supabase.co wss://tkibyqkudkttsuruasyd.supabase.co; frame-src https://open.spotify.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="Manage your Alterity profile, appearance, notifications, training, Meridian chat, data, account and legal information.">
@@ -85,6 +85,8 @@
 <h3>Display</h3>
 <div class="setting-row"><div class="setting-text"><span class="setting-label" id="text-size-label">Text size</span><p>Larger text across every page.</p></div><div class="segmented segmented-sm" role="radiogroup" aria-labelledby="text-size-label" id="text-options"></div></div>
 <div class="setting-row"><div class="setting-text"><label for="reduce-motion">Reduce motion</label><p>Turns off animations. When off, Alterity follows your device setting.</p></div><input type="checkbox" role="switch" class="switch" id="reduce-motion"></div>
+<div class="setting-row"><div class="setting-text"><label for="grace-mode">Grace mode</label><p>Hides streak counts and the habit-consistency chart. Just today, no scoreboard.</p></div><input type="checkbox" role="switch" class="switch" id="grace-mode"></div>
+<div class="setting-row"><div class="setting-text"><label for="bible-version">Bible translation</label><p>Used for reading-plan and verse links.</p></div><select id="bible-version"><option value="KJV">KJV</option><option value="WEB">WEB (World English)</option><option value="NIV">NIV</option><option value="ESV">ESV</option><option value="NLT">NLT</option></select></div>
 </div>
 </section>
 
@@ -158,6 +160,14 @@
 <div class="setting-group">
 <h3>Account</h3>
 <div class="account-summary" id="account-summary"><p>Checking your account…</p></div>
+</div>
+<div class="setting-group" id="family-controls">
+<h3>Family controls</h3>
+<p class="setting-hint">For parents and guardians. These apply on this device and, when signed in, sync to the account.</p>
+<div class="setting-row"><div class="setting-text"><label for="family-ai">Turn off AI</label><p>Meridian uses only its built-in replies, and AI notes, quizzes, plans and vision timelines are off.</p></div><input type="checkbox" role="switch" class="switch" id="family-ai"></div>
+<div class="setting-row"><div class="setting-text"><label for="family-social">Turn off partners and groups</label><p>Hides partners, groups and shared prayer requests.</p></div><input type="checkbox" role="switch" class="switch" id="family-social"></div>
+<div class="setting-row"><div class="setting-text"><span class="setting-label">PIN lock</span><p id="family-pin-status"></p></div><div class="setting-buttons"><button type="button" class="ghost" id="family-pin">Set a PIN</button></div></div>
+<p class="setting-hint">Honest limit: someone who clears this browser’s data, or signs in to a different account, can get around these. They’re a speed bump, not a filter.</p>
 </div>
 <div class="setting-group danger-zone" id="account-danger" hidden>
 <h3>Delete account</h3>

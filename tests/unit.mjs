@@ -333,3 +333,24 @@ test('vision board: plans backward from the target to this month and a 20-minute
   assert.equal(state.futureLetters.length, 1);
   assert.equal(state.futureLetters[0].opened, false);
 });
+
+test('audit round 2: CSP host matches config, prefs and Bible links', async () => {
+  const { readdirSync } = await import('node:fs');
+  const { SUPABASE_URL } = await import(new URL('js/config.js', root));
+  const host = new URL(SUPABASE_URL).host;
+  for (const file of readdirSync(new URL('.', root)).filter(name => name.endsWith('.html'))) {
+    const html = readFileSync(new URL(file, root), 'utf8');
+    const csp = html.match(/connect-src ([^;"]+)/)?.[1] || '';
+    assert.ok(csp.includes(`https://${host}`) && !csp.includes('*.supabase'), `${file} CSP should name ${host}`);
+  }
+  const bible = await import(new URL('js/bible-plans.js', root));
+  assert.match(bible.passageUrl([['John', 3, 3]], 'NIV'), /version=NIV$/);
+  assert.match(bible.passageUrl([['John', 3, 3]], 'bogus'), /version=KJV$/);
+  store.update(draft => { draft.appPrefs = { ...draft.appPrefs, grace: 1, bibleVersion: 'XYZ', noAI: 'yes', familyPin: 'not-a-hash' }; });
+  const prefs = store.getState().appPrefs;
+  assert.equal(prefs.grace, true);
+  assert.equal(prefs.bibleVersion, 'KJV');
+  assert.equal(store.aiLocked(), true);
+  assert.equal(prefs.familyPin, '');
+  store.update(draft => { draft.appPrefs.noAI = false; draft.appPrefs.grace = false; });
+});

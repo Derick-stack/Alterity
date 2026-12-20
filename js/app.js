@@ -1,4 +1,9 @@
 import { captureErrors } from './report.js';
+// GitHub Pages can't send frame-ancestors, so refuse to run inside another site's frame (clickjacking).
+if (window.top !== window.self) {
+  document.documentElement.style.display = 'none';
+  try { window.top.location.replace(location.href); } catch { /* the framing site blocks navigation; stay hidden */ }
+}
 import { mountShell } from './ui.js';
 import { initHelp } from './pages/help.js';
 import { showOnboardingIfNeeded, startReminderScheduler } from './pages/onboarding.js';
@@ -28,7 +33,8 @@ const entry = pages[page];
 void (entry ? import(`./pages/${entry[0]}.js`).then(module => module[entry[1]]()) : Promise.resolve()).then(() => {
   if (page && !['loginPage', 'accountPage'].includes(page)) {
     startReminderScheduler();
-    showOnboardingIfNeeded();
+    // The welcome wizard only opens on Today and Start, so a shared link to another page opens straight to it.
+    if (['home', 'startPage'].includes(page)) showOnboardingIfNeeded();
   }
 });
 

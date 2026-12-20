@@ -1,7 +1,7 @@
 // Offline support. Network first, so a fresh deploy is picked up on the next
-// load; the cache is only used when the network fails. Bump VERSION when the
+// load; the cache is used when the network fails or takes over 3.5s, and serves images first. Bump VERSION when the
 // file list below changes.
-const VERSION = 'lassitude-v15';
+const VERSION = 'lassitude-v16';
 const PRECACHE = [
   './',
   '404.html',
@@ -92,24 +92,48 @@ self.addEventListener('activate', event => {
     .then(() => self.clients.claim()));
 });
 
+const STATIC = /\.(?:png|jpe?g|webp|svg|ico|woff2?|ttf)$/i;
+const remember = (request, response) => {
+  if (response.ok && response.type === 'basic') {
+    const copy = response.clone();
+    caches.open(VERSION).then(cache => cache.put(request, copy));
+  }
+  return response;
+};
+const fromCache = async request => {
+  const cached = await caches.match(request, { ignoreSearch: request.mode === 'navigate' });
+  if (cached) return cached;
+  if (request.mode === 'navigate') return caches.match('index.html');
+  return Response.error();
+};
+
 self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return; // never touch Supabase or other hosts
-  // no-cache: always ask the server whether the file changed (a cheap 304 when it hasn't), so a
-  // deploy shows up on the next visit instead of after the browser's HTTP cache expires.
-  event.respondWith(fetch(request, { cache: 'no-cache' }).then(response => {
-    if (response.ok && response.type === 'basic') {
-      const copy = response.clone();
-      caches.open(VERSION).then(cache => cache.put(request, copy));
-    }
-    return response;
-  }).catch(async () => {
-    const cached = await caches.match(request, { ignoreSearch: request.mode === 'navigate' });
-    if (cached) return cached;
-    if (request.mode === 'navigate') return caches.match('index.html');
-    return Response.error();
+  // Icons, images and fonts rarely change: answer from the cache at once and refresh it behind the scenes.
+  if (STATIC.test(url.pathname)) {
+    event.respondWith(caches.match(request).then(cached => {
+      const fresh = fetch(request).then(response => remember(request, response));
+      if (cached) { event.waitUntil(fresh.catch(() => {})); return cached; }
+      return fresh.catch(() => Response.error());
+    }));
+    return;
+  }
+  // Pages, scripts and styles: no-cache asks the server whether the file changed (a cheap 304 when it
+  // hasn't), so a deploy shows up on the next visit. On a weak signal, give up after 3.5 seconds and
+  // use the saved copy; the network answer still refreshes the cache when it arrives.
+  event.respondWith(new Promise(resolve => {
+    let settled = false;
+    const network = fetch(request, { cache: 'no-cache' }).then(response => remember(request, response));
+    const timer = setTimeout(async () => {
+      const cached = await caches.match(request, { ignoreSearch: request.mode === 'navigate' });
+      if (cached && !settled) { settled = true; resolve(cached); }
+    }, 3500);
+    network.then(response => { clearTimeout(timer); if (!settled) { settled = true; resolve(response); } })
+      .catch(async () => { clearTimeout(timer); if (!settled) { settled = true; resolve(await fromCache(request)); } });
+    event.waitUntil(network.catch(() => {}));
   }));
 });
 

@@ -54,6 +54,7 @@ export function initSettings() {
   setupNotifications();
   setupTraining();
   setupChat();
+  setupFamily();
   setupData();
   void setupAccount();
 }
@@ -142,6 +143,11 @@ function setupProfile() {
 }
 
 function setupAppearance() {
+  bindSwitch('grace-mode', () => getState().appPrefs.grace, (state, on) => { state.appPrefs.grace = on; }, on => on ? 'Grace mode on' : 'Grace mode off');
+  $('#grace-mode').addEventListener('change', () => applyTheme());
+  const version = $('#bible-version');
+  version.value = getState().appPrefs.bibleVersion;
+  version.addEventListener('change', () => save(state => { state.appPrefs.bibleVersion = version.value; }, `${version.value} links on`));
   const renderMode = () => radioGroup($('#mode-options'), 'mode', [
     { value: 'system', label: 'System', badge: 'Recommended' }, { value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }
   ], getState().appPrefs.mode, value => {
@@ -246,6 +252,51 @@ function setupChat() {
   $('#ai-status').textContent = supabaseConfigured
     ? 'When you are signed in and AI replies are enabled on the server, Meridian answers with AI (Groq) using your recent messages and a short summary of today’s progress. Coach chats are never sent to Google. Guests use the built-in offline coach.'
     : 'Meridian is using its built-in offline coach. Nothing you type leaves this browser.';
+}
+
+const sha256 = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`alterity-family:${text}`)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+
+async function askPin(title) {
+  const field = h('input', { id: 'family-pin-field', type: 'password', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '8', autocomplete: 'off' });
+  const ok = await confirmDialog({ title, message: '4 to 8 digits.', confirmLabel: 'OK', body: h('div', {}, h('label', { for: 'family-pin-field' }, 'PIN'), field) });
+  return ok && /^\d{4,8}$/.test(field.value) ? field.value : null;
+}
+
+function setupFamily() {
+  const ai = $('#family-ai');
+  const social = $('#family-social');
+  const pinButton = $('#family-pin');
+  let unlocked = false;
+  const render = () => {
+    const prefs = getState().appPrefs;
+    ai.checked = prefs.noAI;
+    social.checked = prefs.noSocial;
+    const locked = Boolean(prefs.familyPin) && !unlocked;
+    ai.disabled = locked;
+    social.disabled = locked;
+    pinButton.textContent = !prefs.familyPin ? 'Set a PIN' : locked ? 'Unlock' : 'Remove PIN';
+    $('#family-pin-status').textContent = !prefs.familyPin ? 'Optional. Stops these switches being changed without the PIN.' : locked ? 'Locked. Enter the PIN to change these.' : 'Unlocked until you leave this page.';
+  };
+  ai.addEventListener('change', () => save(state => { state.appPrefs.noAI = ai.checked; }, ai.checked ? 'AI turned off' : 'AI turned on'));
+  social.addEventListener('change', () => save(state => { state.appPrefs.noSocial = social.checked; }, social.checked ? 'Partners and groups turned off' : 'Partners and groups turned on'));
+  pinButton.addEventListener('click', async () => {
+    const stored = getState().appPrefs.familyPin;
+    if (!stored) {
+      const pin = await askPin('Choose a PIN');
+      if (!pin) return toast('PIN not set. Use 4 to 8 digits.');
+      const hash = await sha256(pin);
+      save(state => { state.appPrefs.familyPin = hash; }, 'PIN set');
+      unlocked = false;
+    } else if (!unlocked) {
+      const pin = await askPin('Enter the PIN');
+      if (!pin || await sha256(pin) !== stored) return toast('That PIN didn’t match.');
+      unlocked = true;
+    } else {
+      save(state => { state.appPrefs.familyPin = ''; }, 'PIN removed');
+    }
+    render();
+  });
+  render();
 }
 
 function setupData() {

@@ -2,7 +2,7 @@
 // a shared streak and one-tap encouragements. Everything else in either account stays private;
 // the database rules (supabase/schema.sql) enforce that, this file only shows it.
 import { mayHaveSession, supabaseConfigured } from './config.js';
-import { getDayKey, getState, subscribe } from './store.js';
+import { getDayKey, getState, socialLocked, subscribe } from './store.js';
 import { doneCount } from './daily-three.js';
 import { publishStatus, resetPublished } from './social.js';
 import { $, h, confirmDialog, toast } from './ui.js';
@@ -55,6 +55,10 @@ function displayName(user) {
 export function mountPartners() {
   const card = $('#partners');
   if (!card) return;
+  if (socialLocked()) {
+    if (supabaseConfigured) { card.hidden = false; $('[data-partners-body]', card)?.replaceChildren(h('p', { class: 'field-note' }, 'Partners and groups are turned off in Settings › Family controls.')); }
+    return;
+  }
   const pendingCode = captureInvite();
   if (!supabaseConfigured) return;
   // Switched off in Settings → Sections, unless someone just opened an invite link.
@@ -71,12 +75,15 @@ export function mountPartners() {
 
   const renderGuest = () => {
     const invite = localStorage.getItem(INVITE_KEY);
+    // Guests without an invite get one short line instead of a full card: it can't do anything until they sign in.
+    card.classList.toggle('is-teaser', !invite);
     body.replaceChildren(
-      h('p', {}, invite ? 'Someone invited you to be their accountability partner. Sign in or create a free account to accept.' : 'Add up to 3 people who keep you going. You each see only the other’s Daily Three score, never your notes, prayers or habits.'),
-      h('a', { class: 'btn small', href: 'login.html' }, invite ? 'Sign in to accept' : 'Sign in to add a partner'));
+      h('p', {}, invite ? 'Someone invited you to be their accountability partner. Sign in or create a free account to accept.' : 'Partners and groups: a friend or your youth group can see your Daily Three score, never your notes.'),
+      h('a', { class: invite ? 'btn small' : 'link-btn', href: 'login.html' }, invite ? 'Sign in to accept' : 'Free account to start'));
   };
 
   const renderSignedIn = () => {
+    card.classList.remove('is-teaser');
     const today = getDayKey();
     const rows = data.partners.map(partner => {
       const days = data.status[partner.id] || {};

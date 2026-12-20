@@ -5,7 +5,7 @@
 //   and, after 30 untouched days, ask if you still want them.
 // - A letter to your future self that stays sealed until the date you pick.
 // - A three-minute weekly review: did this week move each one?
-import { getDayKey, getState, update } from './store.js';
+import { aiLocked, getDayKey, getState, update } from './store.js';
 import { habitMomentum } from './momentum.js';
 import { weekKey } from './habit-utils.js';
 import { $, confirmDialog, h, saved, toast } from './ui.js';
@@ -40,7 +40,7 @@ export function localTrajectory(item, today = new Date()) {
 }
 
 async function aiTrajectory(item, today = new Date()) {
-  if (!supabaseConfigured) return null;
+  if (!supabaseConfigured || aiLocked()) return null;
   try {
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();

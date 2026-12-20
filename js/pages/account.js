@@ -81,7 +81,11 @@ export async function initAccount() {
       dialog.remove();
       if (!confirmed) return;
       const { data, error } = await supabase.functions.invoke('delete-account', { body: { confirmation: 'DELETE' } });
-      if (error || !data?.deleted) { $('#account-status').textContent = error?.message || 'Account deletion was not confirmed by the server. Deploy the delete-account function first.'; return; }
+      if (error || !data?.deleted) {
+        const detail = await error?.context?.json?.().catch(() => null);
+        $('#account-status').textContent = detail?.error === 'reauth' ? detail.message : error?.message || 'Account deletion was not confirmed by the server. Deploy the delete-account function first.';
+        return;
+      }
       await supabase.auth.signOut();
       clearData();
       location.href = 'index.html';

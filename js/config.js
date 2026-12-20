@@ -1,3 +1,4 @@
+// If you change this, also change connect-src in every page's Content-Security-Policy (tests check they match).
 export const SUPABASE_URL = 'https://tkibyqkudkttsuruasyd.supabase.co';
 export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRraWJ5cWt1ZGt0dHN1cnVhc3lkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI4MDUzNjIsImV4cCI6MjEwODM4MTM2Mn0.Kgc6K93UtFkkmZ8BcWs1uXLe4LTcT0QKHxaZJTEwSNQ';
 

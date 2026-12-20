@@ -79,7 +79,7 @@ await db.exec('reset role');
 const gid = (await as(A, `select public.create_group('Youth group', 'Ann') as id`)).rows?.[0]?.id;
 ok(!!gid, 'A creates a group');
 const joinCode = (await as(A, `select join_code from public.groups where id = $1`, [gid])).rows?.[0]?.join_code;
-ok(/^[0-9A-F]{8}$/.test(joinCode || ''), 'members see the join code');
+ok(/^[0-9A-F]{12}$/.test(joinCode || ''), 'members see the join code');
 ok((await as(D, `select * from public.groups`)).rows?.length === 0, 'outsider cannot list groups');
 const gpeek = (await as(B, `select * from public.peek_group($1)`, [joinCode.toLowerCase()])).rows?.[0];
 ok(gpeek?.name === 'Youth group' && gpeek.members === 1 && gpeek.status === 'ok', 'peek shows name and size', JSON.stringify(gpeek));
@@ -116,6 +116,21 @@ ok((await as(C, `select * from public.shared_prayers where id = $1`, [pp])).rows
 ok((await as(B, `select * from public.shared_prayers where id = $1`, [pp])).rows?.length === 0, 'ex-partner and group member cannot read a partner-only request');
 for (let i = 0; i < 9; i += 1) await as(A, `insert into public.shared_prayers (owner, body) values ($1, 'r')`, [A]);
 ok(/row-level security/.test((await as(A, `insert into public.shared_prayers (owner, body) values ($1, 'one too many')`, [A])).error || ''), 'at most 10 open shared requests');
+// leader tools and safety
+ok((await as(A, `update public.groups set note = 'Read James 1 this week' where id = $1 returning id`, [gid])).rows?.length === 1, 'leader posts a group note');
+ok((await as(B, `update public.groups set note = 'spam' where id = $1 returning id`, [gid])).rows?.length === 0, 'member cannot change the group note');
+const cp = (await as(C, `insert into public.shared_prayers (owner, owner_name, group_id, body) values ($1, 'Cy', $2, 'something unkind') returning id`, [C, gid])).rows?.[0]?.id;
+ok((await as(B, `delete from public.shared_prayers where id = $1 returning id`, [cp])).rows?.length === 0, 'member cannot delete another member’s request');
+ok(!(await as(B, `insert into public.content_reports (kind, target, group_id, reason) values ('prayer', $1, $2, 'unkind')`, [cp, gid])).error, 'member can report a request');
+ok(/permission denied/.test((await as(B, `select * from public.content_reports`)).error || ''), 'reports are not readable through the API');
+ok((await as(A, `delete from public.shared_prayers where id = $1 returning id`, [cp])).rows?.length === 1, 'leader removes a request from the group');
+ok(/row-level security/.test((await as(B, `insert into public.content_reports (reporter, kind, target) values ($1, 'member', 'x')`, [C])).error || ''), 'cannot file a report as someone else');
+for (let i = 0; i < 25; i += 1) await as(E, `select * from public.peek_group('ZZZZZZZZZZZZ')`);
+ok(/Too many codes/.test((await as(E, `select * from public.peek_group($1)`, [joinCode])).error || ''), 'code guessing is throttled');
+const quota = [];
+for (let i = 0; i < 3; i += 1) quota.push((await as(D, `select public.use_ai_quota(2) as ok`)).rows?.[0]?.ok);
+ok(quota.join() === 'true,true,false', 'AI quota is counted in the database', quota.join());
+ok(/permission denied/.test((await as(D, `select * from public.ai_usage`)).error || ''), 'AI usage is not readable');
 // leaving
 ok(/row-level security|0/.test(String((await as(A, `delete from public.group_members where user_id = $1 and group_id = $2 returning user_id`, [A, gid])).rows?.length ?? 'err')), 'leader cannot leave (ends the group instead)');
 ok((await as(C, `delete from public.group_members where user_id = $1 and group_id = $2 returning user_id`, [C, gid])).rows?.length === 1, 'C leaves');

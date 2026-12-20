@@ -208,7 +208,10 @@ export function initLogin() {
     const ageInput = $('#signup-age');
     const ageOk = ageInput.checked;
     if (ageOk) clearFieldError(ageInput); else setFieldError(ageInput, 'Confirm your age and agree to the Terms to create an account.');
-    const valid = [validateEmail(emailInput), validatePassword(passwordInput, 10), ageOk].every(Boolean);
+    const guardianInput = $('#signup-guardian');
+    const guardianOk = !guardianInput || guardianInput.checked;
+    if (guardianOk) clearFieldError(guardianInput); else setFieldError(guardianInput, 'Tick this to confirm (adults can tick it too).');
+    const valid = [validateEmail(emailInput), validatePassword(passwordInput, 10), ageOk, guardianOk].every(Boolean);
     if (!valid) return focusFirstInvalid(forms.signup);
     await withBusy(submitButton(forms.signup), 'Creating account…', async () => {
       const api = await getAuth();

@@ -2,7 +2,7 @@ import { getDayKey, getState, setWater, subscribe, update } from '../store.js';
 import { isScheduled, mondayOf } from '../habit-utils.js';
 import { columnChart, lineChart } from '../charts.js';
 import { doneCount } from '../daily-three.js';
-import { $, emptyState, h, saved, toast } from '../ui.js';
+import { $, activeDayCount, emptyState, h, saved, toast } from '../ui.js';
 
 export function initProgress() {
   $('#wPlus').addEventListener('click', () => {
@@ -89,6 +89,8 @@ export function initProgress() {
 
   function renderTrends() {
     const state = getState();
+    const emptyNote = $('[data-trends-empty]');
+    if (emptyNote) emptyNote.hidden = activeDayCount(state) > 0 || state.workoutSessions.length > 0 || state.workoutLogs.length > 0;
     const today = new Date();
     today.setHours(23, 59, 59, 999);
     const threeRows = weeks().map(days => {

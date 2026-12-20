@@ -29,6 +29,11 @@ Deno.serve(async request => {
   const admin = createClient(projectUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: { user }, error: authError } = await admin.auth.getUser(token);
   if (authError || !user) return Response.json({ error: 'Session is invalid or expired.' }, { status: 401, headers });
+  // A stolen or forgotten session shouldn't be enough to erase everything: ask for a fresh sign-in.
+  const signedInAt = Date.parse(user.last_sign_in_at || '');
+  if (!Number.isFinite(signedInAt) || Date.now() - signedInAt > 15 * 60_000) {
+    return Response.json({ error: 'reauth', message: 'For safety, sign out and sign back in, then delete within 15 minutes.' }, { status: 403, headers });
+  }
 
   const { error: deleteError } = await admin.auth.admin.deleteUser(user.id);
   if (deleteError) return Response.json({ error: 'Account deletion failed.' }, { status: 500, headers });

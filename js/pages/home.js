@@ -1,7 +1,7 @@
 import { clearHabitLog, completeChallenge, getDayKey, getState, logHabit, markDevotionalRead, recordWorkout, subscribe } from '../store.js';
 import { isScheduled, parseHabitDate } from '../habit-utils.js';
 import { EQUIPMENT_LABELS } from '../fitness.js';
-import { $, $$, h, toast } from '../ui.js';
+import { $, $$, activeDayCount, h, toast } from '../ui.js';
 import { mountNadir } from '../nadir.js';
 import { announceWorkout } from '../workout-habit.js';
 import { celebrate } from '../milestones.js';
@@ -61,6 +61,29 @@ function renderBackupNudge() {
 }
 const todayPick = values => values[Math.floor(Date.now() / 864e5) % values.length];
 
+// A first-week path: the next small step, then the next milestone, so day 2 has something to aim at.
+const FIRST_WEEK = [
+  ['devotionalRead', 'Read today’s devotional', '#devotional'],
+  ['habitAdded', 'Add a habit of your own', 'habits.html'],
+  ['focusSession', 'Finish one focus session', 'focus.html'],
+  ['workoutLogged', 'Log a workout', '#workout'],
+  ['journalWritten', 'Write a short reflection', 'progress.html'],
+  ['calendarEvent', 'Add one thing to your calendar', 'calendar.html']
+];
+const MILESTONES = [3, 7, 14, 30, 60, 100];
+function renderFirstWeek(profile, fresh) {
+  const line = $('#first-day');
+  const done = FIRST_WEEK.filter(([key]) => profile.firstWeek[key]).length;
+  const next = FIRST_WEEK.find(([key]) => !profile.firstWeek[key]);
+  const active = activeDayCount(profile);
+  const milestone = MILESTONES.find(target => target > active);
+  const parts = [];
+  if (next) parts.push(h('span', {}, `First week: ${done} of ${FIRST_WEEK.length} done. Next: `), h('a', { href: next[2] }, next[1]), '. ');
+  if (milestone && (fresh || next || active < 30)) parts.push(h('span', { class: 'first-week-milestone' }, `${active ? `${active} active ${active === 1 ? 'day' : 'days'}. ` : ''}Next milestone: ${milestone} active days.`));
+  line.replaceChildren(...parts);
+  line.hidden = !parts.length;
+}
+
 export function initHome() {
   mountToday();
   mountPartners();
@@ -75,7 +98,7 @@ export function initHome() {
     // A row of zeros on day one reads as failure; show one friendly next step until there's progress to show.
     const fresh = !profile.xp;
     $('.home-habits .stats').hidden = fresh;
-    $('#first-day').hidden = !fresh;
+    renderFirstWeek(profile, fresh);
     $('#comeback').hidden = fresh || !missedYesterday(profile);
     if ($('#dashboard-priorities')) $('#dashboard-priorities').textContent = profile.profileGoals.length ? `Your priorities: ${profile.profileGoals.map(goal => goalLabels[goal] || goal).join(' · ')}` : 'Choose a small action and build from there.';
     $('#workoutPersonalization').textContent = `${profile.workoutExperience} level · ${profile.workoutDays} training days per week · ${EQUIPMENT_LABELS[profile.workoutPrefs.equipment].toLowerCase()}`;

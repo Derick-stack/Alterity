@@ -3,7 +3,7 @@
 // Signed in, the coach AI writes it (Groq or Claude, never Gemini, because these are health
 // details). Otherwise, or if the AI is busy, a built-in planner makes one from the same choices.
 import { supabaseConfigured } from './config.js';
-import { getState, update } from './store.js';
+import { aiLocked, getState, update } from './store.js';
 import { defaultDays } from './workout-plan.js';
 import { h, toast } from './ui.js';
 
@@ -88,7 +88,7 @@ export function describeProfile(profile) {
 }
 
 async function aiPlan(profile, library) {
-  if (!supabaseConfigured) return null;
+  if (!supabaseConfigured || aiLocked()) return null;
   try {
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
