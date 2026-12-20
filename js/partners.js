@@ -3,7 +3,8 @@
 // the database rules (supabase/schema.sql) enforce that, this file only shows it.
 import { mayHaveSession, supabaseConfigured } from './config.js';
 import { getDayKey, getState, subscribe } from './store.js';
-import { doneCount, isDone } from './daily-three.js';
+import { doneCount } from './daily-three.js';
+import { publishStatus, resetPublished } from './social.js';
 import { $, h, confirmDialog, toast } from './ui.js';
 
 export const INVITE_KEY = 'alterity-partner-invite';
@@ -56,12 +57,13 @@ export function mountPartners() {
   if (!card) return;
   const pendingCode = captureInvite();
   if (!supabaseConfigured) return;
+  // Switched off in Settings → Sections, unless someone just opened an invite link.
+  if (getState().hiddenSections.includes('partners') && !pendingCode) return;
   card.hidden = false;
   const body = $('[data-partners-body]', card);
   let client = null;
   let user = null;
   let data = { partners: [], status: {}, received: [], sent: new Set() };
-  let lastPublished = '';
   let publishTimer = 0;
   let loading = false;
 
@@ -160,14 +162,7 @@ export function mountPartners() {
   }
 
   async function publish() {
-    if (!client || !user) return;
-    const state = getState();
-    const day = getDayKey();
-    const areas = state.dailyPicks.filter(area => isDone(area, state, day));
-    const signature = `${user.id}|${day}|${areas.join(',')}`;
-    if (signature === lastPublished) return;
-    const { error } = await client.from('daily_status').upsert({ user_id: user.id, day, done_count: areas.length, done_areas: areas, updated_at: new Date().toISOString() }, { onConflict: 'user_id,day' });
-    if (!error) { lastPublished = signature; if (data.partners.length) renderSignedIn(); }
+    if (await publishStatus(client, user) && data.partners.length) renderSignedIn();
   }
   const schedulePublish = () => { clearTimeout(publishTimer); publishTimer = setTimeout(() => { void publish(); }, 800); };
 
@@ -246,7 +241,7 @@ export function mountPartners() {
     const accepted = await client.rpc('accept_partner_invite', { p_code: code, p_name: displayName(user) });
     if (accepted.error) { toast(accepted.error.message || 'Could not accept the invite.'); return; }
     toast(`You and ${who} are now partners.`, { success: true });
-    lastPublished = '';
+    resetPublished();
     await publish();
     await load();
   }
@@ -276,7 +271,7 @@ export function mountPartners() {
       if (id === current) return;
       current = id;
       data = { partners: [], status: {}, received: [], sent: new Set() };
-      lastPublished = '';
+      resetPublished();
       void start(next?.user || null);
     });
   }).catch(() => { card.hidden = true; });

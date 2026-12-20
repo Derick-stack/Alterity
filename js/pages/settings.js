@@ -1,4 +1,4 @@
-import { THEMES, clearData, exportData, getState, restoreData, update, validateBackup } from '../store.js';
+import { HIDEABLE, THEMES, clearData, exportData, getState, restoreData, update, validateBackup } from '../store.js';
 import { mayHaveSession, supabaseConfigured } from '../config.js';
 import { chatMessageCount, chatTranscript, clearChatHistory } from '../nadir.js';
 import { $, $$, applyTheme, confirmDialog, h, toast } from '../ui.js';
@@ -8,6 +8,11 @@ import { disablePush, enablePush } from '../push.js';
 const THEME_LABELS = { midnight: 'Midnight gold', emerald: 'Emerald', royal: 'Royal blue', ocean: 'Ocean', sunset: 'Warm sunset', rose: 'Rose', violet: 'Midnight violet' };
 const THEME_SWATCH = { midnight: '#d9b25c', emerald: '#58d6a0', royal: '#6f97ff', ocean: '#5cc8e8', sunset: '#ff9a5c', rose: '#f08aa8', violet: '#b48cff' };
 const GOALS = [['faith', 'Faith'], ['fitness', 'Fitness'], ['focus', 'Focus'], ['habits', 'Habits']];
+const SECTION_LABELS = {
+  music: ['Music', 'Playlists under “More for today”.'], challenge: ['Daily challenge', 'The bonus challenge under “More for today”.'],
+  motivation: ['Motivation quotes', 'The quote card under “More for today”.'], partners: ['Partners', 'The accountability card on Today.'], groups: ['Groups', 'The small-groups card on Today.'],
+  calendar: ['Calendar', 'The Calendar page in the menu.'], future: ['Future', 'The Future page (goals and vision) in the menu.']
+};
 const PANELS = ['profile', 'appearance', 'notifications', 'training', 'chat', 'data', 'account', 'legal'];
 
 // Small helper: every preference saves the moment it changes, with one short confirmation.
@@ -91,6 +96,20 @@ function setupProfile() {
     input.checked = track.id === currentTrack;
     input.addEventListener('change', () => save(state => { state.dailyPicks = [...track.picks]; }, 'Daily Three saved. The tab bar updates on your next page.'));
     return h('label', { class: 'track-option', for: `track-${track.id}` }, input, h('span', {}, track.label));
+  }));
+
+  const rest = $('#rest-day');
+  rest.value = String(getState().restDay);
+  rest.addEventListener('change', () => save(state => { state.restDay = Number(rest.value); }, Number(rest.value) < 0 ? 'No rest day' : `${rest.selectedOptions[0].textContent} is your rest day`));
+
+  $('#section-options').replaceChildren(...HIDEABLE.map(id => {
+    const [label, detail] = SECTION_LABELS[id];
+    const input = h('input', { type: 'checkbox', role: 'switch', class: 'switch', id: `section-${id}` });
+    input.checked = !getState().hiddenSections.includes(id);
+    input.addEventListener('change', () => save(state => {
+      state.hiddenSections = input.checked ? state.hiddenSections.filter(item => item !== id) : [...state.hiddenSections, id];
+    }, `${label} ${input.checked ? 'shown' : 'hidden'}`));
+    return h('div', { class: 'setting-row' }, h('div', { class: 'setting-text' }, h('label', { for: `section-${id}` }, label), h('p', {}, detail)), input);
   }));
 
   const goals = $('#goal-options');

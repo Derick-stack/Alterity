@@ -376,3 +376,187 @@ drop policy if exists reports_add on public.problem_reports;
 create policy reports_add on public.problem_reports for insert to anon, authenticated with check (true);
 revoke all on public.problem_reports from anon, authenticated;
 grant insert on public.problem_reports to anon, authenticated;
+
+-- Small groups (a youth group, a Bible study): up to 12 people who join with a code. Members see
+-- each other's display names, how many members finished their Daily Three today (a count, never
+-- who), and prayer requests shared with the group. A person can be in up to 3 groups.
+create table if not exists public.groups (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(trim(name)) between 1 and 40),
+  join_code text not null unique,
+  created_by uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.group_members (
+  group_id uuid not null references public.groups(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  display_name text not null default '' check (char_length(display_name) <= 40),
+  role text not null default 'member' check (role in ('leader', 'member')),
+  joined_at timestamptz not null default now(),
+  primary key (group_id, user_id)
+);
+create index if not exists group_members_user_idx on public.group_members(user_id);
+
+-- Prayer requests shared beyond your own device: with your partners (group_id null) or one group.
+create table if not exists public.shared_prayers (
+  id uuid primary key default gen_random_uuid(),
+  owner uuid not null references auth.users(id) on delete cascade,
+  owner_name text not null default '' check (char_length(owner_name) <= 40),
+  group_id uuid references public.groups(id) on delete cascade,
+  body text not null check (char_length(trim(body)) between 1 and 200),
+  answered boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists shared_prayers_owner_idx on public.shared_prayers(owner);
+create index if not exists shared_prayers_group_idx on public.shared_prayers(group_id);
+-- "Praying" taps on a shared request.
+create table if not exists public.prayer_support (
+  prayer_id uuid not null references public.shared_prayers(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (prayer_id, user_id)
+);
+
+create or replace function public.in_group(g uuid, person uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.group_members where group_id = g and user_id = person);
+$$;
+create or replace function public.is_group_member(g uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.in_group(g, auth.uid());
+$$;
+create or replace function public.is_group_leader(g uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.group_members where group_id = g and user_id = auth.uid() and role = 'leader');
+$$;
+-- Who may see a shared request: its owner; their partners (for partner requests); fellow members
+-- (for group requests, while the owner is still in the group).
+create or replace function public.can_see_prayer(p uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.shared_prayers s where s.id = p and (
+    s.owner = auth.uid()
+    or (s.group_id is null and public.is_partner(s.owner))
+    or (s.group_id is not null and public.is_group_member(s.group_id) and public.in_group(s.group_id, s.owner))));
+$$;
+create or replace function public.open_prayer_count() returns integer
+language sql stable security definer set search_path = public as $$
+  select count(*)::integer from public.shared_prayers where owner = auth.uid() and not answered;
+$$;
+
+alter table public.groups enable row level security;
+alter table public.group_members enable row level security;
+alter table public.shared_prayers enable row level security;
+alter table public.prayer_support enable row level security;
+
+drop policy if exists groups_read on public.groups;
+create policy groups_read on public.groups for select to authenticated using (public.is_group_member(id));
+drop policy if exists groups_rename on public.groups;
+create policy groups_rename on public.groups for update to authenticated using (public.is_group_leader(id)) with check (public.is_group_leader(id));
+drop policy if exists groups_delete on public.groups;
+create policy groups_delete on public.groups for delete to authenticated using (public.is_group_leader(id));
+
+drop policy if exists members_read on public.group_members;
+create policy members_read on public.group_members for select to authenticated using (public.is_group_member(group_id));
+-- Leave a group yourself, or (as its leader) remove someone. A leader ends the group instead of leaving it.
+drop policy if exists members_leave on public.group_members;
+create policy members_leave on public.group_members for delete to authenticated using (role = 'member' and (user_id = auth.uid() or public.is_group_leader(group_id)));
+
+drop policy if exists prayers_read on public.shared_prayers;
+create policy prayers_read on public.shared_prayers for select to authenticated using (owner = auth.uid() or public.can_see_prayer(id));
+drop policy if exists prayers_add on public.shared_prayers;
+create policy prayers_add on public.shared_prayers for insert to authenticated with check (
+  owner = auth.uid() and not answered and public.open_prayer_count() < 10
+  and (group_id is null or public.is_group_member(group_id)));
+drop policy if exists prayers_answer on public.shared_prayers;
+create policy prayers_answer on public.shared_prayers for update to authenticated using (owner = auth.uid()) with check (owner = auth.uid());
+drop policy if exists prayers_delete on public.shared_prayers;
+create policy prayers_delete on public.shared_prayers for delete to authenticated using (owner = auth.uid());
+
+drop policy if exists support_read on public.prayer_support;
+create policy support_read on public.prayer_support for select to authenticated using (public.can_see_prayer(prayer_id));
+drop policy if exists support_add on public.prayer_support;
+create policy support_add on public.prayer_support for insert to authenticated with check (
+  user_id = auth.uid() and public.can_see_prayer(prayer_id)
+  and not exists (select 1 from public.shared_prayers s where s.id = prayer_id and s.owner = auth.uid()));
+drop policy if exists support_undo on public.prayer_support;
+create policy support_undo on public.prayer_support for delete to authenticated using (user_id = auth.uid());
+
+revoke all on public.groups, public.group_members, public.shared_prayers, public.prayer_support from anon, authenticated;
+grant select, delete on public.groups to authenticated;
+grant update (name) on public.groups to authenticated;
+grant select, delete on public.group_members to authenticated;
+grant select, insert, delete on public.shared_prayers to authenticated;
+grant update (answered) on public.shared_prayers to authenticated;
+grant select, insert, delete on public.prayer_support to authenticated;
+
+create or replace function public.group_count(person uuid) returns integer
+language sql stable security definer set search_path = public as $$
+  select count(*)::integer from public.group_members where user_id = person;
+$$;
+
+-- Starts a group with you as its leader. Returns the new group's id.
+create or replace function public.create_group(p_name text, p_display text) returns uuid
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  new_id uuid;
+begin
+  if me is null then raise exception 'Sign in first.'; end if;
+  if char_length(trim(coalesce(p_name, ''))) = 0 then raise exception 'Give the group a name.'; end if;
+  if public.group_count(me) >= 3 then raise exception 'You are already in 3 groups.'; end if;
+  insert into public.groups (name, join_code, created_by)
+    values (left(trim(p_name), 40), upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8)), me) returning id into new_id;
+  insert into public.group_members (group_id, user_id, display_name, role) values (new_id, me, left(coalesce(trim(p_display), ''), 40), 'leader');
+  return new_id;
+end;
+$$;
+
+-- What a join code leads to, so the person can decide. Reveals only the name and size.
+create or replace function public.peek_group(p_code text) returns table (name text, members integer, status text)
+language sql stable security definer set search_path = public as $$
+  select g.name, (select count(*)::integer from public.group_members m where m.group_id = g.id),
+    case when public.in_group(g.id, auth.uid()) then 'member'
+      when (select count(*) from public.group_members m where m.group_id = g.id) >= 12 then 'full' else 'ok' end
+  from public.groups g where g.join_code = upper(trim(p_code)) and auth.uid() is not null;
+$$;
+
+create or replace function public.join_group(p_code text, p_display text) returns uuid
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  target public.groups%rowtype;
+begin
+  if me is null then raise exception 'Sign in first.'; end if;
+  select * into target from public.groups where join_code = upper(trim(p_code)) for update;
+  if not found then raise exception 'No group has that code.'; end if;
+  if public.in_group(target.id, me) then raise exception 'You are already in this group.'; end if;
+  if (select count(*) from public.group_members where group_id = target.id) >= 12 then raise exception 'This group is full (12 people).'; end if;
+  if public.group_count(me) >= 3 then raise exception 'You are already in 3 groups.'; end if;
+  insert into public.group_members (group_id, user_id, display_name) values (target.id, me, left(coalesce(trim(p_display), ''), 40));
+  return target.id;
+end;
+$$;
+
+-- A new code, so an old one that was passed around stops working. Leaders only.
+create or replace function public.new_group_code(g uuid) returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  code text := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8));
+begin
+  if not public.is_group_leader(g) then raise exception 'Only the group leader can do that.'; end if;
+  update public.groups set join_code = code where id = g;
+  return code;
+end;
+$$;
+
+-- How many members finished their Daily Three on a day: a count only, never who.
+create or replace function public.group_today(g uuid, p_day date) returns table (members integer, finished integer)
+language sql stable security definer set search_path = public as $$
+  select (select count(*)::integer from public.group_members m where m.group_id = g),
+    (select count(*)::integer from public.group_members m join public.daily_status d on d.user_id = m.user_id
+      where m.group_id = g and d.day = p_day and d.done_count = 3)
+  where public.is_group_member(g);
+$$;
+
+revoke all on function public.in_group(uuid, uuid), public.is_group_member(uuid), public.is_group_leader(uuid), public.can_see_prayer(uuid), public.open_prayer_count(), public.group_count(uuid), public.create_group(text, text), public.peek_group(text), public.join_group(text, text), public.new_group_code(uuid), public.group_today(uuid, date) from public, anon;
+grant execute on function public.is_group_member(uuid), public.is_group_leader(uuid), public.can_see_prayer(uuid), public.open_prayer_count(), public.create_group(text, text), public.peek_group(text), public.join_group(text, text), public.new_group_code(uuid), public.group_today(uuid, date) to authenticated;

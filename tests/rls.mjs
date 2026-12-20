@@ -74,4 +74,55 @@ let longReport = ''; try { await db.query(`insert into public.problem_reports (m
 ok(/check constraint|violates/.test(longReport), 'problem report length is limited');
 ok(/permission denied/.test((await as(A, `select * from public.problem_reports`)).error || ''), 'signed-in user cannot read problem reports');
 ok(!(await as(A, `insert into public.problem_reports (message) values ('Sync failed')`)).error, 'signed-in user can send a problem report');
+// small groups: A leads, B and C join; D is an outsider
+await db.exec('reset role');
+const gid = (await as(A, `select public.create_group('Youth group', 'Ann') as id`)).rows?.[0]?.id;
+ok(!!gid, 'A creates a group');
+const joinCode = (await as(A, `select join_code from public.groups where id = $1`, [gid])).rows?.[0]?.join_code;
+ok(/^[0-9A-F]{8}$/.test(joinCode || ''), 'members see the join code');
+ok((await as(D, `select * from public.groups`)).rows?.length === 0, 'outsider cannot list groups');
+const gpeek = (await as(B, `select * from public.peek_group($1)`, [joinCode.toLowerCase()])).rows?.[0];
+ok(gpeek?.name === 'Youth group' && gpeek.members === 1 && gpeek.status === 'ok', 'peek shows name and size', JSON.stringify(gpeek));
+ok(!(await as(B, `select public.join_group($1, 'Ben')`, [joinCode])).error, 'B joins with the code');
+ok(/already in this group/.test((await as(B, `select public.join_group($1, 'Ben')`, [joinCode])).error || ''), 'cannot join twice');
+ok(!(await as(C, `select public.join_group($1, 'Cy')`, [joinCode])).error, 'C joins');
+ok((await as(B, `select display_name from public.group_members where group_id = $1`, [gid])).rows?.length === 3, 'members see each other');
+ok((await as(D, `select * from public.group_members`)).rows?.length === 0, 'outsider sees no members');
+ok(/permission denied/.test((await as(B, `insert into public.group_members (group_id, user_id) values ($1, $2)`, [gid, D])).error || ''), 'cannot add members directly');
+ok((await as(B, `update public.groups set name = 'Mine' where id = $1 returning id`, [gid])).rows?.length === 0, 'member cannot rename the group');
+await as(B, `insert into public.daily_status (user_id, day, done_count) values ($1, '2026-12-20', 3)`, [B]);
+await as(C, `insert into public.daily_status (user_id, day, done_count) values ($1, '2026-12-20', 1)`, [C]);
+const today = (await as(C, `select * from public.group_today($1, '2026-12-20')`, [gid])).rows?.[0];
+ok(today?.members === 3 && today.finished === 1, 'group sees a count of who finished', JSON.stringify(today));
+ok((await as(D, `select * from public.group_today($1, '2026-12-20')`, [gid])).rows?.length === 0, 'outsider gets no group count');
+ok((await as(C, `select * from public.daily_status where user_id = $1`, [B])).rows?.length === 0, 'group members cannot read each other’s scores');
+// shared prayer requests
+const gpr = await as(B, `insert into public.shared_prayers (owner, owner_name, group_id, body) values ($1, 'Ben', $2, 'Exam on Friday') returning id`, [B, gid]); const gp = gpr.rows?.[0]?.id;
+ok(!!gp, 'B shares a request with the group');
+ok((await as(C, `select body from public.shared_prayers where id = $1`, [gp])).rows?.[0]?.body === 'Exam on Friday', 'group member reads it');
+ok((await as(D, `select * from public.shared_prayers where id = $1`, [gp])).rows?.length === 0, 'outsider cannot read it');
+ok(/row-level security/.test((await as(D, `insert into public.shared_prayers (owner, group_id, body) values ($1, $2, 'x')`, [D, gid])).error || ''), 'outsider cannot post to the group');
+ok(/row-level security/.test((await as(C, `insert into public.shared_prayers (owner, body) values ($1, 'x')`, [B])).error || ''), 'cannot post as someone else');
+ok(!(await as(C, `insert into public.prayer_support (prayer_id, user_id) values ($1, $2)`, [gp, C])).error, 'C taps praying');
+ok(/row-level security/.test((await as(B, `insert into public.prayer_support (prayer_id, user_id) values ($1, $2)`, [gp, B])).error || ''), 'cannot pray-tap your own request');
+ok(/row-level security/.test((await as(D, `insert into public.prayer_support (prayer_id, user_id) values ($1, $2)`, [gp, D])).error || ''), 'outsider cannot pray-tap');
+ok((await as(B, `select user_id from public.prayer_support where prayer_id = $1`, [gp])).rows?.length === 1, 'owner sees who is praying');
+ok((await as(C, `update public.shared_prayers set answered = true where id = $1 returning id`, [gp])).rows?.length === 0, 'only the owner marks it answered');
+ok((await as(B, `update public.shared_prayers set answered = true where id = $1 returning id`, [gp])).rows?.length === 1, 'owner marks it answered');
+ok(/permission denied/.test((await as(B, `update public.shared_prayers set body = 'changed' where id = $1`, [gp])).error || ''), 'body cannot be edited after sharing');
+// partner requests: A and C are partners; D is A's partner too; B is not (ended earlier)
+const pp = (await as(A, `insert into public.shared_prayers (owner, owner_name, body) values ($1, 'Ann', 'My mom’s surgery') returning id`, [A])).rows?.[0]?.id;
+ok((await as(C, `select * from public.shared_prayers where id = $1`, [pp])).rows?.length === 1, 'partner reads a partner request');
+ok((await as(B, `select * from public.shared_prayers where id = $1`, [pp])).rows?.length === 0, 'ex-partner and group member cannot read a partner-only request');
+for (let i = 0; i < 9; i += 1) await as(A, `insert into public.shared_prayers (owner, body) values ($1, 'r')`, [A]);
+ok(/row-level security/.test((await as(A, `insert into public.shared_prayers (owner, body) values ($1, 'one too many')`, [A])).error || ''), 'at most 10 open shared requests');
+// leaving
+ok(/row-level security|0/.test(String((await as(A, `delete from public.group_members where user_id = $1 and group_id = $2 returning user_id`, [A, gid])).rows?.length ?? 'err')), 'leader cannot leave (ends the group instead)');
+ok((await as(C, `delete from public.group_members where user_id = $1 and group_id = $2 returning user_id`, [C, gid])).rows?.length === 1, 'C leaves');
+ok((await as(C, `select * from public.shared_prayers where id = $1`, [gp])).rows?.length === 0, 'after leaving, C no longer reads group requests');
+ok((await as(B, `delete from public.group_members where user_id = $1 and group_id = $2 returning user_id`, [A, gid])).rows?.length === 0, 'member cannot remove the leader');
+const newCode = (await as(A, `select public.new_group_code($1) as code`, [gid])).rows?.[0]?.code;
+ok(newCode && newCode !== joinCode && /only the group leader/i.test((await as(B, `select public.new_group_code($1)`, [gid])).error || ''), 'leader can reset the code, members cannot');
+ok((await as(A, `delete from public.groups where id = $1 returning id`, [gid])).rows?.length === 1, 'leader ends the group');
+ok((await as(B, `select * from public.shared_prayers where id = $1`, [gp])).rows?.length === 1 ? false : true, 'ending a group removes its requests');
 console.log(fails ? `${fails} FAILED` : 'ALL PASS');

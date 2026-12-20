@@ -17,7 +17,7 @@ globalThis.Deno = { env: { get: k => env[k] }, serve: fn => { handler = fn; } };
 await import(join(dir, 'coach.mjs'));
 const calls = []; let gemini = 200, groq = 200;
 globalThis.fetch = async (url, init) => {
-  calls.push(String(url)); const body = JSON.parse(init.body);
+  calls.push(String(url)); const body = JSON.parse(init.body); globalThis.lastBody = body;
   if (String(url).includes('groq')) {
     if (groq !== 200) return new Response('{}', { status: groq });
     const content = body.response_format ? '{"cards":[{"front":"Q groq","back":"A"}]}' : 'Hi from Groq';
@@ -38,6 +38,9 @@ calls.length = 0; r = await handler(req(cards)); j = await r.json();
 ok(j.cards?.[0]?.front === 'Q gemini' && calls.length === 1 && calls[0].includes('generativelanguage'), 'flashcards go to Gemini', JSON.stringify(j));
 gemini = 429; calls.length = 0; r = await handler(req(cards)); j = await r.json();
 ok(j.cards?.[0]?.front === 'Q groq', 'Gemini limit reached: flashcards fall back to Groq', JSON.stringify(j));
+calls.length = 0; r = await handler(req({ task: 'weekly', summary: 'Daily Three: all three done on 5 of 7 days.' })); j = await r.json();
+ok(j.reply === 'Hi from Groq' && calls.length === 1 && calls[0].includes('groq') && /end-of-week note/.test(JSON.stringify(lastBody)), 'weekly note goes to Groq with the weekly prompt', JSON.stringify(calls));
+r = await handler(req({ task: 'weekly', summary: '' })); ok(r.status === 400, 'weekly note needs counts', r.status);
 groq = 429; r = await handler(req(chat)); ok(r.status === 429, 'Groq limit reached: chat says busy (app uses built-in coach)', r.status);
 r = await handler(req(cards)); ok(r.status === 429, 'both limited: flashcards busy', r.status);
 groq = 200; gemini = 200; delete env.GROQ_API_KEY; env.ANTHROPIC_API_KEY = 'a'; globalThis.claudeReply = 'Hi from Claude';

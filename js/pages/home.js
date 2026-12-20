@@ -7,6 +7,8 @@ import { announceWorkout } from '../workout-habit.js';
 import { celebrate } from '../milestones.js';
 import { mountToday } from '../today.js';
 import { mountPartners } from '../partners.js';
+import { mountWeeklyNote } from '../weekly-note.js';
+import { mountGroups } from '../groups.js';
 
 const verses = [
   ['Trust in the LORD with all thine heart; and lean not unto thine own understanding.', 'Proverbs 3:5'],
@@ -62,6 +64,8 @@ const todayPick = values => values[Math.floor(Date.now() / 864e5) % values.lengt
 export function initHome() {
   mountToday();
   mountPartners();
+  mountWeeklyNote();
+  mountGroups();
   const goalLabels = { faith: 'Faith', fitness: 'Fitness', focus: 'Focus', habits: 'Habits' };
   const renderProfile = () => {
     const profile = getState();
@@ -150,6 +154,12 @@ export function initHome() {
     }));
   }));
 
+  const moreList = $('[data-more-list]');
+  if (moreList) {
+    const hidden = getState().hiddenSections;
+    moreList.textContent = ['coach', 'devotional', 'workout idea', ['challenge', 'challenge'], ['motivation', 'quote'], ['music', 'music']]
+      .filter(item => !Array.isArray(item) || !hidden.includes(item[0])).map(item => (Array.isArray(item) ? item[1] : item)).join(', ');
+  }
   mountNadir($('#nadir'));
   renderRing();
   subscribe(renderRing);

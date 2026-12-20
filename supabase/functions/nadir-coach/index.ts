@@ -37,6 +37,12 @@ const FLASHCARD_PROMPT = `You turn a student's notes into study flashcards for s
 - Skip reminders, logistics, opinions and anything too vague to test.
 - Write 3 to 30 cards, fewer for short notes. Return an empty list if nothing is worth testing.`;
 const MAX_NOTE_CHARS = 12000;
+const WEEKLY_PROMPT = `You are Meridian, the coach inside Alterity, a Christian app for daily faith, fitness, focus and study habits. Write the person's end-of-week note from the weekly counts you are given.
+- 3 to 5 sentences, under 90 words, warm and direct, in plain text with no lists, headings or markdown.
+- Name one real win from the counts, and one pattern (such as a weekday that keeps slipping), without guilt.
+- End with one small, specific step for next week.
+- You may add one short, accurate scripture quote with its reference.
+- Use only numbers that are in the counts. Never invent details about their life.`;
 const CARD_SCHEMA = {
   type: 'object',
   properties: {
@@ -177,6 +183,7 @@ Deno.serve(async request => {
   if (overLimit(user.id)) return Response.json({ error: 'Hourly coaching limit reached.' }, { status: 429, headers });
 
   let body;
+  let weekly = false;
   // Refuse oversized bodies before parsing them.
   if (Number(request.headers.get('content-length') || 0) > 64_000) return Response.json({ error: 'Request too large.' }, { status: 413, headers });
   try { body = await request.json(); } catch { return Response.json({ error: 'Invalid request body.' }, { status: 400, headers }); }
@@ -185,10 +192,16 @@ Deno.serve(async request => {
     if (!text) return Response.json({ error: 'Note text is required.' }, { status: 400, headers });
     return await writeFlashcards(text, headers);
   }
+  if (body?.task === 'weekly') {
+    const summary = typeof body.summary === 'string' ? body.summary.trim().slice(0, MAX_CONTEXT_CHARS) : '';
+    if (!summary) return Response.json({ error: 'Weekly counts are required.' }, { status: 400, headers });
+    body = { messages: [{ role: 'user', content: `My week in Alterity:\n${summary}\n\nWrite my weekly note.` }] };
+    weekly = true;
+  }
   const messages = cleanMessages(body?.messages);
   if (!messages) return Response.json({ error: 'A user message is required.' }, { status: 400, headers });
   const context = typeof body?.context === 'string' ? body.context.slice(0, MAX_CONTEXT_CHARS) : '';
-  const system = context ? `${SYSTEM_PROMPT}\n\nThe person's Alterity progress right now (their own data):\n${context}` : SYSTEM_PROMPT;
+  const system = weekly ? WEEKLY_PROMPT : context ? `${SYSTEM_PROMPT}\n\nThe person's Alterity progress right now (their own data):\n${context}` : SYSTEM_PROMPT;
 
   const useGroq = Boolean(Deno.env.get('GROQ_API_KEY'));
   if (!useGroq && !Deno.env.get('ANTHROPIC_API_KEY')) return Response.json({ error: 'Coach is not configured.' }, { status: 500, headers });

@@ -38,7 +38,7 @@ nav a[aria-current=page]{color:var(--ink);background:linear-gradient(135deg,var(
 button,.btn{background:linear-gradient(135deg,var(--gold),var(--gold2));color:var(--ink);border:0;border-radius:10px;padding:.6rem 1.15rem;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block;margin:.2rem .3rem .2rem 0;box-shadow:0 4px 14px var(--glow);transition:transform .15s,box-shadow .2s}
 button:hover,.btn:hover{transform:translateY(-2px);box-shadow:0 8px 22px var(--glow)}
 button:active{transform:translateY(0)}
-button.ghost{background:transparent;color:var(--text);border:1px solid var(--line);box-shadow:none}
+button.ghost,.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line);box-shadow:none}
 button.ghost:hover{border-color:var(--gold);color:var(--gold2)}
 button.ghost[aria-pressed=true]{border-color:var(--gold);color:var(--gold2);background:var(--glow)}
 button.danger{background:#a8281c;color:#fff;box-shadow:none;font-weight:700}
@@ -1343,3 +1343,29 @@ section[data-folded]{padding-bottom:.4rem}
 .report-details summary{cursor:pointer;font-size:.9rem}
 .report-preview{max-height:12rem;overflow:auto;font-size:.75rem;white-space:pre-wrap;word-break:break-word;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.6rem}
 .invite-dialog .partner-link{width:100%;margin:.3rem 0 .2rem}
+/* Bible reading plans */
+.bible-plan{grid-column:1/-1}
+.bible-plan-pick select{width:100%;margin:.3rem 0}
+.bible-progress{height:8px;border-radius:999px;background:var(--line);overflow:hidden;margin:.4rem 0}
+.bible-progress span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--gold),var(--gold2));min-width:4px}
+.bible-actions{justify-content:flex-start;flex-wrap:wrap}
+/* Today: morning and evening strip */
+.today-moment{margin:.6rem 0 .2rem;padding:.7rem .8rem;border:1px dashed var(--line);border-radius:14px}
+.today-moment .eyebrow{margin:0 0 .3rem}
+.today-moment p{margin:.2rem 0}
+.today-moment-form{align-items:center;gap:.4rem;margin:.3rem 0}
+.today-moment-form label{flex-basis:100%;font-size:.92rem}
+.today-moment-form input{flex:1;min-width:0}
+/* Groups */
+.group-list{list-style:none;margin:.4rem 0;padding:0;display:grid;gap:.7rem}
+.group{padding:.75rem .8rem;border:1px solid var(--line);border-radius:14px}
+.group-head{display:flex;align-items:center;gap:.5rem;justify-content:space-between}
+.group-score{margin:.3rem 0 0}
+.group-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .8rem;margin-top:.4rem}
+.group-start{margin-top:.6rem}
+/* Shared prayer requests */
+.shared-list{list-style:none;margin:.6rem 0 0;padding:0;display:grid;gap:.6rem}
+.shared-prayer{padding:.65rem .75rem;border:1px solid var(--line);border-radius:12px}
+.shared-prayer.is-answered{opacity:.8}
+.shared-meta{display:block;color:var(--muted);font-size:.86rem;margin-bottom:.2rem}
+.shared-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .8rem;margin-top:.35rem}

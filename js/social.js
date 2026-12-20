@@ -1,0 +1,60 @@
+// Shared by partners, groups and shared prayer requests: the signed-in account (if any) and the
+// day's Daily Three score that partners and groups read. Guests never load the account library.
+import { mayHaveSession, supabaseConfigured } from './config.js';
+import { getDayKey, getState } from './store.js';
+import { isDone } from './daily-three.js';
+
+let ready = null;
+/** Resolves to { client, user } when signed in, otherwise null. */
+export function socialSession() {
+  if (!supabaseConfigured || !mayHaveSession()) return Promise.resolve(null);
+  ready ||= import('./auth.js').then(async auth => {
+    const { data: { session } } = await auth.supabase.auth.getSession();
+    return session?.user ? { client: auth.supabase, user: session.user } : null;
+  }).catch(() => null);
+  return ready;
+}
+
+export function displayName(user) {
+  return (getState().name || user?.user_metadata?.display_name || user?.email?.split('@')[0] || '').trim().slice(0, 40);
+}
+
+let lastPublished = '';
+export const resetPublished = () => { lastPublished = ''; };
+/** Saves today's score (like 2/3 and which areas) once per change. Returns true when something was written. */
+export async function publishStatus(client, user) {
+  if (!client || !user) return false;
+  const state = getState();
+  const day = getDayKey();
+  const areas = state.dailyPicks.filter(area => isDone(area, state, day));
+  const signature = `${user.id}|${day}|${areas.join(',')}`;
+  if (signature === lastPublished) return false;
+  const { error } = await client.from('daily_status').upsert({ user_id: user.id, day, done_count: areas.length, done_areas: areas, updated_at: new Date().toISOString() }, { onConflict: 'user_id,day' });
+  if (error) return false;
+  lastPublished = signature;
+  return true;
+}
+
+/** Our own copy-link window: Windows' system share sheet can open as a blank black box. */
+export function showLinkDialog({ title, intro, href, note, shareText, h }) {
+  const input = h('input', { type: 'text', readonly: '', value: href, id: 'share-link', class: 'partner-link' });
+  const copy = h('button', { type: 'button' }, 'Copy link');
+  const phone = Boolean(navigator.share) && matchMedia('(pointer: coarse)').matches && !/Windows/i.test(navigator.userAgent);
+  const share = phone ? h('button', { type: 'button', class: 'ghost' }, 'Share…') : null;
+  const close = h('button', { type: 'button', class: 'ghost' }, 'Done');
+  const status = h('p', { class: 'field-note', 'aria-live': 'polite' }, note);
+  const dialog = h('dialog', { class: 'dialog invite-dialog', 'aria-labelledby': 'share-title' },
+    h('h2', { id: 'share-title' }, title), h('p', {}, intro),
+    h('label', { for: 'share-link' }, 'Link'), input, status,
+    h('div', { class: 'dialog-actions' }, ...[close, share, copy].filter(Boolean)));
+  copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(href); status.textContent = 'Copied. Paste it in a text or group chat.'; copy.textContent = 'Copied ✓'; }
+    catch { input.select(); status.textContent = 'Select the link above and copy it (Ctrl+C, or long-press on a phone).'; }
+  });
+  share?.addEventListener('click', async () => { try { await navigator.share({ title, text: shareText, url: href }); dialog.close(); } catch { /* cancelled */ } });
+  close.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+  input.select();
+}

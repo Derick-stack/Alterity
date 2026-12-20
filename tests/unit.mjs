@@ -93,3 +93,75 @@ test('Daily Three: activity counts automatically, checks count by hand, streak n
   store.toggleDailyCheck('fitness', false);
   assert.equal(three.threeStreak(store.getState()), 1, "today unfinished: yesterday's run still shows");
 });
+
+const bible = await import(new URL('js/bible-plans.js', root));
+const weekly = await import(new URL('js/weekly-note.js', root));
+
+test('Bible plans: every chapter once, in order, in the promised number of days', () => {
+  assert.equal(bible.BOOKS.reduce((sum, [, count]) => sum + count, 0), 1189);
+  const year = bible.planDays('bible-365');
+  assert.equal(year.length, 365);
+  const chapters = year.flat().reduce((sum, [, first, last]) => sum + last - first + 1, 0);
+  assert.equal(chapters, 1189);
+  assert.equal(bible.formatRanges(year[0]), 'Genesis 1–3');
+  assert.equal(bible.planDays('gospels-30').length, 30);
+  assert.equal(bible.formatRanges(bible.planDays('psalms-proverbs-31')[30]), 'Psalms 146–150; Proverbs 31');
+  assert.match(bible.passageUrl([['1 John', 1, 2]]), /search=1%20John%201-2&version=KJV/);
+});
+
+test('Bible plans: a missed day waits, reading marks Faith done on Today', () => {
+  store.clearData();
+  store.update(draft => { draft.biblePlan = { id: 'gospels-30', startDate: dayKey(3), done: { 1: dayKey(3) } }; });
+  const status = bible.planStatus(store.getState().biblePlan, dayKey());
+  assert.equal(status.next, 2, 'next is the first unread day, not the calendar day');
+  assert.equal(status.behind, 3);
+  assert.match(three.suggestion('faith').title, /^Day 2: Matthew/);
+  store.update(draft => { draft.biblePlan.done[2] = dayKey(); });
+  store.markDevotionalRead();
+  assert.equal(three.autoDone('faith', store.getState()), true);
+  store.update(draft => { draft.biblePlan = { id: 'bad id!', startDate: 'x', done: { 1: 'nope' } }; });
+  assert.deepEqual(store.getState().biblePlan, { id: '', startDate: '', done: {} }, 'bad saved data is cleaned');
+});
+
+const fill = (...offsets) => offsets.forEach(offset => ['faith', 'fitness', 'focus'].forEach(area => store.toggleDailyCheck(area, true, dayKey(offset))));
+
+test('streak grace: an empty rest day is skipped, one missed day a month is saved', () => {
+  store.clearData();
+  fill(0, 1, 3, 4);
+  assert.equal(three.threeStreak(store.getState()), 4, 'the saver bridges one missed day');
+  assert.deepEqual(three.streakInfo(store.getState()).saved, [dayKey(2)]);
+  store.clearData();
+  fill(0, 3, 4);
+  assert.equal(three.threeStreak(store.getState()), 1, 'two missed days in a row still end it');
+  store.clearData();
+  const missed = new Date(); missed.setDate(missed.getDate() - 2);
+  store.update(draft => { draft.restDay = missed.getDay(); });
+  fill(0, 1, 3, 5, 6);
+  // Day 2 is the empty rest day (skipped); day 4 uses the month's saver.
+  assert.equal(three.threeStreak(store.getState()), 5, 'rest day does not break the run');
+  assert.equal(three.streakInfo(store.getState()).saved.includes(dayKey(2)), false, 'the rest day does not use the saver');
+});
+
+test('weekly note: counts only, and an offline note for everyone', () => {
+  store.clearData();
+  const end = weekly.weekKey(new Date(2027, 0, 5, 9)); // Tuesday → the Sunday before
+  assert.equal(end, '2027-01-03');
+  assert.equal(weekly.weekKey(new Date(2027, 0, 3, 20)), '2027-01-03');
+  ['2026-12-28', '2026-12-29', '2026-12-30'].forEach(day => ['faith', 'fitness', 'focus'].forEach(area => store.toggleDailyCheck(area, true, day)));
+  store.update(draft => { draft.journal.unshift({ date: '2026-12-29', text: 'SECRET journal text', type: 'evening' }); });
+  const summary = weekly.weekSummary(store.getState(), end);
+  assert.equal(summary.full, 3);
+  assert.deepEqual(summary.emptyDays, ['Thursday', 'Friday', 'Saturday', 'Sunday']);
+  const described = weekly.describeWeek(summary);
+  assert.doesNotMatch(described, /SECRET/);
+  assert.match(described, /3 of 7 days/);
+  assert.match(weekly.localNote(summary), /solid week/);
+});
+
+test('sections can be hidden; unknown names and bad rest days are dropped', () => {
+  store.clearData();
+  store.update(draft => { draft.hiddenSections = ['music', 'nope', 'music']; draft.restDay = 9; draft.tomorrowPlan = { date: 'x', text: 5 }; });
+  assert.deepEqual(store.getState().hiddenSections, ['music']);
+  assert.equal(store.getState().restDay, -1);
+  assert.deepEqual(store.getState().tomorrowPlan, { date: '', text: '' });
+});

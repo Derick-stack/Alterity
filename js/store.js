@@ -4,6 +4,8 @@ const STORAGE_KEY = 'lassitude';
 const SCHEMA_VERSION = 6;
 const listeners = new Set();
 export const DAILY_AREAS = ['faith', 'fitness', 'focus', 'study'];
+// Sections a person can hide in Settings when they never use them.
+export const HIDEABLE = ['music', 'calendar', 'future', 'challenge', 'motivation', 'partners', 'groups'];
 export const THEMES = ['midnight', 'emerald', 'royal', 'ocean', 'sunset', 'rose', 'violet'];
 
 const defaults = () => ({
@@ -41,6 +43,7 @@ const defaults = () => ({
   devotionalRead: {},
   prayer: {},
   faithPlan: { planId: '', startDate: '', completedDays: [] },
+  biblePlan: { id: '', startDate: '', done: {} },
   worshipSeries: { active: '', level: 'standard', progress: {} },
   prayerEntries: [],
   prayerRequests: [],
@@ -60,7 +63,11 @@ const defaults = () => ({
   gardenHistory: [],
   accountSync: { migratedUserId: '', lastSyncedAt: '' },
   plant: 0,
-  chal: {}
+  chal: {},
+  restDay: -1,
+  tomorrowPlan: { date: '', text: '' },
+  hiddenSections: [],
+  weeklyNote: { week: '', text: '', source: '' }
 });
 
 function objectOrEmpty(value) {
@@ -265,6 +272,20 @@ function migrate(value) {
   next.accountSync = { ...defaults().accountSync, ...objectOrEmpty(next.accountSync) };
   next.plant = Number.isFinite(Number(next.plant)) ? Math.max(0, Number(next.plant)) : 0;
   next.chal = objectOrEmpty(next.chal);
+  // Whole-Bible plans: which plan, when it started, and the date each plan day was read.
+  const bible = objectOrEmpty(next.biblePlan);
+  next.biblePlan = {
+    id: typeof bible.id === 'string' && /^[a-z0-9-]{1,30}$/.test(bible.id) ? bible.id : '',
+    startDate: /^\d{4}-\d{2}-\d{2}$/.test(bible.startDate || '') ? bible.startDate : '',
+    done: Object.fromEntries(Object.entries(objectOrEmpty(bible.done)).filter(([day, date]) => /^\d{1,3}$/.test(day) && /^\d{4}-\d{2}-\d{2}$/.test(date || '')))
+  };
+  // One planned rest day a week (0 = Sunday … 6 = Saturday, -1 = none) that never breaks the Daily Three streak.
+  next.restDay = Number.isInteger(next.restDay) && next.restDay >= 0 && next.restDay <= 6 ? next.restDay : -1;
+  next.hiddenSections = [...new Set(arrayOrEmpty(next.hiddenSections).filter(id => HIDEABLE.includes(id)))];
+  const plan = objectOrEmpty(next.tomorrowPlan);
+  next.tomorrowPlan = { date: /^\d{4}-\d{2}-\d{2}$/.test(plan.date || '') ? plan.date : '', text: typeof plan.text === 'string' ? plan.text.slice(0, 120) : '' };
+  const note = objectOrEmpty(next.weeklyNote);
+  next.weeklyNote = { week: typeof note.week === 'string' ? note.week.slice(0, 10) : '', text: typeof note.text === 'string' ? note.text.slice(0, 1200) : '', source: note.source === 'ai' ? 'ai' : note.source === 'local' ? 'local' : '' };
   return next;
 }
 

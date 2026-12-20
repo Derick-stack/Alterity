@@ -4,6 +4,7 @@
 import { getDayKey, getState } from './store.js';
 import { daysUntilTest, dueCount } from './study.js';
 import { estimateMinutes, weeklyPlan } from './workout-plan.js';
+import { formatRanges, planStatus } from './bible-plans.js';
 
 const HABIT_HINTS = {
   faith: /pray|scripture|bible|devotion|worship|church|psalm|gratitude/i,
@@ -44,15 +45,38 @@ export function autoDone(area, state = getState(), day = getDayKey()) {
 export const isDone = (area, state = getState(), day = getDayKey()) => Boolean(state.dailyChecks[day]?.[area]) || autoDone(area, state, day);
 export const doneCount = (state = getState(), day = getDayKey()) => state.dailyPicks.filter(area => isDone(area, state, day)).length;
 
-/** Days in a row (ending today, or yesterday if today isn't finished yet) with all three done. */
-export function threeStreak(state = getState(), today = new Date()) {
+/**
+ * The full-day streak: days in a row (ending today, or yesterday if today isn't finished yet) with all three done.
+ * Two kinds of grace keep one off day from wiping out a long run:
+ *  - the planned rest day (Settings → Profile) is skipped when it's empty, and counts when it's full;
+ *  - one missed day per calendar month is bridged automatically (a "streak saver"), as long as the run
+ *    picks up again on the far side of it. Two misses in a row still end the streak.
+ */
+export function streakInfo(state = getState(), today = new Date()) {
   const date = new Date(today);
   date.setHours(12, 0, 0, 0);
-  if (doneCount(state, getDayKey(date)) < 3) date.setDate(date.getDate() - 1);
+  const full = () => doneCount(state, getDayKey(date)) === 3;
+  if (!full()) date.setDate(date.getDate() - 1);
   let streak = 0;
-  while (streak < 400 && doneCount(state, getDayKey(date)) === 3) { streak += 1; date.setDate(date.getDate() - 1); }
-  return streak;
+  let pending = '';
+  const saved = [];
+  const months = new Set();
+  for (let step = 0; step < 800 && streak < 400; step += 1) {
+    if (full()) {
+      streak += 1;
+      if (pending) { saved.push(pending); pending = ''; }
+    } else if (!(state.restDay >= 0 && date.getDay() === state.restDay)) {
+      const key = getDayKey(date);
+      if (pending || months.has(key.slice(0, 7))) break;
+      months.add(key.slice(0, 7));
+      pending = key;
+    }
+    date.setDate(date.getDate() - 1);
+  }
+  return { streak, saved };
 }
+export const threeStreak = (state = getState(), today = new Date()) => streakInfo(state, today).streak;
+export const isRestDay = (state = getState(), date = new Date()) => state.restDay >= 0 && date.getDay() === state.restDay;
 
 function nextTest(state) {
   const decks = Object.keys(state.studyExams || {})
@@ -65,6 +89,8 @@ function nextTest(state) {
 /** What to do for each area today: a title, a one-line detail and where the button goes. */
 export function suggestion(area, state = getState(), now = new Date()) {
   if (area === 'faith') {
+    const bible = planStatus(state.biblePlan, getDayKey(now));
+    if (bible && !bible.complete) return { title: `Day ${bible.next}: ${formatRanges(bible.ranges)}`, detail: `${bible.plan.title} · about ${bible.plan.minutes} minutes.`, href: 'faith.html#bible-plan', action: 'Read' };
     const plan = state.faithPlan;
     const length = Number(plan.planId) || 0;
     if (length && plan.completedDays.length < length) return { title: `Reading plan · day ${plan.completedDays.length + 1} of ${length}`, detail: 'About 5 minutes of Scripture and a short prayer.', href: 'faith.html', action: 'Read today' };

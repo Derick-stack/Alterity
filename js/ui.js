@@ -150,6 +150,12 @@ export function initFolds(root = document) {
   unfoldTarget(location.hash);
 }
 
+/** Hides every [data-section] block the person switched off in Settings. */
+export function applyHiddenSections(root = document) {
+  const hidden = getState().hiddenSections || [];
+  root.querySelectorAll('[data-section]').forEach(element => { element.hidden = hidden.includes(element.dataset.section); });
+}
+
 export function mountShell() {
   const header = $('#site-header');
   // Six everyday pages stay in the bar; the rest sit under "More" so the header fits on one row.
@@ -162,6 +168,12 @@ export function mountShell() {
     ['start.html', 'Start here', 'start'], ['settings.html', 'Settings', 'settings']
   ];
   const current = location.pathname.split('/').pop() || 'index.html';
+  // Pages switched off in Settings → Sections leave the menu (but stay reachable while you're on them).
+  const hidden = getState().hiddenSections || [];
+  const shown = ([url]) => !hidden.includes(url.replace('.html', '')) || url === current;
+  primaryItems.splice(0, primaryItems.length, ...primaryItems.filter(shown));
+  secondaryItems.splice(0, secondaryItems.length, ...secondaryItems.filter(shown));
+  applyHiddenSections();
   const navLink = ([url, label, symbol]) => h('a', { href: url, ...(url === current ? { 'aria-current': 'page' } : {}) }, icon(symbol), h('span', {}, label));
   if (header) {
     const moreMenu = h('div', { id: 'nav-more-menu', class: 'nav-more-menu' }, secondaryItems.map(navLink));

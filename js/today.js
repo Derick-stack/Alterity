@@ -1,9 +1,15 @@
 // Home's "Today" card: the Daily Three, the full-day streak and the day-complete celebration.
-import { getDayKey, getState, markDayComplete, subscribe, toggleDailyCheck } from './store.js';
-import { AREA_INFO, doneCount, isDone, autoDone, suggestion, threeStreak } from './daily-three.js';
+import { getDayKey, getState, markDayComplete, subscribe, toggleDailyCheck, update } from './store.js';
+import { AREA_INFO, doneCount, isDone, autoDone, isRestDay, streakInfo, suggestion, threeStreak } from './daily-three.js';
 import { $, h, icon, toast } from './ui.js';
 
 const CIRCUMFERENCE = 2 * Math.PI * 15.9;
+
+// Morning and evening: the Today card leads with what fits the time of day.
+// Before noon, prayer and movement; from 5 pm, focus or study, and a short evening wrap-up.
+export const partOfDay = (hour = new Date().getHours()) => (hour >= 4 && hour < 12 ? 'morning' : hour >= 17 || hour < 4 ? 'evening' : 'day');
+const LEAD_ORDER = { morning: ['faith', 'fitness', 'focus', 'study'], day: ['focus', 'study', 'fitness', 'faith'], evening: ['study', 'focus', 'faith', 'fitness'] };
+const shortDay = key => { const [year, month, day] = key.split('-').map(Number); return new Date(year, month - 1, day).toLocaleDateString(undefined, { weekday: 'long' }); };
 
 export function mountToday() {
   const card = $('#today');
@@ -27,7 +33,7 @@ export function mountToday() {
   const render = () => {
     const state = getState();
     const day = getDayKey();
-    const firstOpen = state.dailyPicks.find(area => !isDone(area, state, day));
+    const firstOpen = LEAD_ORDER[partOfDay()].find(area => state.dailyPicks.includes(area) && !isDone(area, state, day));
     list.replaceChildren(...state.dailyPicks.map(area => {
       const info = AREA_INFO[area];
       const done = isDone(area, state, day);
@@ -50,7 +56,11 @@ export function mountToday() {
     const line = $('[data-three-line]');
     if (line) { const [a, b, c] = state.dailyPicks.map(area => AREA_INFO[area].label.toLowerCase()); line.textContent = `One daily routine for ${a}, ${b} and ${c}.`; }
     const count = doneCount(state, day);
-    const streak = threeStreak(state);
+    const { streak, saved } = streakInfo(state);
+    const recentSave = saved.find(key => key >= getDayKey(new Date(Date.now() - 6 * 864e5)));
+    const grace = isRestDay(state) && count < 3
+      ? ' Rest day: your streak is safe today, and anything you do still counts.'
+      : recentSave ? ` Your monthly streak saver covered ${shortDay(recentSave)}.` : '';
     $('[data-today-count]', card).textContent = `${count}/3`;
     $('[data-three-ring]', card).setAttribute('aria-label', `${count} of 3 done today`);
     const arc = $('[data-today-arc]', card);
@@ -59,7 +69,7 @@ export function mountToday() {
     card.classList.toggle('is-complete', count === 3);
     $('[data-today-foot]', card).textContent = count === 3
       ? `Day complete. ${streak > 1 ? `${streak} full days in a row.` : 'Day 1 of a new run. See you tomorrow.'}`
-      : `${3 - count} to go.${streak ? ` Full-day streak: ${streak}.` : ' Small counts: any one action checks it off.'}`;
+      : `${3 - count} to go.${streak ? ` Full-day streak: ${streak}.` : ' Small counts: any one action checks it off.'}${grace}`;
     // Celebrate once, when the third one lands while the page is open (or the first visit after).
     if (count === 3 && !state.dailyDone[day] && (lastCount === null || lastCount < 3)) {
       markDayComplete(day);
@@ -69,6 +79,61 @@ export function mountToday() {
   };
   render();
   subscribe(render);
+  renderMoment(card);
+}
+
+// The strip under the list. Morning: last night's plan for today. Evening: one line about today and
+// the first thing for tomorrow. Rendered on its own so typing isn't wiped when the list re-renders.
+function renderMoment(card) {
+  const box = $('[data-today-moment]', card);
+  if (!box) return;
+  const state = getState();
+  const today = getDayKey();
+  const when = partOfDay();
+  const plan = state.tomorrowPlan;
+  if (when === 'morning') {
+    box.hidden = !(plan.date === today && plan.text);
+    box.replaceChildren(h('p', { class: 'eyebrow' }, 'This morning'), h('p', {}, h('strong', {}, 'Your plan from last night: '), plan.text || ''));
+    return;
+  }
+  if (when !== 'evening') { box.hidden = true; box.replaceChildren(); return; }
+  box.hidden = false;
+  const reflected = state.journal.some(entry => entry.date === today && entry.type === 'evening');
+  const tomorrow = getDayKey(new Date(Date.now() + 864e5));
+  const planned = plan.date === tomorrow && plan.text;
+  const parts = [h('p', { class: 'eyebrow' }, 'This evening')];
+  if (reflected) parts.push(h('p', { class: 'field-note' }, '✓ Today’s reflection saved.'));
+  else {
+    const input = h('input', { type: 'text', id: 'evening-reflection', maxlength: '300', placeholder: 'One good thing, or one thing to do better' });
+    const form = h('form', { class: 'row today-moment-form' }, h('label', { for: 'evening-reflection' }, 'How did today go?'), input, h('button', { class: 'ghost small' }, 'Save'));
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      update(draft => { draft.journal.unshift({ id: `evening-${crypto.randomUUID()}`, date: today, text, type: 'evening' }); });
+      toast('Reflection saved privately.');
+      renderMoment(card);
+    });
+    parts.push(form);
+  }
+  if (planned) parts.push(h('p', { class: 'field-note' }, `✓ Tomorrow starts with: ${plan.text}`));
+  else {
+    const input = h('input', { type: 'text', id: 'tomorrow-plan', maxlength: '120', placeholder: 'e.g. Pray, then finish the essay intro' });
+    const form = h('form', { class: 'row today-moment-form' }, h('label', { for: 'tomorrow-plan' }, 'First thing tomorrow'), input, h('button', { class: 'ghost small' }, 'Plan it'));
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      update(draft => {
+        draft.tomorrowPlan = { date: tomorrow, text };
+        draft.focusTasks.push({ id: `task-${crypto.randomUUID()}`, title: text.slice(0, 120), done: false, createdAt: Date.now() });
+      });
+      toast('Planned. It’ll be on Today in the morning and in your Focus tasks.');
+      renderMoment(card);
+    });
+    parts.push(form);
+  }
+  box.replaceChildren(...parts);
 }
 
 export function showDayComplete(streak) {
