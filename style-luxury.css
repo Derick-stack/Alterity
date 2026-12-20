@@ -1473,7 +1473,7 @@ section[data-folded]{padding-bottom:.4rem}
 .skip-link{position:absolute;left:.75rem;top:-4rem;z-index:1000;padding:.6rem 1rem;border-radius:10px;background:var(--gold);color:var(--ink);font-weight:700;text-decoration:none}
 .skip-link:focus{top:.75rem}
 footer a,footer .link-btn,.today-change,.link-btn{min-height:24px;display:inline-flex;align-items:center}
-input[type=radio],input[type=checkbox]{width:1.25rem;height:1.25rem;min-width:1.25rem}
+input[type=radio],input[type=checkbox]:not(.switch){width:1.25rem;height:1.25rem;min-width:1.25rem}
 input[type=range]{min-height:24px}
 .habit-more{margin-top:.5rem}
 .habit-more>summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;min-height:32px;padding:.15rem .6rem;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-size:.85rem}

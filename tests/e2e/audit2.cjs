@@ -20,6 +20,8 @@ const B = 'http://localhost:8765/';
   // Settings: grace mode, Bible translation, family controls with a PIN
   await p.goto(B + 'settings.html', { waitUntil: 'networkidle' });
   await p.click('#tab-appearance');
+  const pill = await p.locator('#reduce-motion').evaluate(el => { const r = el.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
+  ok(pill[0] >= 48 && pill[1] >= 28, 'switches keep their full pill shape', JSON.stringify(pill));
   await p.click('#grace-mode');
   ok(await p.evaluate(() => document.documentElement.dataset.grace === 'on'), 'grace mode sets data-grace');
   await p.selectOption('#bible-version', 'NIV');
