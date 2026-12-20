@@ -67,6 +67,19 @@ const B = 'http://localhost:8765/';
     ok(wide <= 1, `${page}: no sideways scroll at 320px`, `${wide}px too wide`);
   }
 
+  // Weak signal: after one slow file, the rest come from the cache instead of each waiting 3.5s.
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await p.goto(B + 'habits.html', { waitUntil: 'networkidle' });
+  await p.evaluate(() => navigator.serviceWorker.ready);
+  await p.reload({ waitUntil: 'networkidle' });
+  await ctx.route('**/*', async route => { if (route.request().url().startsWith(B)) await new Promise(r => setTimeout(r, 6000)); route.continue().catch(() => {}); });
+  const started = Date.now();
+  await p.goto(B + 'habits.html', { waitUntil: 'load', timeout: 40000 });
+  await p.waitForSelector('.tabbar, header nav');
+  const took = Date.now() - started;
+  ok(took < 9000, 'slow network: page loads from cache in under 9s', `${took}ms`);
+  await ctx.unrouteAll({ behavior: 'ignoreErrors' });
+
   ok(errs.length === 0, 'no errors', errs.join('|'));
   await b.close(); console.log(fails ? fails + ' FAILED' : 'ALL PASS');
   process.exit(fails ? 1 : 0);
