@@ -196,3 +196,28 @@ test('mastery tests: saved tests are cleaned, broken questions dropped', () => {
   assert.equal(test.questions.length, 1);
   assert.deepEqual(test.mistakes, { misread: 0, forgot: 0, time: 0, concept: 0 });
 });
+
+const planner = await import(new URL('js/build-planner.js', root));
+
+test('goal planner: every build and equipment gives a full week from real exercises', () => {
+  const ids = new Set(library.map(item => item.id));
+  for (const build of Object.keys(planner.BUILDS)) for (const equipment of ['bodyweight', 'dumbbells', 'gym']) for (const days of [2, 3, 4, 6]) {
+    const plan = planner.localPlan({ build, equipment, days, minutes: 45, experience: 'beginner', age: '16-17' }, library);
+    assert.equal(plan.days.length, days, `${build}/${equipment}/${days}`);
+    plan.days.forEach(day => {
+      assert.ok(day.exercises.length >= 3, `${build}/${equipment} ${day.title} has ${day.exercises.length}`);
+      day.exercises.forEach(item => assert.ok(ids.has(item.id), item.id));
+      assert.equal(new Set(day.exercises.map(item => item.id)).size, day.exercises.length, 'no repeats in a day');
+    });
+    if (equipment === 'bodyweight') plan.days.flatMap(day => day.exercises).forEach(item => assert.ok(['Bodyweight', 'Resistance band', 'Outdoors', 'Wall', 'Jump rope'].includes(library.find(entry => entry.id === item.id).equipment), item.id));
+  }
+  const teen = planner.localPlan({ build: 'strength', equipment: 'gym', days: 3, minutes: 60, experience: 'advanced', age: 'under-16' }, library);
+  assert.match(teen.notes[0], /Under 18/);
+  assert.ok(teen.days.flatMap(day => day.exercises).every(item => item.reps >= 8 || item.unit === 'seconds' || item.reps === 12), 'no 5-rep strength sets for under-16s');
+  const vtaper = planner.localPlan({ build: 'v-taper', equipment: 'gym', days: 3, minutes: 45, experience: 'beginner', age: '18-29' }, library);
+  const muscles = vtaper.days[0].exercises.map(item => library.find(entry => entry.id === item.id).muscle);
+  assert.ok(muscles.filter(muscle => ['Back', 'Upper back', 'Shoulders'].includes(muscle)).length >= 3, `V-taper day leans on back and shoulders: ${muscles}`);
+  const program = planner.toProgram(vtaper);
+  assert.deepEqual(program.parts.map(part => part.days[0]), [1, 3, 5]);
+  assert.equal(program.parts[0].exercises[0].length, 6);
+});

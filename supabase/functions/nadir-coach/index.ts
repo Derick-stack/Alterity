@@ -2,6 +2,7 @@
 // - Coach chat: Groq (GROQ_API_KEY) if set, otherwise Claude (ANTHROPIC_API_KEY).
 // - Study tools (flashcards, practice tests, note clean-up): Gemini (GEMINI_API_KEY) if set,
 //   otherwise Groq, otherwise Claude.
+// - Workout plans (height, weight, age): Groq, otherwise Claude. Never Gemini.
 // Coach chats can hold prayers and health details, so they never go to Gemini's free tier, which
 // Google may use to improve its products. Optional GROQ_MODEL / GEMINI_MODEL override the models.
 import Anthropic from 'npm:@anthropic-ai/sdk';
@@ -189,6 +190,41 @@ async function writeQuiz(text: string, difficulty: string, count: number, header
   return Response.json({ questions }, { status: 200, headers });
 }
 
+const PLAN_PROMPT = `You are Meridian, a careful strength coach inside Alterity, a Christian habit app used by teens and adults. Build a weekly training plan that emphasizes the muscles behind the build the person is aiming for.
+- Use ONLY exercise ids from the list you are given; each list entry is "id | muscle | equipment".
+- Build names mean: "v-taper" = broad shoulders and lats with a trim waist (emphasize lats, upper back, side delts; core; some conditioning); "hourglass" = glutes and hips with shoulders and upper back for balance (emphasize glutes, hamstrings, upper back, side delts; core); "athletic" = balanced strength, power and conditioning; "strength" = heavier compound lifts, lower reps; "muscle" = overall size, moderate reps; "toned" = full-body strength with conditioning.
+- Match the days per week, session length, experience and equipment exactly. Each day: 4 to 7 exercises, compound lifts first.
+- Reps: strength 4-6, muscle and most builds 8-12, glute and shoulder isolation 12-15, core in reps or seconds. Rest 60-180 seconds.
+- If the person is under 18: technique-first, moderate weights, no max-effort lifts, and say so in the notes.
+- Never comment on their body or weight, never promise a body shape, and never give calorie targets. Bone structure (shoulder and hip width) is genetic; say training changes proportions over months.
+- "why" is one short sentence for each exercise. "notes" holds 2 to 4 short tips (progression, sleep, protein from normal meals, recovery).`;
+const PLAN_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string' }, summary: { type: 'string' }, notes: { type: 'array', items: { type: 'string' } },
+    days: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, exercises: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, sets: { type: 'integer' }, reps: { type: 'integer' }, unit: { type: 'string', enum: ['reps', 'seconds'] }, rest: { type: 'integer' }, why: { type: 'string' } }, required: ['id', 'sets', 'reps', 'unit', 'rest', 'why'], additionalProperties: false } } }, required: ['title', 'exercises'], additionalProperties: false } }
+  },
+  required: ['title', 'summary', 'notes', 'days'],
+  additionalProperties: false
+};
+const PLAN_SHAPE = '\nReply with JSON only, exactly in this shape: {"title":"","summary":"","notes":[""],"days":[{"title":"","exercises":[{"id":"","sets":3,"reps":10,"unit":"reps","rest":90,"why":""}]}]}';
+
+async function writePlan(profile: string, catalog: string, headers: Record<string, string>) {
+  // Height, weight and age are health details: never sent to Gemini's free tier.
+  const result = await runJSON({ system: PLAN_PROMPT, input: `${profile}\n\nExercise list:\n${catalog}`, schema: PLAN_SCHEMA, shape: PLAN_SHAPE, maxTokens: 6000, gemini: false });
+  if (!result.value) return failure(result.status, 'Workout planning', headers);
+  const plan = result.value;
+  const days = (Array.isArray(plan.days) ? plan.days : []).slice(0, 7).map((day: Record<string, unknown>) => ({
+    title: clip(day?.title, 40) || 'Workout',
+    exercises: (Array.isArray(day?.exercises) ? day.exercises : []).slice(0, 10).filter((item: Record<string, unknown>) => clip(item?.id, 60)).map((item: Record<string, unknown>) => ({
+      id: clip(item.id, 60), sets: Math.min(8, Math.max(1, Number(item.sets) || 3)), reps: Math.min(300, Math.max(1, Number(item.reps) || 10)),
+      unit: item.unit === 'seconds' ? 'seconds' : 'reps', rest: Math.min(300, Math.max(15, Number(item.rest) || 90)), why: clip(item.why, 160)
+    }))
+  })).filter((day: { exercises: unknown[] }) => day.exercises.length);
+  if (!days.length) return failure(502, 'Workout planning', headers);
+  return Response.json({ title: clip(plan.title, 60), summary: clip(plan.summary, 400), notes: (Array.isArray(plan.notes) ? plan.notes : []).slice(0, 5).map(note => clip(note, 200)).filter(Boolean), days }, { status: 200, headers });
+}
+
 const NOTE_ACTIONS: Record<string, string> = {
   organize: 'Reorganize these notes into a clear structure: a title line, "## " headings by topic, and "- " bullet points. Group related ideas, put steps in order, and keep every fact.',
   fix: 'Fix spelling, grammar, punctuation and obvious typos. Expand unclear abbreviations only when the meaning is certain. Keep the structure, wording and every fact otherwise the same.',
@@ -265,6 +301,12 @@ Deno.serve(async request => {
     const difficulty = ['easy', 'medium', 'hard', 'mixed'].includes(body.difficulty) ? body.difficulty : 'mixed';
     const count = Math.min(25, Math.max(5, Number.parseInt(body.count, 10) || 10));
     return await writeQuiz(text, difficulty, count, headers);
+  }
+  if (body?.task === 'plan') {
+    const profile = typeof body.profile === 'string' ? body.profile.trim().slice(0, 800) : '';
+    const catalog = typeof body.catalog === 'string' ? body.catalog.trim().slice(0, 12000) : '';
+    if (!profile || !catalog) return Response.json({ error: 'A profile and exercise list are required.' }, { status: 400, headers });
+    return await writePlan(profile, catalog, headers);
   }
   if (body?.task === 'notes') {
     const text = typeof body.text === 'string' ? body.text.trim().slice(0, MAX_NOTE_CHARS) : '';

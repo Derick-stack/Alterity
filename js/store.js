@@ -67,6 +67,7 @@ const defaults = () => ({
   chal: {},
   restDay: -1,
   tomorrowPlan: { date: '', text: '' },
+  buildProfile: {},
   hiddenSections: [],
   weeklyNote: { week: '', text: '', source: '' }
 });
@@ -298,6 +299,12 @@ function migrate(value) {
   // One planned rest day a week (0 = Sunday … 6 = Saturday, -1 = none) that never breaks the Daily Three streak.
   next.restDay = Number.isInteger(next.restDay) && next.restDay >= 0 && next.restDay <= 6 ? next.restDay : -1;
   next.hiddenSections = [...new Set(arrayOrEmpty(next.hiddenSections).filter(id => HIDEABLE.includes(id)))];
+  const body = objectOrEmpty(next.buildProfile);
+  next.buildProfile = {
+    build: typeof body.build === 'string' ? body.build.slice(0, 20) : '', age: ['under-16', '16-17', '18-29', '30+'].includes(body.age) ? body.age : '',
+    height: typeof body.height === 'string' ? body.height.slice(0, 12) : '', weight: typeof body.weight === 'string' ? body.weight.slice(0, 12) : '',
+    days: Math.min(6, Math.max(2, Number(body.days) || 3)), minutes: [30, 45, 60].includes(Number(body.minutes)) ? Number(body.minutes) : 45
+  };
   const plan = objectOrEmpty(next.tomorrowPlan);
   next.tomorrowPlan = { date: /^\d{4}-\d{2}-\d{2}$/.test(plan.date || '') ? plan.date : '', text: typeof plan.text === 'string' ? plan.text.slice(0, 120) : '' };
   const note = objectOrEmpty(next.weeklyNote);

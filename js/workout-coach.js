@@ -131,7 +131,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     return {
       text: 'Pick a program to equip. I’ll schedule the days, add rest days and set sets, reps and rest for you.',
       node: h('div', { class: 'coach-programs' }, programs.map(program => {
-        const routines = program.parts.map(part => ({ title: part.title, days: part.days, exercises: part.exercises.map(([id, sets, reps, unit = 'reps', rest = unit === 'seconds' ? 20 : 90]) => ({ id, sets, reps, unit, rest })) }));
+        const routines = program.parts.map(part => ({ title: part.title, days: part.days, exercises: part.exercises.map(([id, sets, reps, unit = 'reps', rest = unit === 'seconds' ? 20 : 90, notes = '']) => ({ id, sets, reps, unit, rest, notes })) }));
         const days = [...new Set(program.parts.flatMap(part => part.days))].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
         return h('article', { class: 'coach-program' }, h('strong', {}, program.title), h('span', {}, `${days.map(SHORT_DAY).join(' · ')} · ~${range(routines.map(estimateMinutes))} min`), h('p', {}, program.description), actionButton('Equip', () => equipRoutines(program.title, routines.map(routine => ({ ...routine, programId: program.id })))));
       }))
@@ -209,7 +209,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
       state.workoutRoutines.forEach(routine => { routine.active = false; });
       state.workoutRoutines.push(...routines.map(routine => ({
         id: `routine-${crypto.randomUUID()}`, title: routine.title, days: routine.days, active: true, programId: routine.programId,
-        exercises: routine.exercises.map(item => ({ id: item.id, name: item.name || '', sets: item.sets, reps: item.reps, repRange: item.repRange || '', unit: item.unit || 'reps', weight: item.weight || 0, rest: item.rest ?? 90, notes: '', section: item.section || '' }))
+        exercises: routine.exercises.map(item => ({ id: item.id, name: item.name || '', sets: item.sets, reps: item.reps, repRange: item.repRange || '', unit: item.unit || 'reps', weight: item.weight || 0, rest: item.rest ?? 90, notes: item.notes || '', section: item.section || '' }))
       })));
     });
     if (button) { button.disabled = true; button.textContent = 'Saved ✓'; }
@@ -313,7 +313,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
   if (history.length) history.forEach(item => render(item)); else greet();
 
   function equipProgram(program) {
-    const routines = program.parts.map(part => ({ title: part.title, days: part.days, programId: program.id, exercises: part.exercises.map(([id, sets, reps, unit = 'reps', rest = unit === 'seconds' ? 20 : 90]) => ({ id, sets, reps, unit, rest })) }));
+    const routines = program.parts.map(part => ({ title: part.title, days: part.days, programId: program.id, exercises: part.exercises.map(([id, sets, reps, unit = 'reps', rest = unit === 'seconds' ? 20 : 90, notes = '']) => ({ id, sets, reps, unit, rest, notes })) }));
     return equipRoutines(program.title, routines);
   }
 

@@ -1386,3 +1386,18 @@ section[data-folded]{padding-bottom:.4rem}
 .mastery-dialog select{width:100%;margin-bottom:.5rem}
 .note-tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.5rem;margin:.6rem 0}
 .note-ai-preview{min-height:16rem;width:100%}
+/* Plan for my goal */
+.build-planner fieldset{border:0;padding:0;margin:0 0 .8rem}
+.build-planner legend{font-weight:600;margin-bottom:.4rem}
+.build-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.5rem}
+.build-option{display:grid;grid-template-columns:auto 1fr;gap:.1rem .5rem;align-items:center;padding:.6rem .7rem;border:1px solid var(--line);border-radius:12px;cursor:pointer}
+.build-option small{grid-column:2;color:var(--muted)}
+.build-option:has(input:checked){border-color:var(--gold);background:color-mix(in srgb,var(--gold) 10%,transparent)}
+.planner-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));gap:.5rem .8rem}
+.planner-field input,.planner-field select{width:100%}
+.planner-result{margin-top:1rem}
+.planner-day{border:1px solid var(--line);border-radius:12px;padding:.5rem .8rem;margin:.4rem 0}
+.planner-day summary{cursor:pointer;font-weight:600}
+.planner-day ul{margin:.4rem 0;padding-left:1.1rem}
+.planner-day small{display:block;color:var(--muted)}
+.planner-notes{color:var(--muted);font-size:.92rem}
