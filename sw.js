@@ -1,7 +1,7 @@
 // Offline support. Network first, so a fresh deploy is picked up on the next
 // load; the cache is used when the network fails or takes over 3.5s, and serves images first. Bump VERSION when the
 // file list below changes.
-const VERSION = 'lassitude-v16';
+const VERSION = 'lassitude-v17';
 const PRECACHE = [
   './',
   '404.html',
@@ -92,6 +92,7 @@ self.addEventListener('activate', event => {
     .then(() => self.clients.claim()));
 });
 
+let slowUntil = 0; // set when the network is slow; see the fetch handler
 const STATIC = /\.(?:png|jpe?g|webp|svg|ico|woff2?|ttf)$/i;
 const remember = (request, response) => {
   if (response.ok && response.type === 'basic') {
@@ -123,17 +124,21 @@ self.addEventListener('fetch', event => {
   }
   // Pages, scripts and styles: no-cache asks the server whether the file changed (a cheap 304 when it
   // hasn't), so a deploy shows up on the next visit. On a weak signal, give up after 3.5 seconds and
-  // use the saved copy; the network answer still refreshes the cache when it arrives.
+  // use the saved copy. Scripts import each other in rounds, so once one request is that slow, the
+  // next 30 seconds answer straight from the cache instead of making every round wait again. The
+  // network answer still refreshes the cache when it arrives.
   event.respondWith(new Promise(resolve => {
     let settled = false;
-    const network = fetch(request, { cache: 'no-cache' }).then(response => remember(request, response));
-    const timer = setTimeout(async () => {
-      const cached = await caches.match(request, { ignoreSearch: request.mode === 'navigate' });
-      if (cached && !settled) { settled = true; resolve(cached); }
-    }, 3500);
-    network.then(response => { clearTimeout(timer); if (!settled) { settled = true; resolve(response); } })
-      .catch(async () => { clearTimeout(timer); if (!settled) { settled = true; resolve(await fromCache(request)); } });
+    const answer = response => { if (!settled && response) { settled = true; resolve(response); } };
+    const network = fetch(request, { cache: 'no-cache' }).then(response => { slowUntil = 0; return remember(request, response); });
     event.waitUntil(network.catch(() => {}));
+    const cachedCopy = caches.match(request, { ignoreSearch: request.mode === 'navigate' });
+    const timer = setTimeout(async () => {
+      slowUntil = Date.now() + 30000;
+      answer(await cachedCopy);
+    }, Date.now() < slowUntil ? 0 : 3500);
+    network.then(response => { clearTimeout(timer); answer(response); })
+      .catch(async () => { clearTimeout(timer); answer(await fromCache(request)); });
   }));
 });
 
