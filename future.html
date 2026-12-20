@@ -26,15 +26,21 @@
 <link rel="stylesheet" href="style-luxury.css">
 <script type="module" src="js/app.js"></script>
 <link rel="modulepreload" href="js/pages/future.js">
+<link rel="modulepreload" href="js/vision.js">
+<link rel="modulepreload" href="js/momentum.js">
 </head>
 <body data-page="futurePage">
 <header id="site-header"></header>
 <main class="wrap">
-<section class="hero"><h1>Future</h1><p>Name what you’re working toward and mark your milestones.</p></section>
+<section class="hero"><h1>Future</h1><p>Name what you’re working toward, commit to it, and plan it backward to this week.</p></section>
 <div class="grid">
 <section class="card"><h2>Goals</h2><form id="goalForm" class="row"><label for="g">New goal, e.g. Run a 5k</label><input type="text" id="g"><label for="goalDue">Due date (optional)</label><input type="date" id="goalDue"><button>Add</button></form><ul class="list" id="goalList"></ul></section>
 <section class="card"><h2>Milestones</h2><form id="mileForm" class="row"><label for="m">Milestone reached</label><input type="text" id="m"><button>Log</button></form><ul class="list" id="mileList"></ul></section>
-<section class="card"><h2>Vision board</h2><form id="visionForm" class="row"><label for="v">Something you’re aiming for</label><input type="text" id="v"><button>Add</button></form><ul class="list" id="visionList"></ul></section>
+</div>
+<section class="workout-section vision-section" id="vision"><div class="section-heading"><div><p class="eyebrow">Living vision board</p><h2>Vision board</h2></div></div><p class="field-note">Dreams start as outlines. Commit to one, plan it backward to a 20-minute habit, and its card fills with colour as your momentum builds.</p><form id="visionForm" class="row"><label for="v">Something you’re aiming for</label><input type="text" id="v" maxlength="120" placeholder="e.g. Run a half marathon"><button>Add</button></form><div id="vision-board" class="vision-board" aria-live="polite"></div></section>
+<div class="grid">
+<section class="card vision-review" id="vision-review" hidden></section>
+<section class="card future-letter" id="future-letter"></section>
 </div>
 </main>
 </body>

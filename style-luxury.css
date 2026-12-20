@@ -38,7 +38,7 @@ nav a[aria-current=page]{color:var(--ink);background:linear-gradient(135deg,var(
 button,.btn{background:linear-gradient(135deg,var(--gold),var(--gold2));color:var(--ink);border:0;border-radius:10px;padding:.6rem 1.15rem;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block;margin:.2rem .3rem .2rem 0;box-shadow:0 4px 14px var(--glow);transition:transform .15s,box-shadow .2s}
 button:hover,.btn:hover{transform:translateY(-2px);box-shadow:0 8px 22px var(--glow)}
 button:active{transform:translateY(0)}
-button.ghost{background:transparent;color:var(--text);border:1px solid var(--line);box-shadow:none}
+button.ghost,.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line);box-shadow:none}
 button.ghost:hover{border-color:var(--gold);color:var(--gold2)}
 button.ghost[aria-pressed=true]{border-color:var(--gold);color:var(--gold2);background:var(--glow)}
 button.danger{background:#a8281c;color:#fff;box-shadow:none;font-weight:700}
@@ -1343,3 +1343,126 @@ section[data-folded]{padding-bottom:.4rem}
 .report-details summary{cursor:pointer;font-size:.9rem}
 .report-preview{max-height:12rem;overflow:auto;font-size:.75rem;white-space:pre-wrap;word-break:break-word;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.6rem}
 .invite-dialog .partner-link{width:100%;margin:.3rem 0 .2rem}
+/* Bible reading plans */
+.bible-plan{grid-column:1/-1}
+.bible-plan-pick select{width:100%;margin:.3rem 0}
+.bible-progress{height:8px;border-radius:999px;background:var(--line);overflow:hidden;margin:.4rem 0}
+.bible-progress span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--gold),var(--gold2));min-width:4px}
+.bible-actions{justify-content:flex-start;flex-wrap:wrap}
+/* Today: morning and evening strip */
+.today-moment{margin:.6rem 0 .2rem;padding:.7rem .8rem;border:1px dashed var(--line);border-radius:14px}
+.today-moment .eyebrow{margin:0 0 .3rem}
+.today-moment p{margin:.2rem 0}
+.today-moment-form{align-items:center;gap:.4rem;margin:.3rem 0}
+.today-moment-form label{flex-basis:100%;font-size:.92rem}
+.today-moment-form input{flex:1;min-width:0}
+/* Groups */
+.group-list{list-style:none;margin:.4rem 0;padding:0;display:grid;gap:.7rem}
+.group{padding:.75rem .8rem;border:1px solid var(--line);border-radius:14px}
+.group-head{display:flex;align-items:center;gap:.5rem;justify-content:space-between}
+.group-score{margin:.3rem 0 0}
+.group-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .8rem;margin-top:.4rem}
+.group-start{margin-top:.6rem}
+/* Shared prayer requests */
+.shared-list{list-style:none;margin:.6rem 0 0;padding:0;display:grid;gap:.6rem}
+.shared-prayer{padding:.65rem .75rem;border:1px solid var(--line);border-radius:12px}
+.shared-prayer.is-answered{opacity:.8}
+.shared-meta{display:block;color:var(--muted);font-size:.86rem;margin-bottom:.2rem}
+.shared-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .8rem;margin-top:.35rem}
+/* Mastery tests */
+.mastery-list{list-style:none;margin:.6rem 0 0;padding:0;display:grid;gap:.6rem}
+.mastery-item{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.5rem;padding:.7rem .8rem;border:1px solid var(--line);border-radius:12px}
+.mastery-item small{display:block;color:var(--muted)}
+.mastery-item .mastery-score{color:var(--gold2)}
+.mastery-actions{display:flex;align-items:center;gap:.6rem}
+.mistake-radar{margin-top:1rem}
+.mistake-radar ul{list-style:none;padding:0;margin:.4rem 0;display:grid;gap:.35rem}
+.mistake-radar li{display:grid;grid-template-columns:minmax(8rem,12rem) 1fr 2rem;align-items:center;gap:.6rem;font-size:.92rem}
+.radar-bar{height:8px;border-radius:999px;background:var(--line);overflow:hidden}
+.radar-bar i{display:block;height:100%;background:var(--gold);border-radius:999px}
+.why-missed{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin:.5rem 0}
+.why-missed>span{flex-basis:100%;color:var(--muted);font-size:.92rem}
+.mastery-videos ul{list-style:none;padding:0;margin:.3rem 0;display:grid;gap:.3rem}
+.mastery-dialog select{width:100%;margin-bottom:.5rem}
+.note-tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.5rem;margin:.6rem 0}
+.note-ai-preview{min-height:16rem;width:100%}
+/* Plan for my goal */
+.build-planner fieldset{border:0;padding:0;margin:0 0 .8rem}
+.build-planner legend{font-weight:600;margin-bottom:.4rem}
+.build-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.5rem}
+.build-option{display:grid;grid-template-columns:auto 1fr;gap:.1rem .5rem;align-items:center;padding:.6rem .7rem;border:1px solid var(--line);border-radius:12px;cursor:pointer}
+.build-option small{grid-column:2;color:var(--muted)}
+.build-option:has(input:checked){border-color:var(--gold);background:color-mix(in srgb,var(--gold) 10%,transparent)}
+.planner-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));gap:.5rem .8rem}
+.planner-field input,.planner-field select{width:100%}
+.planner-result{margin-top:1rem}
+.planner-day{border:1px solid var(--line);border-radius:12px;padding:.5rem .8rem;margin:.4rem 0}
+.planner-day summary{cursor:pointer;font-weight:600}
+.planner-day ul{margin:.4rem 0;padding-left:1.1rem}
+.planner-day small{display:block;color:var(--muted)}
+.planner-notes{color:var(--muted);font-size:.92rem}
+/* Momentum over streaks */
+.momentum{grid-column:1/-1;display:grid;gap:.3rem}
+.momentum-track{display:block;height:8px;border-radius:999px;background:var(--line);overflow:hidden}
+.momentum-fill{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--gold),var(--gold2));transition:width .5s ease}
+.momentum-label{font-size:.8rem;color:var(--muted)}
+.habit-goal-link,.habit-item>.field-note{grid-column:1/-1;margin:0}
+.habit-floor{border-style:dashed}
+.habit-audit-card{margin:0 0 1rem;border-color:var(--gold)}
+.habit-audit-card h3{margin:.2rem 0 .4rem;font-size:1.05rem}
+.momentum-chart svg{display:block;width:100%;max-width:420px;height:auto;margin-top:.5rem}
+.momentum-grid-line{stroke:var(--line);stroke-width:1}
+.momentum-trace{fill:none;stroke:var(--gold);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.momentum-dot{fill:var(--gold);stroke:var(--bg1);stroke-width:2}
+.momentum-empty{opacity:.45}
+.momentum-1{background:color-mix(in srgb,var(--gold) 25%,var(--bg1))}
+.momentum-2{background:color-mix(in srgb,var(--gold) 50%,var(--bg1))}
+.momentum-3{background:color-mix(in srgb,var(--gold) 75%,var(--bg1))}
+.momentum-4{background:var(--gold);border-color:var(--gold)}
+.goal-habits{display:block;margin:.2rem 0 0 1.8rem;flex-basis:100%}
+@media (prefers-reduced-motion:reduce){.momentum-fill{transition:none}}
+#momentum-grid,#momentum-grid-days{max-width:300px;gap:.2rem}
+/* Study-first calendar */
+.quick-add-bar{display:flex;gap:.5rem;margin:.75rem 0 .25rem}
+.quick-add-bar input{flex:1;min-width:0;margin:0}
+.quick-add-bar button{margin:0}
+.quick-add-preview{min-height:1.2em;margin:0 0 .75rem}
+.study-plan{margin-top:1rem}
+.study-plan .section-heading{flex-wrap:wrap;gap:.75rem}
+.study-time{display:flex;align-items:center;gap:.5rem}
+.study-time label,.study-time select{margin:0}
+.study-plan-list{list-style:none;margin:0;padding:0;display:grid;gap:.6rem}
+.study-plan-item{display:flex;justify-content:space-between;gap:.75rem;align-items:flex-start;padding:.8rem;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.study-plan-item p{margin:.2rem 0 0}
+.study-plan-item.is-tight{border-color:var(--event-deadline)}
+.study-plan-controls{display:flex;gap:.35rem;align-items:center}
+.study-plan-controls select{margin:0;width:auto}
+.study-plan-item{flex-wrap:wrap}.study-plan-item>div:first-child{flex:1 1 220px}
+/* Living vision board */
+.vision-section{margin-top:1.25rem}
+.vision-board{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.9rem;margin-top:1rem}
+.vision-card{--life:0;position:relative;display:flex;flex-direction:column;gap:.35rem;padding:1rem;border-radius:16px;border:1px solid color-mix(in srgb,var(--gold) calc(var(--life) * 100%),var(--line));background:linear-gradient(160deg,color-mix(in srgb,var(--gold) calc(var(--life) * 38%),transparent),var(--card));transition:background .6s ease,border-color .6s ease}
+.vision-card h3{margin:0;color:var(--gold2);font-size:1.1rem}
+.vision-card .eyebrow{margin:0}
+.vision-card p{margin:0}
+.vision-card.is-dream{border-style:dashed;background:transparent}
+.vision-card.is-dream h3{color:var(--text)}
+.vision-card.is-stale{opacity:.6}
+.vision-card.is-stale:focus-within,.vision-card.is-stale:hover{opacity:1}
+.vision-card.is-done{border-color:var(--gold)}
+.vision-why{font-size:.9rem;color:var(--muted)}
+.vision-path{margin:.35rem 0;padding-left:1.2rem;display:grid;gap:.25rem;font-size:.9rem}
+.vision-path strong{color:var(--gold2)}
+.vision-habit{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between;font-size:.9rem}
+.vision-life{font-size:.8rem;padding:.1rem .5rem;border-radius:999px;border:1px solid var(--gold);color:var(--gold2)}
+.vision-stale{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;font-size:.9rem}
+.vision-actions{display:flex;gap:.35rem;flex-wrap:wrap;align-items:center;margin-top:auto;padding-top:.4rem}
+.vision-actions .x{margin-left:auto}
+.vision-review-form fieldset{border:1px solid var(--line);border-radius:12px;padding:.6rem .8rem;margin:0 0 .6rem;display:flex;flex-wrap:wrap;gap:.4rem}
+.vision-review-form legend{font-weight:600;padding:0 .3rem}
+.letter-form textarea{width:100%}
+.letter-sealed{padding:.6rem .8rem;border:1px dashed var(--gold);border-radius:12px;color:var(--muted)}
+.letter-ready{padding:.8rem;border:1px solid var(--gold);border-radius:12px;margin-bottom:.8rem;background:var(--glow)}
+.letter-ready h3{margin:.2rem 0 .5rem;font-size:1rem}
+.letter-body p{margin:.4rem 0}
+@media (prefers-reduced-motion:reduce){.vision-card{transition:none}}

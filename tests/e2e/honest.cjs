@@ -36,7 +36,7 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m); if(!c) fails++;};
   ok(await p.locator('#backup-nudge').isVisible(),'nudge shows after 3 logged days');
   await p.click('[data-dismiss-backup]'); ok(await p.locator('#backup-nudge').isHidden(),'Not now hides it');
   await p.reload(); ok(await p.locator('#backup-nudge').isHidden(),'stays snoozed after reload');
-  await p.evaluate(()=>localStorage.removeItem('lassitude-backup-snooze')); await p.reload(); ok(await p.locator('#backup-nudge').isVisible(),'returns after snooze cleared');
+  await p.evaluate(()=>localStorage.removeItem('lassitude-backup-snooze')); await p.reload({waitUntil:'networkidle'}); ok(await p.locator('#backup-nudge').isVisible(),'returns after snooze cleared');
   await p.goto(B+'settings.html#data'); const [d] = await Promise.all([p.waitForEvent('download'), p.click('#export')]);
   await p.goto(B+'index.html'); ok(await p.locator('#backup-nudge').isHidden(),'hidden after export');
   await p.evaluate(()=>localStorage.removeItem('lassitude-backup-at')); await p.reload({waitUntil:'networkidle'});

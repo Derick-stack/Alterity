@@ -4,6 +4,8 @@ const STORAGE_KEY = 'lassitude';
 const SCHEMA_VERSION = 6;
 const listeners = new Set();
 export const DAILY_AREAS = ['faith', 'fitness', 'focus', 'study'];
+// Sections a person can hide in Settings when they never use them.
+export const HIDEABLE = ['music', 'calendar', 'future', 'challenge', 'motivation', 'partners', 'groups'];
 export const THEMES = ['midnight', 'emerald', 'royal', 'ocean', 'sunset', 'rose', 'violet'];
 
 const defaults = () => ({
@@ -41,6 +43,7 @@ const defaults = () => ({
   devotionalRead: {},
   prayer: {},
   faithPlan: { planId: '', startDate: '', completedDays: [] },
+  biblePlan: { id: '', startDate: '', done: {} },
   worshipSeries: { active: '', level: 'standard', progress: {} },
   prayerEntries: [],
   prayerRequests: [],
@@ -53,6 +56,7 @@ const defaults = () => ({
   studyNotebooks: ['General'],
   studyCards: {},
   studyExams: {},
+  studyTests: [],
   dailyPicks: ['faith', 'fitness', 'focus'],
   dailyChecks: {},
   studyDays: {},
@@ -60,7 +64,16 @@ const defaults = () => ({
   gardenHistory: [],
   accountSync: { migratedUserId: '', lastSyncedAt: '' },
   plant: 0,
-  chal: {}
+  chal: {},
+  restDay: -1,
+  tomorrowPlan: { date: '', text: '' },
+  buildProfile: {},
+  hiddenSections: [],
+  floorLogs: {},
+  futureLetters: [],
+  studyWeights: {},
+  studyPrefs: { time: '16:00' },
+  weeklyNote: { week: '', text: '', source: '' }
 });
 
 function objectOrEmpty(value) {
@@ -116,7 +129,9 @@ function migrate(value) {
       schedule: {
         type: ['daily', 'weekdays', 'weekly'].includes(schedule.type) ? schedule.type : 'daily',
         days: arrayOrEmpty(schedule.days).map(Number).filter(day => Number.isInteger(day) && day >= 0 && day <= 6),
-        target: Math.max(1, Math.min(7, Number.parseInt(schedule.target, 10) || 3))
+        target: Math.max(1, Math.min(7, Number.parseInt(schedule.target, 10) || 3)),
+        floor: typeof schedule.floor === 'string' ? schedule.floor.slice(0, 80) : '',
+        goal: typeof schedule.goal === 'string' ? schedule.goal.slice(0, 80) : ''
       },
       archived: Boolean(item.archived),
       order: Number.isFinite(Number(item.order)) ? Number(item.order) : index
@@ -133,7 +148,24 @@ function migrate(value) {
   next.journal = arrayOrEmpty(next.journal);
   next.goals = arrayOrEmpty(next.goals);
   next.miles = arrayOrEmpty(next.miles);
-  next.vision = arrayOrEmpty(next.vision);
+  const clipText = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
+  next.vision = arrayOrEmpty(next.vision).filter(item => item && typeof item === 'object').map((item, index) => ({
+    ...item,
+    id: typeof item.id === 'string' && item.id ? item.id : `vision-${index}`,
+    title: clipText(item.title || item.t, 120) || 'Vision',
+    committed: Boolean(item.committed),
+    why: clipText(item.why, 200), trade: clipText(item.trade, 200),
+    target: /^\d{4}-\d{2}$/.test(item.target || '') ? item.target : '',
+    area: ['fitness', 'study', 'faith', 'focus', 'other'].includes(item.area) ? item.area : 'other',
+    steps: arrayOrEmpty(item.steps).filter(step => step && typeof step === 'object').slice(0, 8).map(step => ({ when: clipText(step.when, 40), text: clipText(step.text, 200) })).filter(step => step.text),
+    habit: item.habit && typeof item.habit.title === 'string' ? { title: clipText(item.habit.title, 60), floor: clipText(item.habit.floor, 80) } : null,
+    habitId: clipText(item.habitId, 80),
+    reviews: Object.fromEntries(Object.entries(objectOrEmpty(item.reviews)).filter(([week, score]) => /^\d{4}-\d{2}-\d{2}$/.test(week) && [0, 1, 2].includes(score)).slice(-26))
+  }));
+  next.futureLetters = arrayOrEmpty(next.futureLetters).filter(letter => letter && typeof letter.text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(letter.opens || '')).slice(0, 30).map((letter, index) => ({
+    id: typeof letter.id === 'string' && letter.id ? letter.id : `letter-${index}`, text: letter.text.slice(0, 4000),
+    written: /^\d{4}-\d{2}-\d{2}$/.test(letter.written || '') ? letter.written : letter.opens, opens: letter.opens, opened: Boolean(letter.opened)
+  }));
   next.calendarEvents = arrayOrEmpty(next.calendarEvents).map((event, index) => {
     const item = objectOrEmpty(event);
     const recurrence = objectOrEmpty(item.recurrence);
@@ -252,6 +284,21 @@ function migrate(value) {
   next.studyNotebooks = [...new Set(['General', ...arrayOrEmpty(next.studyNotebooks).filter(name => typeof name === 'string' && name.trim()).map(name => name.trim().slice(0, 40)), ...next.studyNotes.map(note => note.notebook)])];
   next.studyCards = objectOrEmpty(next.studyCards);
   // Test dates per deck: { 'Biology': '2027-01-20' }.
+  // Mastery tests: multiple-choice questions, the best full-test score and why questions were missed.
+  const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
+  const REASONS = ['misread', 'forgot', 'time', 'concept'];
+  next.studyTests = arrayOrEmpty(next.studyTests).filter(test => test && typeof test.id === 'string').slice(0, 30).map(test => ({
+    id: test.id.slice(0, 40), title: text(test.title, 80) || 'Practice test', deck: text(test.deck, 40) || 'General',
+    difficulty: ['easy', 'medium', 'hard', 'mixed'].includes(test.difficulty) ? test.difficulty : 'mixed',
+    source: test.source === 'ai' ? 'ai' : 'cards', createdAt: Number(test.createdAt) || Date.now(),
+    best: Math.max(0, Math.min(100, Number(test.best) || 0)), mastered: Boolean(test.mastered), attempts: Math.max(0, Number(test.attempts) || 0),
+    mistakes: Object.fromEntries(REASONS.map(reason => [reason, Math.max(0, Number(test.mistakes?.[reason]) || 0)])),
+    weak: Object.fromEntries(Object.entries(objectOrEmpty(test.weak)).filter(([topic, count]) => topic && Number(count) > 0).slice(0, 40).map(([topic, count]) => [topic.slice(0, 60), Number(count)])),
+    questions: arrayOrEmpty(test.questions).filter(question => question && typeof question.q === 'string' && Array.isArray(question.choices) && question.choices.length === 4 && Number.isInteger(question.answer) && question.answer >= 0 && question.answer < 4).slice(0, 40).map((question, index) => ({
+      id: text(question.id, 40) || `q${index}`, q: text(question.q, 300), choices: question.choices.map(choice => text(String(choice), 200)), answer: question.answer,
+      explain: text(question.explain, 300), topic: text(question.topic, 60), level: ['easy', 'medium', 'hard'].includes(question.level) ? question.level : 'medium'
+    }))
+  })).filter(test => test.questions.length);
   next.studyExams = Object.fromEntries(Object.entries(objectOrEmpty(next.studyExams)).filter(([deck, date]) => typeof deck === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date || '')).slice(0, 100));
   // The Daily Three: which three areas Home asks for, manual check-offs per day, study reviews per day, finished days.
   const picks = arrayOrEmpty(next.dailyPicks).filter(area => DAILY_AREAS.includes(area));
@@ -265,6 +312,29 @@ function migrate(value) {
   next.accountSync = { ...defaults().accountSync, ...objectOrEmpty(next.accountSync) };
   next.plant = Number.isFinite(Number(next.plant)) ? Math.max(0, Number(next.plant)) : 0;
   next.chal = objectOrEmpty(next.chal);
+  // Whole-Bible plans: which plan, when it started, and the date each plan day was read.
+  const bible = objectOrEmpty(next.biblePlan);
+  next.biblePlan = {
+    id: typeof bible.id === 'string' && /^[a-z0-9-]{1,30}$/.test(bible.id) ? bible.id : '',
+    startDate: /^\d{4}-\d{2}-\d{2}$/.test(bible.startDate || '') ? bible.startDate : '',
+    done: Object.fromEntries(Object.entries(objectOrEmpty(bible.done)).filter(([day, date]) => /^\d{1,3}$/.test(day) && /^\d{4}-\d{2}-\d{2}$/.test(date || '')))
+  };
+  // One planned rest day a week (0 = Sunday … 6 = Saturday, -1 = none) that never breaks the Daily Three streak.
+  next.restDay = Number.isInteger(next.restDay) && next.restDay >= 0 && next.restDay <= 6 ? next.restDay : -1;
+  next.studyWeights = Object.fromEntries(Object.entries(objectOrEmpty(next.studyWeights)).filter(([name, weight]) => name && ['quiz', 'test', 'final'].includes(weight)).slice(0, 100));
+  next.studyPrefs = { time: ['07:00', '16:00', '19:00'].includes(next.studyPrefs?.time) ? next.studyPrefs.time : '16:00' };
+  next.floorLogs = Object.fromEntries(Object.entries(objectOrEmpty(next.floorLogs)).filter(([key, day]) => /^\d{4}-\d{2}-\d{2}$/.test(key) && day && typeof day === 'object').map(([key, day]) => [key, Object.fromEntries(Object.entries(day).filter(([, on]) => on === true))]));
+  next.hiddenSections = [...new Set(arrayOrEmpty(next.hiddenSections).filter(id => HIDEABLE.includes(id)))];
+  const body = objectOrEmpty(next.buildProfile);
+  next.buildProfile = {
+    build: typeof body.build === 'string' ? body.build.slice(0, 20) : '', age: ['under-16', '16-17', '18-29', '30+'].includes(body.age) ? body.age : '',
+    height: typeof body.height === 'string' ? body.height.slice(0, 12) : '', weight: typeof body.weight === 'string' ? body.weight.slice(0, 12) : '',
+    days: Math.min(6, Math.max(2, Number(body.days) || 3)), minutes: [30, 45, 60].includes(Number(body.minutes)) ? Number(body.minutes) : 45
+  };
+  const plan = objectOrEmpty(next.tomorrowPlan);
+  next.tomorrowPlan = { date: /^\d{4}-\d{2}-\d{2}$/.test(plan.date || '') ? plan.date : '', text: typeof plan.text === 'string' ? plan.text.slice(0, 120) : '' };
+  const note = objectOrEmpty(next.weeklyNote);
+  next.weeklyNote = { week: typeof note.week === 'string' ? note.week.slice(0, 10) : '', text: typeof note.text === 'string' ? note.text.slice(0, 1200) : '', source: note.source === 'ai' ? 'ai' : note.source === 'local' ? 'local' : '' };
   return next;
 }
 
@@ -364,9 +434,12 @@ export function completeWorkoutHabit(date = getDayKey()) {
   return habit;
 }
 
-export function logHabit(id, status, note = '', date = getDayKey()) {
+export function logHabit(id, status, note = '', date = getDayKey(), { floor = false } = {}) {
   if (!['yes', 'no', 'skip'].includes(status)) return false;
   update(draft => {
+    draft.floorLogs[date] ??= {};
+    if (floor && status === 'yes') draft.floorLogs[date][id] = true;
+    else delete draft.floorLogs[date][id];
     draft.habitLogs[date] ??= {};
     draft.habitLogs[date][id] = { status, note: String(note).slice(0, 500), updatedAt: Date.now(), freeze: false };
     setHabitOnDraft(draft, id, status === 'yes', date);
@@ -377,6 +450,7 @@ export function logHabit(id, status, note = '', date = getDayKey()) {
 export function clearHabitLog(id, date = getDayKey()) {
   return update(draft => {
     if (draft.habitLogs[date]) delete draft.habitLogs[date][id];
+    if (draft.floorLogs[date]) delete draft.floorLogs[date][id];
     if (draft.habits[date]) draft.habits[date][id] = false;
   });
 }

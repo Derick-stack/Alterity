@@ -1,6 +1,7 @@
 import { addCalendarEvent, getDayKey, getState, update, updateCalendarEvent } from '../store.js';
 import { $, $$, confirmDialog, h, saved, toast } from '../ui.js';
 import { addDays, dateKey, dayCodes, fromKey, occursOn, parseICS, routinesForDate, serializeICS, startOfWeek } from '../calendar-utils.js';
+import { STUDY_TIMES, WEIGHTS, guessWeight, parseQuickAdd, planStudy } from '../study-plan.js';
 
 const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const dayLabels = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -13,6 +14,7 @@ export function initCalendar() {
   let cursor = fromKey(getDayKey());
   let view = 'month';
   let selected = getDayKey();
+  let studyPlan = { blocks: [], byDate: {}, summary: [] };
   const grid = $('#calendar-grid');
   const title = $('#calendar-heading');
   const range = $('#calendar-range');
@@ -31,6 +33,7 @@ export function initCalendar() {
   $('#calendar-import-button').addEventListener('click', () => { $('.cal-more').open = false; $('#calendar-import').click(); });
   document.addEventListener('click', event => { const menu = $('.cal-more'); if (menu?.open && !menu.contains(event.target)) menu.open = false; });
   $('#calendar-import').addEventListener('change', importICS);
+  initQuickAdd();
   render();
   scheduleReminders();
 
@@ -41,6 +44,8 @@ export function initCalendar() {
   }
 
   function render() {
+    studyPlan = buildStudyPlan();
+    renderStudyPlan();
     viewButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.calendarView === view)));
     title.textContent = view === 'day' ? cursor.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
     const first = view === 'month' ? startOfWeek(new Date(cursor.getFullYear(), cursor.getMonth(), 1)) : view === 'week' ? startOfWeek(cursor) : cursor;
@@ -82,6 +87,7 @@ export function initCalendar() {
     const item = h('li', { class: `agenda-item type-${event.type}` },
       h('span', { class: 'agenda-time' }, event.time ? formatTime(event.time) : 'All day'),
       h('span', { class: 'agenda-main' }, h('strong', {}, event.title), h('small', {}, `${event.typeLabel || typeLabel(event.type)}${event.recurrence && event.recurrence.frequency !== 'none' ? ' · repeats' : ''}`)));
+    if (event.study) item.append(h('span', { class: 'agenda-actions' }, h('a', { class: 'btn ghost small-btn', href: 'focus.html#study' }, 'Start')));
     if (editable) {
       const edit = h('button', { type: 'button', class: 'ghost small-btn' }, 'Edit');
       edit.addEventListener('click', () => openEventDialog(event.date, event));
@@ -201,7 +207,14 @@ export function initCalendar() {
     const deadlines = state.goals.filter(goal => goal.dueDate === key && !goal.done).map(goal => ({
       id: `goal-${goal.id || goal.title}`, title: goal.title || goal.t || 'Goal deadline', date: key, time: '', type: 'deadline', typeLabel: 'Goal deadline', virtual: true, readOnly: true
     }));
-    return [...plannedWorkouts, ...recurring, ...logs, ...deadlines].sort((left, right) => (left.time || '').localeCompare(right.time || '') || left.title.localeCompare(right.title));
+    const study = (studyPlan.byDate[key] || []).map(block => ({
+      id: `${block.id}-${key}`, title: `${block.kind}: ${block.name}`, date: key, time: block.time, type: 'focus', study: true,
+      typeLabel: `Study block · ${block.minutes} min${block.moved ? ' · moved to fit' : ''}`, virtual: true, readOnly: true
+    }));
+    const tests = Object.entries(state.studyExams).filter(([name, date]) => date === key && !recurring.some(event => event.type === 'deadline' && event.title.toLowerCase() === name.toLowerCase())).map(([name]) => ({
+      id: `exam-${name}-${key}`, title: name, date: key, time: '', type: 'deadline', typeLabel: WEIGHTS[state.studyWeights[name] || guessWeight(name)].label, virtual: true, readOnly: true
+    }));
+    return [...plannedWorkouts, ...recurring, ...logs, ...deadlines, ...study, ...tests].sort((left, right) => (left.time || '').localeCompare(right.time || '') || left.title.localeCompare(right.title));
   }
 
   function openEventDialog(dateKeyValue, existing = null) {
@@ -272,6 +285,94 @@ export function initCalendar() {
     document.body.append(dialog);
     dialog.showModal();
     title.focus();
+  }
+
+  // Your events stay put; the study plan fits around them.
+  function buildStudyPlan() {
+    const state = getState();
+    const busyOn = key => {
+      const date = fromKey(key);
+      return state.calendarEvents.filter(event => occursOn(event, date)).map(event => ({ time: event.time, type: event.type, minutes: event.minutes }));
+    };
+    return planStudy({ exams: state.studyExams, weights: state.studyWeights, busyOn, preferred: state.studyPrefs.time, today: new Date() });
+  }
+
+  function renderStudyPlan() {
+    const panel = $('#study-plan');
+    if (!panel) return;
+    const state = getState();
+    const timeSelect = h('select', { id: 'study-time' }, STUDY_TIMES.map(([value, label]) => h('option', { value, selected: state.studyPrefs.time === value }, label)));
+    timeSelect.addEventListener('change', () => { update(draft => { draft.studyPrefs.time = timeSelect.value; }); toast('Study blocks moved to your best time.'); render(); });
+    const rows = studyPlan.summary.map(item => {
+      const id = `weight-${item.name.replace(/[^a-z0-9]+/gi, '-')}`;
+      const weight = h('select', { id, 'aria-label': `How big is ${item.name}?` }, Object.entries(WEIGHTS).map(([value, info]) => h('option', { value, selected: item.weight === value }, info.label)));
+      weight.addEventListener('change', () => { update(draft => { draft.studyWeights[item.name] = weight.value; }); render(); });
+      const remove = h('button', { type: 'button', class: 'x', 'aria-label': `Remove ${item.name} and its study plan` }, '×');
+      remove.addEventListener('click', () => {
+        const before = { date: state.studyExams[item.name], weight: state.studyWeights[item.name] };
+        update(draft => { delete draft.studyExams[item.name]; delete draft.studyWeights[item.name]; });
+        toast(`${item.name} removed.`, { actionLabel: 'Undo', duration: 5000, onAction: () => { update(draft => { draft.studyExams[item.name] = before.date; if (before.weight) draft.studyWeights[item.name] = before.weight; }); render(); } });
+        render();
+      });
+      const when = fromKey(item.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+      const next = item.next ? `Next: ${item.next.kind.toLowerCase()} ${item.next.date === getDayKey() ? 'today' : fromKey(item.next.date).toLocaleDateString(undefined, { weekday: 'long' })} at ${formatTime(item.next.time)}` : 'No sessions left before the test.';
+      const notes = [
+        `${item.planned} of ${item.wanted} sessions planned`,
+        item.moved ? `${item.moved} moved earlier to fit your week` : '',
+        item.late ? `started late, so ${item.late} skipped` : '',
+        item.lost ? `${item.lost} didn't fit. Free up a slot or start sooner` : ''
+      ].filter(Boolean).join(' · ');
+      return h('li', { class: `study-plan-item${item.lost || item.late ? ' is-tight' : ''}` },
+        h('div', {}, h('strong', {}, item.name), h('span', { class: 'field-note' }, ` · ${when}`), h('p', { class: 'field-note' }, notes), h('p', { class: 'field-note' }, next)),
+        h('div', { class: 'study-plan-controls' }, weight, remove));
+    });
+    panel.replaceChildren(
+      h('div', { class: 'section-heading' }, h('div', {}, h('p', { class: 'eyebrow' }, 'Worked back from your tests'), h('h2', {}, 'Study plan')),
+        h('div', { class: 'study-time' }, h('label', { for: 'study-time' }, 'Best time to study'), timeSelect)),
+      rows.length ? h('ul', { class: 'study-plan-list' }, rows) : h('p', { class: 'empty' }, 'No tests coming up. Type one in the box above, like “Bio test Friday”, or set a test date on a class in Study.'),
+      h('p', { class: 'field-note' }, 'Study blocks fill free slots, skip the 90 minutes after practice or a workout, and move earlier when a day is packed. Your own events never move. At most two blocks a day.'));
+  }
+
+  // Type it the way you'd say it: "Bio test Friday 3pm", "Practice Tue and Thu 4-6pm every week".
+  function initQuickAdd() {
+    const form = $('#quick-add');
+    if (!form) return;
+    const input = $('#quick-add-input');
+    const preview = $('#quick-add-preview');
+    const describe = () => {
+      const parsed = parseQuickAdd(input.value);
+      if (!parsed) { preview.textContent = ''; return null; }
+      const when = fromKey(parsed.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+      const repeat = parsed.repeat === 'daily' ? ' · every day' : parsed.repeat === 'weekly' ? ` · every ${parsed.days.map(code => dayNames[dayCodes.indexOf(code)].slice(0, 3)).join(', ')}` : '';
+      const extra = parsed.exam ? ` · plans ${WEIGHTS[parsed.weight].offsets.length} study sessions` : '';
+      preview.textContent = `${parsed.title} · ${when}${parsed.time ? ` · ${formatTime(parsed.time)}${parsed.minutes ? ` for ${parsed.minutes} min` : ''}` : ''}${repeat} · ${typeLabel(parsed.type)}${extra}`;
+      return parsed;
+    };
+    input.addEventListener('input', describe);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const parsed = describe();
+      if (!parsed) { input.focus(); return; }
+      const state = getState();
+      if (parsed.exam) {
+        // Link to a class when its name is in the text ("Biology quiz" → Biology).
+        const classes = [...new Set([...state.studyNotebooks, ...Object.values(state.studyCards).map(card => card.deck).filter(Boolean)])].filter(name => name !== 'General');
+        const name = classes.find(item => parsed.title.toLowerCase().includes(item.toLowerCase())) || parsed.title;
+        update(draft => { draft.studyExams[name] = parsed.date; draft.studyWeights[name] = parsed.weight; });
+      }
+      if (parsed.time || !parsed.exam) {
+        addCalendarEvent({
+          title: parsed.title, date: parsed.date, time: parsed.time || '09:00', type: parsed.type, minutes: parsed.minutes || undefined,
+          recurrence: { frequency: parsed.repeat, interval: 1, days: parsed.repeat === 'weekly' ? parsed.days : [], until: '' }, reminder: false, remindedFor: ''
+        });
+      }
+      selected = parsed.date;
+      cursor = fromKey(parsed.date);
+      input.value = '';
+      preview.textContent = '';
+      saved(parsed.exam ? `${parsed.title} added, with a study plan.` : `${parsed.title} added.`);
+      render();
+    });
   }
 
   function exportICS() {

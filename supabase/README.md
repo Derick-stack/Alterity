@@ -92,6 +92,15 @@ supabase functions deploy notify-cheer
 
 The function only sends for a cheer the signed-in sender saved in the last 5 minutes, at most once per cheer, and only to their partner's own devices. Until it is deployed, cheers still show on the Partners card.
 
+### Groups and shared prayer requests
+
+Also in `schema.sql`; re-run it, nothing to deploy. A group has up to 12 members and each person can be in 3.
+
+- `groups`, `group_members`: readable only by members. People join only through `peek_group` and `join_group` with an 8-character code; leaders can rename, reset the code with `new_group_code`, remove members or end the group.
+- `group_today`: a count of members who finished their Daily Three on a day. Members never read each other's `daily_status` rows.
+- `shared_prayers`: the owner plus their partners (`group_id` null) or that group's members. At most 10 open requests per person; the text can't be edited after sharing.
+- `prayer_support`: "Praying" taps, only on requests you can see and not your own.
+
 ## 7. Free AI: Groq for the coach, Gemini for flashcards
 
 Meridian's AI replies and "Improve with AI" flashcards both run in the `nadir-coach` function. It picks a service by which secrets are set (Edge Functions → Secrets):

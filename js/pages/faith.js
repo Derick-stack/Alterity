@@ -1,5 +1,7 @@
 import { getDayKey, getState, markDevotionalRead, update } from '../store.js';
 import { $, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
+import { mountSharedPrayers } from '../shared-prayers.js';
+import { BIBLE_PLANS, formatRanges, passageUrl, planStatus } from '../bible-plans.js';
 
 export function initFaith() {
   let readings = [];
@@ -13,6 +15,8 @@ export function initFaith() {
   $('#scripture-card-form').addEventListener('submit', addScriptureCard);
   $('#gratitude-form').addEventListener('submit', addGratitude);
   renderPlan();
+  renderBiblePlan();
+  mountSharedPrayers();
   renderPrayerEntries();
   renderPrayerRequests();
   renderFlashcards();
@@ -28,6 +32,58 @@ export function initFaith() {
       $('#reading-title').textContent = 'Reading unavailable';
       $('#reading-verse').textContent = 'The local reading file could not be loaded.';
     }
+  }
+
+  // Whole-Bible plans: pick one, read the next day's chapters on BibleGateway, then mark it read.
+  // Marking a day also counts as today's devotional, so Faith checks off on Today.
+  function renderBiblePlan() {
+    const body = $('[data-bible-body]');
+    if (!body) return;
+    const state = getState();
+    const status = planStatus(state.biblePlan, getDayKey());
+    if (!status) {
+      const select = h('select', { id: 'bible-plan-choice' }, BIBLE_PLANS.map(plan => h('option', { value: plan.id }, plan.title)));
+      const blurb = h('p', { class: 'field-note', id: 'bible-plan-blurb' }, BIBLE_PLANS[0].blurb);
+      select.addEventListener('change', () => { blurb.textContent = BIBLE_PLANS.find(plan => plan.id === select.value).blurb; });
+      const start = h('button', { type: 'submit' }, 'Start this plan');
+      const form = h('form', { class: 'bible-plan-pick' }, h('label', { for: 'bible-plan-choice' }, 'Choose a plan'), select, blurb, start);
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        update(draft => { draft.biblePlan = { id: select.value, startDate: getDayKey(), done: {} }; });
+        toast(`${BIBLE_PLANS.find(plan => plan.id === select.value).title}: day 1 is ready.`);
+        renderBiblePlan();
+      });
+      body.replaceChildren(h('p', {}, 'Read a whole book or the whole Bible, a few chapters a day. A missed day waits for you instead of piling up a guilt list.'), form);
+      return;
+    }
+    const stop = h('button', { type: 'button', class: 'link-btn' }, status.complete ? 'Choose another plan' : 'Stop this plan');
+    stop.addEventListener('click', async () => {
+      if (!status.complete && !(await confirmDialog({ title: 'Stop this plan?', message: `You’ve read ${status.doneCount} of ${status.total} days. Stopping clears that progress.`, confirmLabel: 'Stop plan', danger: true }))) return;
+      update(draft => { draft.biblePlan = { id: '', startDate: '', done: {} }; });
+      renderBiblePlan();
+    });
+    const percent = Math.round(status.doneCount / status.total * 100);
+    const bar = h('div', { class: 'bible-progress', role: 'progressbar', 'aria-label': `${status.plan.title} progress`, 'aria-valuemin': '0', 'aria-valuemax': String(status.total), 'aria-valuenow': String(status.doneCount) }, h('span', { style: `width:${percent}%` }));
+    const head = [h('h3', {}, status.plan.title), bar, h('p', { class: 'field-note', 'data-bible-progress': '' }, `${status.doneCount} of ${status.total} days read${status.behind > 1 ? ` · ${status.behind} days to catch up, no rush` : ''}.`)];
+    if (status.complete) {
+      body.replaceChildren(...head, h('p', { class: 'big' }, 'You finished the whole plan. Well done.'), stop);
+      return;
+    }
+    const reference = formatRanges(status.ranges);
+    const open = h('a', { class: 'btn ghost', href: passageUrl(status.ranges), target: '_blank', rel: 'noopener noreferrer' }, 'Open passage (KJV)');
+    const mark = h('button', { type: 'button', 'data-bible-mark': '' }, `Mark day ${status.next} read`);
+    mark.addEventListener('click', () => {
+      const day = status.next;
+      update(draft => { draft.biblePlan.done[day] = getDayKey(); });
+      markDevotionalRead();
+      saved(day === status.total ? 'Plan complete!' : `Day ${day} read. Faith is checked off for today.`);
+      renderBiblePlan();
+    });
+    body.replaceChildren(...head,
+      h('p', { class: 'eyebrow' }, status.readToday ? 'Read today ✓ · read ahead if you like' : `Day ${status.next}`),
+      h('p', { class: 'big', 'data-bible-ref': '' }, reference),
+      h('p', { class: 'field-note' }, `About ${status.plan.minutes} minutes. Opens BibleGateway, another website, in a new tab.`),
+      h('div', { class: 'dialog-actions bible-actions' }, open, mark), stop);
   }
 
   async function choosePlan(event) {

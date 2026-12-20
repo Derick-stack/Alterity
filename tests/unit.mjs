@@ -93,3 +93,243 @@ test('Daily Three: activity counts automatically, checks count by hand, streak n
   store.toggleDailyCheck('fitness', false);
   assert.equal(three.threeStreak(store.getState()), 1, "today unfinished: yesterday's run still shows");
 });
+
+const bible = await import(new URL('js/bible-plans.js', root));
+const weekly = await import(new URL('js/weekly-note.js', root));
+
+test('Bible plans: every chapter once, in order, in the promised number of days', () => {
+  assert.equal(bible.BOOKS.reduce((sum, [, count]) => sum + count, 0), 1189);
+  const year = bible.planDays('bible-365');
+  assert.equal(year.length, 365);
+  const chapters = year.flat().reduce((sum, [, first, last]) => sum + last - first + 1, 0);
+  assert.equal(chapters, 1189);
+  assert.equal(bible.formatRanges(year[0]), 'Genesis 1–3');
+  assert.equal(bible.planDays('gospels-30').length, 30);
+  assert.equal(bible.formatRanges(bible.planDays('psalms-proverbs-31')[30]), 'Psalms 146–150; Proverbs 31');
+  assert.match(bible.passageUrl([['1 John', 1, 2]]), /search=1%20John%201-2&version=KJV/);
+});
+
+test('Bible plans: a missed day waits, reading marks Faith done on Today', () => {
+  store.clearData();
+  store.update(draft => { draft.biblePlan = { id: 'gospels-30', startDate: dayKey(3), done: { 1: dayKey(3) } }; });
+  const status = bible.planStatus(store.getState().biblePlan, dayKey());
+  assert.equal(status.next, 2, 'next is the first unread day, not the calendar day');
+  assert.equal(status.behind, 3);
+  assert.match(three.suggestion('faith').title, /^Day 2: Matthew/);
+  store.update(draft => { draft.biblePlan.done[2] = dayKey(); });
+  store.markDevotionalRead();
+  assert.equal(three.autoDone('faith', store.getState()), true);
+  store.update(draft => { draft.biblePlan = { id: 'bad id!', startDate: 'x', done: { 1: 'nope' } }; });
+  assert.deepEqual(store.getState().biblePlan, { id: '', startDate: '', done: {} }, 'bad saved data is cleaned');
+});
+
+const fill = (...offsets) => offsets.forEach(offset => ['faith', 'fitness', 'focus'].forEach(area => store.toggleDailyCheck(area, true, dayKey(offset))));
+
+test('streak grace: an empty rest day is skipped, one missed day a month is saved', () => {
+  store.clearData();
+  fill(0, 1, 3, 4);
+  assert.equal(three.threeStreak(store.getState()), 4, 'the saver bridges one missed day');
+  assert.deepEqual(three.streakInfo(store.getState()).saved, [dayKey(2)]);
+  store.clearData();
+  fill(0, 3, 4);
+  assert.equal(three.threeStreak(store.getState()), 1, 'two missed days in a row still end it');
+  store.clearData();
+  const missed = new Date(); missed.setDate(missed.getDate() - 2);
+  store.update(draft => { draft.restDay = missed.getDay(); });
+  fill(0, 1, 3, 5, 6);
+  // Day 2 is the empty rest day (skipped); day 4 uses the month's saver.
+  assert.equal(three.threeStreak(store.getState()), 5, 'rest day does not break the run');
+  assert.equal(three.streakInfo(store.getState()).saved.includes(dayKey(2)), false, 'the rest day does not use the saver');
+});
+
+test('weekly note: counts only, and an offline note for everyone', () => {
+  store.clearData();
+  const end = weekly.weekKey(new Date(2027, 0, 5, 9)); // Tuesday → the Sunday before
+  assert.equal(end, '2027-01-03');
+  assert.equal(weekly.weekKey(new Date(2027, 0, 3, 20)), '2027-01-03');
+  ['2026-12-28', '2026-12-29', '2026-12-30'].forEach(day => ['faith', 'fitness', 'focus'].forEach(area => store.toggleDailyCheck(area, true, day)));
+  store.update(draft => { draft.journal.unshift({ date: '2026-12-29', text: 'SECRET journal text', type: 'evening' }); });
+  const summary = weekly.weekSummary(store.getState(), end);
+  assert.equal(summary.full, 3);
+  assert.deepEqual(summary.emptyDays, ['Thursday', 'Friday', 'Saturday', 'Sunday']);
+  const described = weekly.describeWeek(summary);
+  assert.doesNotMatch(described, /SECRET/);
+  assert.match(described, /3 of 7 days/);
+  assert.match(weekly.localNote(summary), /solid week/);
+});
+
+test('sections can be hidden; unknown names and bad rest days are dropped', () => {
+  store.clearData();
+  store.update(draft => { draft.hiddenSections = ['music', 'nope', 'music']; draft.restDay = 9; draft.tomorrowPlan = { date: 'x', text: 5 }; });
+  assert.deepEqual(store.getState().hiddenSections, ['music']);
+  assert.equal(store.getState().restDay, -1);
+  assert.deepEqual(store.getState().tomorrowPlan, { date: '', text: '' });
+});
+
+const mastery = await import(new URL('js/mastery.js', root));
+
+test('mastery tests: flashcards become 4-choice questions, misses carry to the next round', () => {
+  const cards = ['a', 'b', 'c', 'd', 'e'].map(letter => ({ front: `Q ${letter}?`, back: `A ${letter}` }));
+  const questions = mastery.questionsFromCards(cards, 5);
+  assert.equal(questions.length, 5);
+  questions.forEach(question => {
+    assert.equal(question.choices.length, 4);
+    assert.equal(new Set(question.choices).size, 4);
+    assert.equal(question.choices[question.answer], `A ${question.q.slice(2, 3)}`);
+  });
+  assert.deepEqual(mastery.questionsFromCards(cards.slice(0, 3)), [], 'needs 4 different answers');
+  assert.deepEqual(mastery.nextRound(['q1', 'q2', 'q3'], { q1: true, q2: false, q3: false }), { missed: ['q2', 'q3'], perfect: false });
+  assert.equal(mastery.nextRound(['q2'], { q2: true }).perfect, true);
+  const radar = mastery.mistakeRadar([{ mistakes: { misread: 3, time: 1, concept: 2, forgot: 0 } }, { mistakes: { concept: 2 } }]);
+  assert.equal(radar.all, 8);
+  assert.equal(radar.habitShare, 50);
+  assert.equal(mastery.videoSearch('light reactions', 'Biology'), 'https://www.youtube.com/results?search_query=light%20reactions%20Biology%20explained');
+});
+
+test('mastery tests: saved tests are cleaned, broken questions dropped', () => {
+  store.clearData();
+  store.update(draft => { draft.studyTests = [{ id: 't1', title: 'Cells', deck: 'Biology', difficulty: 'nope', best: 140, questions: [{ q: 'ok?', choices: ['a', 'b', 'c', 'd'], answer: 2 }, { q: 'bad', choices: ['a'], answer: 0 }] }, { id: 't2', questions: [] }]; });
+  const [test] = store.getState().studyTests;
+  assert.equal(store.getState().studyTests.length, 1, 'a test with no valid questions is dropped');
+  assert.equal(test.difficulty, 'mixed');
+  assert.equal(test.best, 100);
+  assert.equal(test.questions.length, 1);
+  assert.deepEqual(test.mistakes, { misread: 0, forgot: 0, time: 0, concept: 0 });
+});
+
+const planner = await import(new URL('js/build-planner.js', root));
+
+test('goal planner: every build and equipment gives a full week from real exercises', () => {
+  const ids = new Set(library.map(item => item.id));
+  for (const build of Object.keys(planner.BUILDS)) for (const equipment of ['bodyweight', 'dumbbells', 'gym']) for (const days of [2, 3, 4, 6]) {
+    const plan = planner.localPlan({ build, equipment, days, minutes: 45, experience: 'beginner', age: '16-17' }, library);
+    assert.equal(plan.days.length, days, `${build}/${equipment}/${days}`);
+    plan.days.forEach(day => {
+      assert.ok(day.exercises.length >= 3, `${build}/${equipment} ${day.title} has ${day.exercises.length}`);
+      day.exercises.forEach(item => assert.ok(ids.has(item.id), item.id));
+      assert.equal(new Set(day.exercises.map(item => item.id)).size, day.exercises.length, 'no repeats in a day');
+    });
+    if (equipment === 'bodyweight') plan.days.flatMap(day => day.exercises).forEach(item => assert.ok(['Bodyweight', 'Resistance band', 'Outdoors', 'Wall', 'Jump rope'].includes(library.find(entry => entry.id === item.id).equipment), item.id));
+  }
+  const teen = planner.localPlan({ build: 'strength', equipment: 'gym', days: 3, minutes: 60, experience: 'advanced', age: 'under-16' }, library);
+  assert.match(teen.notes[0], /Under 18/);
+  assert.ok(teen.days.flatMap(day => day.exercises).every(item => item.reps >= 8 || item.unit === 'seconds' || item.reps === 12), 'no 5-rep strength sets for under-16s');
+  const vtaper = planner.localPlan({ build: 'v-taper', equipment: 'gym', days: 3, minutes: 45, experience: 'beginner', age: '18-29' }, library);
+  const muscles = vtaper.days[0].exercises.map(item => library.find(entry => entry.id === item.id).muscle);
+  assert.ok(muscles.filter(muscle => ['Back', 'Upper back', 'Shoulders'].includes(muscle)).length >= 3, `V-taper day leans on back and shoulders: ${muscles}`);
+  const program = planner.toProgram(vtaper);
+  assert.deepEqual(program.parts.map(part => part.days[0]), [1, 3, 5]);
+  assert.equal(program.parts[0].exercises[0].length, 6);
+});
+
+const momentum = await import(new URL('js/momentum.js', root));
+
+test('momentum: compounds, cools on a miss instead of resetting, floor reps hold it', () => {
+  const habit = { id: 'run', schedule: { type: 'daily', days: [], target: 3 } };
+  const today = new Date(2026, 5, 30, 12);
+  const key = offset => { const date = new Date(2026, 5, 30 - offset, 12); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; };
+  const logs = {};
+  for (let offset = 14; offset >= 1; offset -= 1) logs[key(offset)] = { run: { status: 'yes' } };
+  const steady = momentum.habitMomentum(habit, logs, {}, today);
+  assert.ok(steady.charge > 90, `two weeks of yes charges it: ${steady.charge}`);
+  const missed = { ...logs };
+  delete missed[key(1)];
+  const cooled = momentum.habitMomentum(habit, missed, {}, today);
+  assert.ok(cooled.charge > 70 && cooled.charge < steady.charge, `one miss cools, never resets: ${cooled.charge}`);
+  const floorLogs = { [key(1)]: { run: true } };
+  const held = momentum.habitMomentum(habit, { ...missed, [key(1)]: { run: { status: 'yes' } } }, floorLogs, today);
+  assert.ok(held.charge >= cooled.charge, 'a floor rep does at least as well as a miss');
+  const skipped = momentum.habitMomentum(habit, { ...missed, [key(1)]: { run: { status: 'skip' } } }, {}, today);
+  assert.ok(skipped.charge >= held.charge - 4, 'a skip neither grows nor cools');
+  assert.equal(momentum.habitMomentum(habit, {}, {}, today).charge, 0, 'no history, no charge');
+  assert.equal(momentum.habitMomentum(habit, { [key(0)]: {} }, {}, today).charge, 0, 'unlogged today does not cool');
+});
+
+test('momentum: 14-day average and the stalled-habit check', () => {
+  const habit = { id: 'read', schedule: { type: 'daily', days: [], target: 3 } };
+  const today = new Date(2026, 5, 30, 12);
+  const key = offset => { const date = new Date(2026, 5, 30 - offset, 12); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; };
+  const logs = {};
+  for (let offset = 20; offset >= 8; offset -= 1) logs[key(offset)] = { read: { status: 'yes' } };
+  assert.equal(momentum.isStalled(habit, logs, today), true, 'nothing done for a week');
+  assert.equal(momentum.isStalled(habit, { [key(2)]: { read: { status: 'no' } } }, today), false, 'too new to judge');
+  assert.equal(momentum.isStalled(habit, { ...logs, [key(3)]: { read: { status: 'skip' } } }, today), false, 'a skip is a choice, not a stall');
+  const rows = momentum.dailyCompletion([habit], logs, today, 28);
+  assert.equal(rows.length, 28);
+  assert.equal(rows[0].share, null, 'days before the first log are not zeros');
+  assert.equal(rows[8].share, 1);
+  assert.equal(rows.at(-2).share, 0, 'a scheduled day with no log counts as 0');
+  assert.ok(rows.at(-1).average < rows[20].average, 'average falls as the misses pile up');
+});
+
+const studyPlan = await import(new URL('js/study-plan.js', root));
+
+test('study calendar: plans backward from the test, around practice, never on a packed day', () => {
+  const today = new Date(2026, 5, 1, 8); // Monday 8am
+  const exams = { 'Bio test': '2026-06-06', 'Chem quiz': '2026-06-04' };
+  // Practice every day 15:00-16:30, and Friday is full from 6am to 11pm.
+  const busyOn = key => [{ time: '15:00', type: 'workout', minutes: 90 }, ...(key === '2026-06-05' ? [{ time: '06:00', type: 'custom', minutes: 1020 }] : [])];
+  const plan = studyPlan.planStudy({ exams, busyOn, today, preferred: '16:00' });
+  const bio = plan.summary.find(item => item.name === 'Bio test');
+  const chem = plan.summary.find(item => item.name === 'Chem quiz');
+  assert.equal(chem.weight, 'quiz');
+  assert.equal(chem.wanted, 2);
+  assert.equal(bio.weight, 'test');
+  assert.ok(bio.late >= 1, 'a session that would be in the past is reported, not faked');
+  plan.blocks.forEach(block => {
+    assert.ok(block.date >= '2026-06-01' && block.date < block.examDate, `${block.name} on ${block.date}`);
+    const start = Number(block.time.slice(0, 2));
+    assert.ok(!(start >= 16 && start < 18), `no study straight after practice: ${block.date} ${block.time}`);
+    assert.notEqual(block.date, '2026-06-05', 'the packed Friday gets nothing');
+  });
+  Object.values(plan.byDate).forEach(list => assert.ok(list.length <= 2, 'at most two blocks a day'));
+  const practice = plan.blocks.filter(block => block.kind === 'Practice test');
+  assert.deepEqual(practice.map(block => block.date).sort(), ['2026-06-03', '2026-06-04'], 'practice test the day before, or earlier when that day is packed');
+  assert.ok(plan.blocks.some(block => block.moved), 'Friday’s session moved earlier');
+  const final = studyPlan.planStudy({ exams: { 'History final': '2026-07-01' }, today }).summary[0];
+  assert.equal(final.weight, 'final');
+  assert.equal(final.planned, 8);
+});
+
+test('study calendar: quick add understands plain English', () => {
+  const now = new Date(2026, 5, 3, 10); // Wednesday
+  const one = studyPlan.parseQuickAdd('Bio test Friday 3pm', now);
+  assert.deepEqual([one.title, one.date, one.time, one.type, one.exam, one.weight], ['Bio test', '2026-06-05', '15:00', 'deadline', true, 'test']);
+  const two = studyPlan.parseQuickAdd('soccer practice every Tue and Thu 4-6pm', now);
+  assert.deepEqual([two.title, two.time, two.minutes, two.type, two.repeat, two.days, two.date], ['Soccer practice', '16:00', 120, 'workout', 'weekly', ['TU', 'TH'], '2026-06-04']);
+  const three = studyPlan.parseQuickAdd('Chem final Dec 12', now);
+  assert.deepEqual([three.title, three.date, three.weight, three.time], ['Chem final', '2026-12-12', 'final', '']);
+  assert.equal(studyPlan.parseQuickAdd('Youth group tonight', now).time, '19:00');
+  assert.equal(studyPlan.parseQuickAdd('Youth group tonight', now).type, 'faith');
+  assert.equal(studyPlan.parseQuickAdd('Dentist tomorrow at 10:30', now).date, '2026-06-04');
+  assert.equal(studyPlan.parseQuickAdd('Dentist tomorrow at 10:30', now).time, '10:30');
+  assert.equal(studyPlan.parseQuickAdd('Essay due 5/1', now).date, '2027-05-01', 'a past date means next year');
+  assert.equal(studyPlan.parseQuickAdd('Quiz next wednesday', now).date, '2026-06-10');
+  assert.equal(studyPlan.parseQuickAdd('   ', now), null);
+});
+
+const vision = await import(new URL('js/vision.js', root)).catch(error => ({ error }));
+
+test('vision board: plans backward from the target to this month and a 20-minute habit', () => {
+  assert.ok(!vision.error, String(vision.error));
+  const today = new Date(2026, 5, 15, 12);
+  const plan = vision.localTrajectory({ title: 'Run a half marathon', area: 'fitness', target: '2027-06' }, today);
+  assert.equal(plan.steps.length, 5, '4 checkpoints plus this month');
+  assert.equal(plan.steps[0].when, `By ${new Date(2027, 5, 15).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`);
+  assert.match(plan.steps[0].text, /Run a half marathon: done/);
+  assert.equal(plan.steps.at(-1).when, 'This month');
+  assert.match(plan.habit.title, /^20 minutes of training/);
+  assert.ok(plan.habit.title.length <= 60 && plan.habit.floor.length <= 80);
+  assert.equal(vision.localTrajectory({ title: 'Ace chem', area: 'study', target: '2026-07' }, today).steps.length, 2, 'a month away: one checkpoint');
+  assert.equal(vision.guessArea('Make varsity soccer team'), 'fitness');
+  assert.equal(vision.guessArea('Get a 4.0 GPA'), 'study');
+  store.update(draft => { draft.vision = [{ title: 'Old style', t: 'x' }, { id: 'v1', title: 'Big', committed: 1, target: 'soon', steps: [{ when: 'x', text: '' }, 'bad'], reviews: { '2026-06-08': 2, nope: 5 } }]; draft.futureLetters = [{ text: 'hi', opens: '2027-01-01' }, { text: 'no date' }]; });
+  const state = store.getState();
+  assert.equal(state.vision[0].id, 'vision-0');
+  assert.equal(state.vision[1].committed, true);
+  assert.equal(state.vision[1].target, '');
+  assert.deepEqual(state.vision[1].steps, []);
+  assert.deepEqual(state.vision[1].reviews, { '2026-06-08': 2 });
+  assert.equal(state.futureLetters.length, 1);
+  assert.equal(state.futureLetters[0].opened, false);
+});

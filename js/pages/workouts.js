@@ -2,6 +2,7 @@ import { getDayKey, getState, update } from '../store.js';
 import { $, $$, confirmDialog, h, saved, toast, unfold, emptyState } from '../ui.js';
 import { initWorship } from '../worship.js';
 import { initWorkoutCoach } from '../workout-coach.js';
+import { mountBuildPlanner } from '../build-planner.js';
 import { announceWorkout } from '../workout-habit.js';
 import { MUSCLE_GROUPS } from '../workout-plan.js';
 import { EQUIPMENT_LABELS, WARM_UP, bestSet, compareScores, describeBest, formCues, formatSet, formatVolume, fromDisplayWeight, toDisplayWeight, weightUnit } from '../fitness.js';
@@ -31,6 +32,7 @@ export function initWorkouts() {
 
   void initWorship();
   const coach = initWorkoutCoach({ getLibrary: () => library, programs, startRoutine, showGroup, onPlanChanged, quickStart });
+  mountBuildPlanner({ container: $('#goal-plan'), getLibrary: () => library, equip: program => coach.equipProgram(program) });
   renderMuscleGroups();
   loadLibrary();
   renderPrograms();
