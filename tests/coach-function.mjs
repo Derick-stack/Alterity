@@ -20,7 +20,10 @@ globalThis.fetch = async (url, init) => {
   calls.push(String(url)); const body = JSON.parse(init.body); globalThis.lastBody = body;
   if (String(url).includes('groq')) {
     if (groq !== 200) return new Response('{}', { status: groq });
-    const content = body.response_format ? '{"cards":[{"front":"Q groq","back":"A"}]}' : 'Hi from Groq';
+    const system = body.messages?.[0]?.content || '';
+    const content = !body.response_format ? 'Hi from Groq' : /multiple-choice/.test(system)
+      ? '{"questions":[{"q":"What makes ATP?","choices":["Mitochondria","Nucleus","Wall","Ribosome"],"answer":0,"explain":"From the notes.","topic":"mitochondria","level":"easy"},{"q":"bad","choices":["x"],"answer":0,"explain":"","topic":"","level":"easy"}]}'
+      : /editing a student's notes/.test(system) ? '{"text":"## Cells\\n- Mitochondria: powerhouse"}' : '{"cards":[{"front":"Q groq","back":"A"}]}';
     return new Response(JSON.stringify({ choices: [{ message: { content } }] }));
   }
   if (gemini !== 200) return new Response('{}', { status: gemini });
@@ -41,6 +44,12 @@ ok(j.cards?.[0]?.front === 'Q groq', 'Gemini limit reached: flashcards fall back
 calls.length = 0; r = await handler(req({ task: 'weekly', summary: 'Daily Three: all three done on 5 of 7 days.' })); j = await r.json();
 ok(j.reply === 'Hi from Groq' && calls.length === 1 && calls[0].includes('groq') && /end-of-week note/.test(JSON.stringify(lastBody)), 'weekly note goes to Groq with the weekly prompt', JSON.stringify(calls));
 r = await handler(req({ task: 'weekly', summary: '' })); ok(r.status === 400, 'weekly note needs counts', r.status);
+calls.length = 0; r = await handler(req({ task: 'quiz', text: 'Mitochondria make ATP', difficulty: 'easy', count: 5 })); j = await r.json();
+ok(j.questions?.length === 1 && j.questions[0].choices.length === 4 && calls.at(-1).includes('groq'), 'Gemini limited: practice test falls back to Groq, broken questions dropped', JSON.stringify(j));
+gemini = 200; calls.length = 0; r = await handler(req({ task: 'quiz', text: 'Mitochondria make ATP' })); ok(calls[0]?.includes('generativelanguage'), 'practice tests try Gemini first (study notes only)', JSON.stringify(calls));
+gemini = 429; calls.length = 0; r = await handler(req({ task: 'notes', action: 'organize', text: 'cells mitochondria powerhouse' })); j = await r.json();
+ok(/## Cells/.test(j.text || ''), 'notes clean-up returns edited text', JSON.stringify(j));
+r = await handler(req({ task: 'notes', action: 'delete-everything', text: 'x' })); ok(r.status === 400, 'unknown note action refused', r.status);
 groq = 429; r = await handler(req(chat)); ok(r.status === 429, 'Groq limit reached: chat says busy (app uses built-in coach)', r.status);
 r = await handler(req(cards)); ok(r.status === 429, 'both limited: flashcards busy', r.status);
 groq = 200; gemini = 200; delete env.GROQ_API_KEY; env.ANTHROPIC_API_KEY = 'a'; globalThis.claudeReply = 'Hi from Claude';

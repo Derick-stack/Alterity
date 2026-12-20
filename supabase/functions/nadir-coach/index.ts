@@ -1,6 +1,7 @@
 // Meridian's AI replies and AI flashcards. Which AI answers depends on the secrets you set:
 // - Coach chat: Groq (GROQ_API_KEY) if set, otherwise Claude (ANTHROPIC_API_KEY).
-// - Flashcards from study notes: Gemini (GEMINI_API_KEY) if set, otherwise Groq, otherwise Claude.
+// - Study tools (flashcards, practice tests, note clean-up): Gemini (GEMINI_API_KEY) if set,
+//   otherwise Groq, otherwise Claude.
 // Coach chats can hold prayers and health details, so they never go to Gemini's free tier, which
 // Google may use to improve its products. Optional GROQ_MODEL / GEMINI_MODEL override the models.
 import Anthropic from 'npm:@anthropic-ai/sdk';
@@ -98,13 +99,13 @@ async function askGemini(system: string, text: string) {
   return (data?.candidates?.[0]?.content?.parts || []).map((part: { text?: string }) => part.text || '').join('').trim();
 }
 
-async function askClaude(system: string, messages: Turn[], { json = false, maxTokens = 4000 } = {}) {
+async function askClaude(system: string, messages: Turn[], { json = false, maxTokens = 4000, schema = CARD_SCHEMA as Record<string, unknown> } = {}) {
   const response = await anthropic.beta.messages.create({
     model: 'claude-opus-5-5',
     max_tokens: maxTokens,
     system,
     messages,
-    output_config: json ? { effort: 'low', format: { type: 'json_schema', schema: CARD_SCHEMA } } : { effort: 'low' },
+    output_config: json ? { effort: 'low', format: { type: 'json_schema', schema } } : { effort: 'low' },
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default'
   } as Anthropic.Beta.MessageCreateParamsNonStreaming);
@@ -112,30 +113,96 @@ async function askClaude(system: string, messages: Turn[], { json = false, maxTo
   return response.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
 }
 
+type StudyJob = { system: string; input: string; schema: Record<string, unknown>; shape: string; maxTokens: number; gemini: boolean };
+
+// Try each configured service in order; a failure (limit reached, outage, bad JSON) moves on to the
+// next. Study notes may go to Gemini; anything with health details (workout plans) never does.
+async function runJSON(job: StudyJob): Promise<{ value?: Record<string, unknown>; status: number }> {
+  const attempts: Array<() => Promise<string>> = [];
+  if (job.gemini && Deno.env.get('GEMINI_API_KEY')) attempts.push(() => askGemini(job.system + job.shape, job.input));
+  if (Deno.env.get('GROQ_API_KEY')) attempts.push(() => askGroq(job.system + job.shape, [{ role: 'user', content: job.input }], { json: true, maxTokens: Math.min(job.maxTokens, 6000) }));
+  if (Deno.env.get('ANTHROPIC_API_KEY')) attempts.push(() => askClaude(job.system, [{ role: 'user', content: job.input }], { json: true, maxTokens: job.maxTokens, schema: job.schema }));
+  if (!attempts.length) return { status: 500 };
+  let status = 502;
+  for (const attempt of attempts) {
+    try {
+      const value = JSON.parse((await attempt()).replace(/^```(?:json)?\s*|\s*```$/g, ''));
+      if (value && typeof value === 'object') return { value, status: 200 };
+    } catch (error) {
+      status = error instanceof ProviderError && error.status === 429 ? 429 : 502;
+    }
+  }
+  return { status };
+}
+const failure = (status: number, what: string, headers: Record<string, string>) => Response.json(
+  { error: status === 500 ? `${what} is not configured.` : status === 429 ? 'Busy. Try again shortly.' : `${what} is unavailable.` }, { status, headers });
+const clip = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+
 const JSON_SHAPE = '\nReply with JSON only, exactly in this shape: {"cards":[{"front":"question","back":"answer"}]}';
 
 async function writeFlashcards(text: string, headers: Record<string, string>) {
-  const notes = `<notes>\n${text}\n</notes>`;
-  // Try each configured service in order; a failure (limit reached, outage) moves on to the next.
-  const attempts: Array<() => Promise<string>> = [];
-  if (Deno.env.get('GEMINI_API_KEY')) attempts.push(() => askGemini(FLASHCARD_PROMPT + JSON_SHAPE, notes));
-  if (Deno.env.get('GROQ_API_KEY')) attempts.push(() => askGroq(FLASHCARD_PROMPT + JSON_SHAPE, [{ role: 'user', content: notes }], { json: true, maxTokens: 4000 }));
-  if (Deno.env.get('ANTHROPIC_API_KEY')) attempts.push(() => askClaude(FLASHCARD_PROMPT, [{ role: 'user', content: notes }], { json: true, maxTokens: 8000 }));
-  if (!attempts.length) return Response.json({ error: 'Flashcards are not configured.' }, { status: 500, headers });
-  let lastStatus = 502;
-  for (const attempt of attempts) {
-    try {
-      const parsed = JSON.parse((await attempt()).replace(/^```(?:json)?\s*|\s*```$/g, ''));
-      const cards = (Array.isArray(parsed?.cards) ? parsed.cards : [])
-        .filter((card: { front?: unknown; back?: unknown }) => typeof card?.front === 'string' && typeof card?.back === 'string' && card.front.trim() && card.back.trim())
-        .slice(0, 40)
-        .map((card: { front: string; back: string }) => ({ front: card.front.trim().slice(0, 220), back: card.back.trim().slice(0, 600) }));
-      return Response.json({ cards }, { status: 200, headers });
-    } catch (error) {
-      lastStatus = error instanceof ProviderError && error.status === 429 ? 429 : 502;
+  const result = await runJSON({ system: FLASHCARD_PROMPT, input: `<notes>\n${text}\n</notes>`, schema: CARD_SCHEMA, shape: JSON_SHAPE, maxTokens: 8000, gemini: true });
+  if (!result.value) return failure(result.status, 'Flashcards', headers);
+  const cards = (Array.isArray(result.value.cards) ? result.value.cards : [])
+    .filter((card: { front?: unknown; back?: unknown }) => clip(card?.front, 220) && clip(card?.back, 600))
+    .slice(0, 40)
+    .map((card: { front: string; back: string }) => ({ front: clip(card.front, 220), back: clip(card.back, 600) }));
+  return Response.json({ cards }, { status: 200, headers });
+}
+
+const QUIZ_PROMPT = `You write multiple-choice practice tests from a student's notes.
+- Use only facts in the notes. Never add outside information.
+- Each question has exactly 4 choices, one correct. Wrong choices must be plausible, similar in length, and clearly wrong according to the notes.
+- Difficulty: "easy" = recall a single fact; "medium" = connect two ideas or apply a definition; "hard" = apply, compare or reason through a scenario; "mixed" = a blend of all three.
+- "explain" is one short sentence on why the answer is right, from the notes.
+- "topic" is a 2 to 5 word name of the concept tested, specific enough to search for a video about it (e.g. "light-dependent reactions").
+- Vary which position (0 to 3) holds the correct answer.`;
+const QUIZ_SCHEMA = {
+  type: 'object',
+  properties: {
+    questions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { q: { type: 'string' }, choices: { type: 'array', items: { type: 'string' } }, answer: { type: 'integer' }, explain: { type: 'string' }, topic: { type: 'string' }, level: { type: 'string', enum: ['easy', 'medium', 'hard'] } },
+        required: ['q', 'choices', 'answer', 'explain', 'topic', 'level'],
+        additionalProperties: false
+      }
     }
-  }
-  return Response.json({ error: lastStatus === 429 ? 'Busy. Try again shortly.' : 'Flashcards are unavailable.' }, { status: lastStatus, headers });
+  },
+  required: ['questions'],
+  additionalProperties: false
+};
+const QUIZ_SHAPE = '\nReply with JSON only, exactly in this shape: {"questions":[{"q":"question","choices":["a","b","c","d"],"answer":0,"explain":"why","topic":"concept","level":"easy"}]}';
+
+async function writeQuiz(text: string, difficulty: string, count: number, headers: Record<string, string>) {
+  const input = `Difficulty: ${difficulty}. Number of questions: ${count}.\n<notes>\n${text}\n</notes>`;
+  const result = await runJSON({ system: QUIZ_PROMPT, input, schema: QUIZ_SCHEMA, shape: QUIZ_SHAPE, maxTokens: 8000, gemini: true });
+  if (!result.value) return failure(result.status, 'Practice tests', headers);
+  const questions = (Array.isArray(result.value.questions) ? result.value.questions : [])
+    .filter((item: Record<string, unknown>) => clip(item?.q, 300) && Array.isArray(item.choices) && item.choices.length === 4 && item.choices.every(choice => clip(choice, 200)) && Number.isInteger(item.answer) && Number(item.answer) >= 0 && Number(item.answer) < 4)
+    .slice(0, 30)
+    .map((item: Record<string, unknown>) => ({
+      q: clip(item.q, 300), choices: (item.choices as string[]).map(choice => clip(choice, 200)), answer: Number(item.answer),
+      explain: clip(item.explain, 300), topic: clip(item.topic, 60), level: ['easy', 'medium', 'hard'].includes(String(item.level)) ? item.level : 'medium'
+    }));
+  return Response.json({ questions }, { status: 200, headers });
+}
+
+const NOTE_ACTIONS: Record<string, string> = {
+  organize: 'Reorganize these notes into a clear structure: a title line, "## " headings by topic, and "- " bullet points. Group related ideas, put steps in order, and keep every fact.',
+  fix: 'Fix spelling, grammar, punctuation and obvious typos. Expand unclear abbreviations only when the meaning is certain. Keep the structure, wording and every fact otherwise the same.',
+  summarize: 'Write a short study summary: the 5 to 10 most important ideas as "- " bullets, then a "## Key terms" section with "Term: meaning" lines.',
+  terms: 'Rewrite the notes so every key term is on its own line as "Term: definition", under "## " topic headings, keeping all facts. This makes them easy to turn into flashcards.'
+};
+const NOTES_PROMPT = `You are a careful study assistant editing a student's notes. Use only what is in the notes: never add new facts, never change their meaning, and say nothing about the notes themselves. Output plain text with simple Markdown (## headings, - bullets, **bold**) only.`;
+const NOTES_SCHEMA = { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false };
+
+async function editNotes(text: string, action: string, headers: Record<string, string>) {
+  const result = await runJSON({ system: `${NOTES_PROMPT}\nTask: ${NOTE_ACTIONS[action]}`, input: `<notes>\n${text}\n</notes>`, schema: NOTES_SCHEMA, shape: '\nReply with JSON only, exactly in this shape: {"text":"the edited notes"}', maxTokens: 8000, gemini: true });
+  const edited = clip(result.value?.text, 20000);
+  if (!edited) return failure(result.value ? 502 : result.status, 'AI notes', headers);
+  return Response.json({ text: edited }, { status: 200, headers });
 }
 
 const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
@@ -191,6 +258,18 @@ Deno.serve(async request => {
     const text = typeof body.text === 'string' ? body.text.trim().slice(0, MAX_NOTE_CHARS) : '';
     if (!text) return Response.json({ error: 'Note text is required.' }, { status: 400, headers });
     return await writeFlashcards(text, headers);
+  }
+  if (body?.task === 'quiz') {
+    const text = typeof body.text === 'string' ? body.text.trim().slice(0, MAX_NOTE_CHARS) : '';
+    if (!text) return Response.json({ error: 'Note text is required.' }, { status: 400, headers });
+    const difficulty = ['easy', 'medium', 'hard', 'mixed'].includes(body.difficulty) ? body.difficulty : 'mixed';
+    const count = Math.min(25, Math.max(5, Number.parseInt(body.count, 10) || 10));
+    return await writeQuiz(text, difficulty, count, headers);
+  }
+  if (body?.task === 'notes') {
+    const text = typeof body.text === 'string' ? body.text.trim().slice(0, MAX_NOTE_CHARS) : '';
+    if (!text || !NOTE_ACTIONS[body.action]) return Response.json({ error: 'Note text and an action are required.' }, { status: 400, headers });
+    return await editNotes(text, body.action, headers);
   }
   if (body?.task === 'weekly') {
     const summary = typeof body.summary === 'string' ? body.summary.trim().slice(0, MAX_CONTEXT_CHARS) : '';

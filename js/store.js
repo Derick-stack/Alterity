@@ -56,6 +56,7 @@ const defaults = () => ({
   studyNotebooks: ['General'],
   studyCards: {},
   studyExams: {},
+  studyTests: [],
   dailyPicks: ['faith', 'fitness', 'focus'],
   dailyChecks: {},
   studyDays: {},
@@ -259,6 +260,21 @@ function migrate(value) {
   next.studyNotebooks = [...new Set(['General', ...arrayOrEmpty(next.studyNotebooks).filter(name => typeof name === 'string' && name.trim()).map(name => name.trim().slice(0, 40)), ...next.studyNotes.map(note => note.notebook)])];
   next.studyCards = objectOrEmpty(next.studyCards);
   // Test dates per deck: { 'Biology': '2027-01-20' }.
+  // Mastery tests: multiple-choice questions, the best full-test score and why questions were missed.
+  const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
+  const REASONS = ['misread', 'forgot', 'time', 'concept'];
+  next.studyTests = arrayOrEmpty(next.studyTests).filter(test => test && typeof test.id === 'string').slice(0, 30).map(test => ({
+    id: test.id.slice(0, 40), title: text(test.title, 80) || 'Practice test', deck: text(test.deck, 40) || 'General',
+    difficulty: ['easy', 'medium', 'hard', 'mixed'].includes(test.difficulty) ? test.difficulty : 'mixed',
+    source: test.source === 'ai' ? 'ai' : 'cards', createdAt: Number(test.createdAt) || Date.now(),
+    best: Math.max(0, Math.min(100, Number(test.best) || 0)), mastered: Boolean(test.mastered), attempts: Math.max(0, Number(test.attempts) || 0),
+    mistakes: Object.fromEntries(REASONS.map(reason => [reason, Math.max(0, Number(test.mistakes?.[reason]) || 0)])),
+    weak: Object.fromEntries(Object.entries(objectOrEmpty(test.weak)).filter(([topic, count]) => topic && Number(count) > 0).slice(0, 40).map(([topic, count]) => [topic.slice(0, 60), Number(count)])),
+    questions: arrayOrEmpty(test.questions).filter(question => question && typeof question.q === 'string' && Array.isArray(question.choices) && question.choices.length === 4 && Number.isInteger(question.answer) && question.answer >= 0 && question.answer < 4).slice(0, 40).map((question, index) => ({
+      id: text(question.id, 40) || `q${index}`, q: text(question.q, 300), choices: question.choices.map(choice => text(String(choice), 200)), answer: question.answer,
+      explain: text(question.explain, 300), topic: text(question.topic, 60), level: ['easy', 'medium', 'hard'].includes(question.level) ? question.level : 'medium'
+    }))
+  })).filter(test => test.questions.length);
   next.studyExams = Object.fromEntries(Object.entries(objectOrEmpty(next.studyExams)).filter(([deck, date]) => typeof deck === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date || '')).slice(0, 100));
   // The Daily Three: which three areas Home asks for, manual check-offs per day, study reviews per day, finished days.
   const picks = arrayOrEmpty(next.dailyPicks).filter(area => DAILY_AREAS.includes(area));

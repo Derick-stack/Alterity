@@ -165,3 +165,34 @@ test('sections can be hidden; unknown names and bad rest days are dropped', () =
   assert.equal(store.getState().restDay, -1);
   assert.deepEqual(store.getState().tomorrowPlan, { date: '', text: '' });
 });
+
+const mastery = await import(new URL('js/mastery.js', root));
+
+test('mastery tests: flashcards become 4-choice questions, misses carry to the next round', () => {
+  const cards = ['a', 'b', 'c', 'd', 'e'].map(letter => ({ front: `Q ${letter}?`, back: `A ${letter}` }));
+  const questions = mastery.questionsFromCards(cards, 5);
+  assert.equal(questions.length, 5);
+  questions.forEach(question => {
+    assert.equal(question.choices.length, 4);
+    assert.equal(new Set(question.choices).size, 4);
+    assert.equal(question.choices[question.answer], `A ${question.q.slice(2, 3)}`);
+  });
+  assert.deepEqual(mastery.questionsFromCards(cards.slice(0, 3)), [], 'needs 4 different answers');
+  assert.deepEqual(mastery.nextRound(['q1', 'q2', 'q3'], { q1: true, q2: false, q3: false }), { missed: ['q2', 'q3'], perfect: false });
+  assert.equal(mastery.nextRound(['q2'], { q2: true }).perfect, true);
+  const radar = mastery.mistakeRadar([{ mistakes: { misread: 3, time: 1, concept: 2, forgot: 0 } }, { mistakes: { concept: 2 } }]);
+  assert.equal(radar.all, 8);
+  assert.equal(radar.habitShare, 50);
+  assert.equal(mastery.videoSearch('light reactions', 'Biology'), 'https://www.youtube.com/results?search_query=light%20reactions%20Biology%20explained');
+});
+
+test('mastery tests: saved tests are cleaned, broken questions dropped', () => {
+  store.clearData();
+  store.update(draft => { draft.studyTests = [{ id: 't1', title: 'Cells', deck: 'Biology', difficulty: 'nope', best: 140, questions: [{ q: 'ok?', choices: ['a', 'b', 'c', 'd'], answer: 2 }, { q: 'bad', choices: ['a'], answer: 0 }] }, { id: 't2', questions: [] }]; });
+  const [test] = store.getState().studyTests;
+  assert.equal(store.getState().studyTests.length, 1, 'a test with no valid questions is dropped');
+  assert.equal(test.difficulty, 'mixed');
+  assert.equal(test.best, 100);
+  assert.equal(test.questions.length, 1);
+  assert.deepEqual(test.mistakes, { misread: 0, forgot: 0, time: 0, concept: 0 });
+});

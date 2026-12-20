@@ -32,7 +32,66 @@ export function noteCardCandidates(note) {
 }
 export const cardsFromNote = note => noteCardCandidates(note).filter(card => !card.skipped);
 
+import { confirmAiStudy, masterySection } from './mastery.js';
+
 const KIND_LABELS = { manual: 'Your card', definition: 'Definition', verse: 'Verse', qa: 'Q&A', cloze: 'Fill in', date: 'Date', list: 'List', ai: 'AI' };
+
+const NOTE_TOOLS = [
+  ['organize', 'Organize', 'Headings and bullets, related ideas grouped'],
+  ['fix', 'Fix mistakes', 'Spelling, grammar and typos; nothing else changes'],
+  ['terms', 'Key terms', 'Every term as “Term: definition”, great for flashcards'],
+  ['summarize', 'Summarize', 'The main ideas and key terms, short']
+];
+
+async function aiEditNote(text, action) {
+  if (!supabaseConfigured) return { error: 'unavailable' };
+  try {
+    const { supabase } = await import('./auth.js');
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) return { error: 'signed-out' };
+    const { data, error } = await supabase.functions.invoke('nadir-coach', { body: { task: 'notes', action, text: text.slice(0, 12000) } });
+    if (error || typeof data?.text !== 'string' || !data.text.trim()) return { error: 'failed' };
+    return { text: data.text };
+  } catch {
+    return { error: 'failed' };
+  }
+}
+
+/** Lets AI tidy a note, shows the result first, and only replaces the note when asked (with undo). */
+function openNoteTools(body, onApply) {
+  const status = h('p', { class: 'field-note', 'aria-live': 'polite' }, 'AI only reworks what’s in your note. It never adds new facts.');
+  const cancel = h('button', { type: 'button', class: 'ghost' }, 'Close');
+  const options = h('div', { class: 'note-tools' }, ...NOTE_TOOLS.map(([action, label, detail]) => {
+    const button = h('button', { type: 'button', class: 'template', 'data-tool': action }, h('strong', {}, label), h('span', {}, detail));
+    button.addEventListener('click', async () => {
+      if (body.value.trim().length < 20) { status.textContent = 'Paste or write some notes first.'; return; }
+      if (!(await confirmAiStudy())) return;
+      options.querySelectorAll('button').forEach(item => { item.disabled = true; });
+      button.setAttribute('aria-busy', 'true');
+      status.textContent = `${label}…`;
+      const result = await aiEditNote(body.value, action);
+      options.querySelectorAll('button').forEach(item => { item.disabled = false; });
+      button.removeAttribute('aria-busy');
+      if (!result.text) { status.textContent = result.error === 'signed-out' ? 'Sign in to use AI on your notes.' : 'AI couldn’t do that right now. Your note is unchanged.'; return; }
+      const preview = h('textarea', { class: 'note-body note-ai-preview', 'aria-label': 'AI version (you can edit it)', rows: '12' });
+      preview.value = result.text;
+      const replace = h('button', { type: 'button' }, 'Replace my note');
+      const below = h('button', { type: 'button', class: 'ghost' }, 'Add below my note');
+      const discard = h('button', { type: 'button', class: 'ghost' }, 'Discard');
+      replace.addEventListener('click', () => { onApply(preview.value, 'replace'); dialog.close(); });
+      below.addEventListener('click', () => { onApply(`${body.value.trimEnd()}\n\n---\n\n${preview.value}`, 'append'); dialog.close(); });
+      discard.addEventListener('click', () => dialog.close());
+      dialog.replaceChildren(h('h2', { id: 'note-tools-title' }, `${label}: check it first`), h('p', { class: 'field-note' }, 'Edit anything below before you use it.'), preview, h('div', { class: 'dialog-actions' }, discard, below, replace));
+      preview.focus();
+    });
+    return button;
+  }));
+  const dialog = h('dialog', { class: 'dialog note-tools-dialog', 'aria-labelledby': 'note-tools-title' }, h('h2', { id: 'note-tools-title' }, '✨ AI for this note'), options, status, h('div', { class: 'dialog-actions' }, cancel));
+  cancel.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+}
 
 async function aiCardsFor(text) {
   if (!supabaseConfigured) return { error: 'unavailable' };
@@ -187,7 +246,7 @@ export function initNotes() {
       button.addEventListener('click', () => { filter = book; renderChips(); renderList(); });
       return button;
     });
-    const add = h('button', { type: 'button', class: 'nb-chip nb-add', 'aria-label': 'New notebook' }, '+ Notebook');
+    const add = h('button', { type: 'button', class: 'nb-chip nb-add', 'aria-label': 'New class' }, '+ Class');
     add.addEventListener('click', () => promptNotebook(name => { filter = name; renderChips(); renderList(); }));
     $('#notebook-chips').replaceChildren(...chips, add);
   }
@@ -199,7 +258,7 @@ export function initNotes() {
     const list = $('#note-list');
     list.replaceChildren();
     if (!items.length) {
-      list.append(query || notes().length ? h('li', { class: 'empty' }, query ? 'No notes match your search.' : 'No notes in this notebook yet.') : emptyState('li', 'No notes yet. Your class notes become flashcards automatically.', 'Write your first note', '#new-note'));
+      list.append(query || notes().length ? h('li', { class: 'empty' }, query ? 'No notes match your search.' : 'No notes in this class yet.') : emptyState('li', 'No notes yet. Your class notes become flashcards automatically.', 'Write your first note', '#new-note'));
       return;
     }
     items.forEach(note => {
@@ -240,7 +299,7 @@ export function initNotes() {
       return;
     }
     const title = h('input', { type: 'text', id: 'note-title', class: 'note-title', value: note.title, placeholder: 'Untitled', maxlength: '120', 'aria-label': 'Note title' });
-    const notebook = h('select', { 'aria-label': 'Notebook' }, [...getState().studyNotebooks.map(book => h('option', { value: book }, book)), h('option', { value: '__new' }, '+ New notebook…')]);
+    const notebook = h('select', { 'aria-label': 'Class' }, [...getState().studyNotebooks.map(book => h('option', { value: book }, book)), h('option', { value: '__new' }, '+ New class…')]);
     notebook.value = note.notebook;
     const pin = h('button', { type: 'button', class: 'icon-btn small', 'aria-pressed': String(note.pinned), 'aria-label': note.pinned ? 'Unpin note' : 'Pin note', title: 'Pin' }, '📌');
     const remove = h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Delete note', title: 'Delete' }, '🗑');
@@ -250,6 +309,13 @@ export function initNotes() {
     const meta = h('span', { class: 'note-meta' });
     const preview = h('div', { class: 'note-preview', hidden: true });
     const previewToggle = h('button', { type: 'button', class: 'ghost small-btn', 'aria-pressed': 'false' }, 'Preview');
+    const aiTools = supabaseConfigured ? h('button', { type: 'button', class: 'ghost small-btn', 'data-note-ai': '' }, '✨ AI') : null;
+    aiTools?.addEventListener('click', () => openNoteTools(body, (text, how) => {
+      const before = body.value;
+      body.value = text.slice(0, 20000);
+      queueSave(0);
+      toast(how === 'replace' ? 'Note updated by AI' : 'AI version added below', { actionLabel: 'Undo', duration: 6000, onAction: () => { body.value = before; queueSave(0); } });
+    }));
     const tools = [['B', 'Bold', '**', '**'], ['•', 'Bullet list', '\n- ', ''], ['☐', 'Checklist item', '\n- [ ] ', ''], ['H', 'Heading', '\n## ', ''], ['::', 'Make a flashcard', ' :: ', '']].map(([label, name, before, after]) => {
       const button = h('button', { type: 'button', class: 'tool', 'aria-label': name, title: name }, label);
       button.addEventListener('click', () => { insert(body, before, after); queueSave(); });
@@ -283,12 +349,7 @@ export function initNotes() {
           renderCardPanel(); updateMeta(); document.dispatchEvent(new CustomEvent('cards-changed'));
           return;
         }
-        // Say once where the note goes: Gemini's free tier may use it to improve Google's products.
-        if (localStorage.getItem('alterity-ai-cards-ok') !== '1') {
-          const ok = await confirmDialog({ title: 'Send this note to Google Gemini?', message: 'AI flashcards send this note’s text to Google’s Gemini. On the free tier Google may use it to improve its products, and people may review it. Use it for study notes, not prayers or personal entries. Your automatic cards always stay on this device.', confirmLabel: 'Send note' });
-          if (!ok) return;
-          localStorage.setItem('alterity-ai-cards-ok', '1');
-        }
+        if (!(await confirmAiStudy())) return;
         aiButton.disabled = true;
         aiButton.setAttribute('aria-busy', 'true');
         aiButton.textContent = 'Writing cards…';
@@ -382,14 +443,14 @@ export function initNotes() {
     renderCardPanel();
     editor.replaceChildren(back,
       h('div', { class: 'note-head' }, title, h('div', { class: 'note-actions' }, pin, remove)),
-      h('div', { class: 'note-bar' }, notebook, h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Formatting' }, tools), previewToggle),
+      h('div', { class: 'note-bar' }, notebook, h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Formatting' }, tools), aiTools, previewToggle),
       body, preview, cardPanel,
       h('div', { class: 'note-foot' }, meta, status));
   }
   function promptNotebook(onCreate, onCancel = () => {}) {
     const dialog = h('dialog', { class: 'dialog', 'aria-labelledby': 'nb-title' });
-    const input = h('input', { type: 'text', maxlength: '40', required: true, 'aria-label': 'Notebook name', placeholder: 'e.g. Biology, Romans study' });
-    const form = h('form', { method: 'dialog' }, h('h2', { id: 'nb-title' }, 'New notebook'), input, h('div', { class: 'dialog-actions' }, h('button', { value: 'cancel', class: 'ghost', formnovalidate: true }, 'Cancel'), h('button', { value: 'ok' }, 'Create')));
+    const input = h('input', { type: 'text', maxlength: '40', required: true, 'aria-label': 'Class name', placeholder: 'e.g. Biology, AP History, Romans study' });
+    const form = h('form', { method: 'dialog' }, h('h2', { id: 'nb-title' }, 'New class'), input, h('div', { class: 'dialog-actions' }, h('button', { value: 'cancel', class: 'ghost', formnovalidate: true }, 'Cancel'), h('button', { value: 'ok' }, 'Create')));
     dialog.append(form);
     document.body.append(dialog);
     dialog.addEventListener('close', () => {
@@ -500,6 +561,7 @@ export function initStudy(onChange = () => {}) {
           h('p', {}, cards.length ? `${due} due · ${fresh} new · ${cards.length} total. Cards come back right before you’d forget them.` : 'Flashcards here are scheduled with spaced repetition, so you review each one right before you’d forget it.'),
           cards.length ? h('p', { class: 'study-tip' }, 'Best for grades: short daily reviews plus a practice test before the exam. Testing yourself beats rereading.') : null),
         h('div', { class: 'study-hero-actions' }, start, quiz, practice, cards.length ? pasteButton('ghost') : null)),
+      masterySection({ root, back: renderOverview, cards: () => allCards() }),
       cards.length ? null : h('section', { class: 'card study-how' },
         h('h3', {}, 'Make cards from your notes'),
         h('p', {}, 'Paste notes in any format: class notes, a sermon outline, a vocab list. Alterity finds the definitions, key terms, verses and questions and turns them into flashcards.'),
@@ -546,7 +608,7 @@ export function initStudy(onChange = () => {}) {
     const front = h('textarea', { rows: '2', maxlength: '500', required: true, placeholder: 'e.g. What does “steward” mean?', id: 'card-front' });
     const back = h('textarea', { rows: '2', maxlength: '1000', required: true, placeholder: 'e.g. Someone who manages what belongs to another', id: 'card-back' });
     const deck = h('select', { id: 'card-deck' }, getState().studyNotebooks.map(book => h('option', { value: book }, book)));
-    const form = h('form', { class: 'add-card' }, h('label', { for: 'card-front' }, 'Front'), front, h('label', { for: 'card-back' }, 'Back'), back, h('label', { for: 'card-deck' }, 'Deck'), deck, h('button', {}, 'Add card'));
+    const form = h('form', { class: 'add-card' }, h('label', { for: 'card-front' }, 'Front'), front, h('label', { for: 'card-back' }, 'Back'), back, h('label', { for: 'card-deck' }, 'Class'), deck, h('button', {}, 'Add card'));
     form.addEventListener('submit', event => {
       event.preventDefault();
       if (!front.value.trim() || !back.value.trim()) return;
