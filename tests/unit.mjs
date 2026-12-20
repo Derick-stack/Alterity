@@ -307,3 +307,29 @@ test('study calendar: quick add understands plain English', () => {
   assert.equal(studyPlan.parseQuickAdd('Quiz next wednesday', now).date, '2026-06-10');
   assert.equal(studyPlan.parseQuickAdd('   ', now), null);
 });
+
+const vision = await import(new URL('js/vision.js', root)).catch(error => ({ error }));
+
+test('vision board: plans backward from the target to this month and a 20-minute habit', () => {
+  assert.ok(!vision.error, String(vision.error));
+  const today = new Date(2026, 5, 15, 12);
+  const plan = vision.localTrajectory({ title: 'Run a half marathon', area: 'fitness', target: '2027-06' }, today);
+  assert.equal(plan.steps.length, 5, '4 checkpoints plus this month');
+  assert.equal(plan.steps[0].when, `By ${new Date(2027, 5, 15).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`);
+  assert.match(plan.steps[0].text, /Run a half marathon: done/);
+  assert.equal(plan.steps.at(-1).when, 'This month');
+  assert.match(plan.habit.title, /^20 minutes of training/);
+  assert.ok(plan.habit.title.length <= 60 && plan.habit.floor.length <= 80);
+  assert.equal(vision.localTrajectory({ title: 'Ace chem', area: 'study', target: '2026-07' }, today).steps.length, 2, 'a month away: one checkpoint');
+  assert.equal(vision.guessArea('Make varsity soccer team'), 'fitness');
+  assert.equal(vision.guessArea('Get a 4.0 GPA'), 'study');
+  store.update(draft => { draft.vision = [{ title: 'Old style', t: 'x' }, { id: 'v1', title: 'Big', committed: 1, target: 'soon', steps: [{ when: 'x', text: '' }, 'bad'], reviews: { '2026-06-08': 2, nope: 5 } }]; draft.futureLetters = [{ text: 'hi', opens: '2027-01-01' }, { text: 'no date' }]; });
+  const state = store.getState();
+  assert.equal(state.vision[0].id, 'vision-0');
+  assert.equal(state.vision[1].committed, true);
+  assert.equal(state.vision[1].target, '');
+  assert.deepEqual(state.vision[1].steps, []);
+  assert.deepEqual(state.vision[1].reviews, { '2026-06-08': 2 });
+  assert.equal(state.futureLetters.length, 1);
+  assert.equal(state.futureLetters[0].opened, false);
+});

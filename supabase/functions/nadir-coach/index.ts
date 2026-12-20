@@ -225,6 +225,32 @@ async function writePlan(profile: string, catalog: string, headers: Record<strin
   return Response.json({ title: clip(plan.title, 60), summary: clip(plan.summary, 400), notes: (Array.isArray(plan.notes) ? plan.notes : []).slice(0, 5).map(note => clip(note, 200)).filter(Boolean), days }, { status: 200, headers });
 }
 
+const VISION_PROMPT = `You are Meridian, the coach inside Alterity, a Christian habit app used by teens and adults. Plan the person's dream backward from their target date to this week.
+- "steps": 3 to 6 checkpoints from the target back to now, latest first. "when" is short, like "By Jun 2027" or "This month"; the last step is always "This month". Each "text" is one concrete, checkable sentence.
+- "habit": one daily habit of about 20 minutes that moves the dream ("title", at most 60 characters) and a 5-minute "floor" version for hard days (at most 80 characters).
+- Be realistic about the time they have. Never promise results, never give medical, legal or financial advice, and never comment on their body or weight. Keep faith language light and only where the dream is about faith.`;
+const VISION_SCHEMA = {
+  type: 'object',
+  properties: {
+    steps: { type: 'array', items: { type: 'object', properties: { when: { type: 'string' }, text: { type: 'string' } }, required: ['when', 'text'], additionalProperties: false } },
+    habit: { type: 'object', properties: { title: { type: 'string' }, floor: { type: 'string' } }, required: ['title', 'floor'], additionalProperties: false }
+  },
+  required: ['steps', 'habit'],
+  additionalProperties: false
+};
+const VISION_SHAPE = '\nReply with JSON only, exactly in this shape: {"steps":[{"when":"By Jun 2027","text":""}],"habit":{"title":"","floor":""}}';
+
+async function planVision(dream: string, headers: Record<string, string>) {
+  // Dreams can be personal: kept off Gemini's free tier, like health details.
+  const result = await runJSON({ system: VISION_PROMPT, input: `<dream>\n${dream}\n</dream>`, schema: VISION_SCHEMA, shape: VISION_SHAPE, maxTokens: 2000, gemini: false });
+  if (!result.value) return failure(result.status, 'Vision planning', headers);
+  const plan = result.value;
+  const steps = (Array.isArray(plan.steps) ? plan.steps : []).slice(0, 7).map((step: Record<string, unknown>) => ({ when: clip(step?.when, 40), text: clip(step?.text, 200) })).filter((step: { text: string }) => step.text);
+  const habit = { title: clip(plan.habit?.title, 60), floor: clip(plan.habit?.floor, 80) };
+  if (!steps.length || !habit.title) return failure(502, 'Vision planning', headers);
+  return Response.json({ steps, habit }, { status: 200, headers });
+}
+
 const NOTE_ACTIONS: Record<string, string> = {
   organize: 'Reorganize these notes into a clear structure: a title line, "## " headings by topic, and "- " bullet points. Group related ideas, put steps in order, and keep every fact.',
   fix: 'Fix spelling, grammar, punctuation and obvious typos. Expand unclear abbreviations only when the meaning is certain. Keep the structure, wording and every fact otherwise the same.',
@@ -307,6 +333,11 @@ Deno.serve(async request => {
     const catalog = typeof body.catalog === 'string' ? body.catalog.trim().slice(0, 12000) : '';
     if (!profile || !catalog) return Response.json({ error: 'A profile and exercise list are required.' }, { status: 400, headers });
     return await writePlan(profile, catalog, headers);
+  }
+  if (body?.task === 'vision') {
+    const dream = typeof body.dream === 'string' ? body.dream.trim().slice(0, 1200) : '';
+    if (!dream) return Response.json({ error: 'A dream to plan is required.' }, { status: 400, headers });
+    return await planVision(dream, headers);
   }
   if (body?.task === 'notes') {
     const text = typeof body.text === 'string' ? body.text.trim().slice(0, MAX_NOTE_CHARS) : '';

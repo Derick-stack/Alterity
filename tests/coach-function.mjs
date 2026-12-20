@@ -24,6 +24,7 @@ globalThis.fetch = async (url, init) => {
     const content = !body.response_format ? 'Hi from Groq' : /multiple-choice/.test(system)
       ? '{"questions":[{"q":"What makes ATP?","choices":["Mitochondria","Nucleus","Wall","Ribosome"],"answer":0,"explain":"From the notes.","topic":"mitochondria","level":"easy"},{"q":"bad","choices":["x"],"answer":0,"explain":"","topic":"","level":"easy"}]}'
       : /strength coach/.test(system) ? '{"title":"V-taper","summary":"s","notes":["n"],"days":[{"title":"Upper","exercises":[{"id":"lat-pulldown-wide","sets":4,"reps":10,"unit":"reps","rest":90,"why":"lats"}]}]}'
+      : /backward from their target date/.test(system) ? '{"steps":[{"when":"By Jun 2027","text":"Run the half marathon."},{"when":"This month","text":"Run 3 times a week."}],"habit":{"title":"20-minute run","floor":"5-minute walk"}}'
       : /editing a student's notes/.test(system) ? '{"text":"## Cells\\n- Mitochondria: powerhouse"}' : '{"cards":[{"front":"Q groq","back":"A"}]}';
     return new Response(JSON.stringify({ choices: [{ message: { content } }] }));
   }
@@ -53,6 +54,9 @@ ok(/## Cells/.test(j.text || ''), 'notes clean-up returns edited text', JSON.str
 r = await handler(req({ task: 'notes', action: 'delete-everything', text: 'x' })); ok(r.status === 400, 'unknown note action refused', r.status);
 gemini = 200; calls.length = 0; r = await handler(req({ task: 'plan', profile: 'Goal build: v-taper. Height: 5 ft 10. Weight: 150 lb.', catalog: 'lat-pulldown-wide | Back | Cable' })); j = await r.json();
 ok(j.days?.[0]?.exercises?.[0]?.id === 'lat-pulldown-wide' && !calls.some(u => u.includes('generativelanguage')), 'workout plans (height, weight) never go to Gemini', JSON.stringify(calls));
+calls.length = 0; r = await handler(req({ task: 'vision', dream: 'Dream: Run a half marathon\nTarget: Jun 2027' })); j = await r.json();
+ok(j.steps?.length === 2 && j.habit?.floor === '5-minute walk' && !calls.some(u => u.includes('generativelanguage')), 'vision plans never go to Gemini', JSON.stringify(j));
+r = await handler(req({ task: 'vision', dream: '' })); ok(r.status === 400, 'vision plan needs a dream', r.status);
 gemini = 429;
 groq = 429; r = await handler(req(chat)); ok(r.status === 429, 'Groq limit reached: chat says busy (app uses built-in coach)', r.status);
 r = await handler(req(cards)); ok(r.status === 429, 'both limited: flashcards busy', r.status);

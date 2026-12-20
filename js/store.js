@@ -70,6 +70,7 @@ const defaults = () => ({
   buildProfile: {},
   hiddenSections: [],
   floorLogs: {},
+  futureLetters: [],
   studyWeights: {},
   studyPrefs: { time: '16:00' },
   weeklyNote: { week: '', text: '', source: '' }
@@ -147,7 +148,24 @@ function migrate(value) {
   next.journal = arrayOrEmpty(next.journal);
   next.goals = arrayOrEmpty(next.goals);
   next.miles = arrayOrEmpty(next.miles);
-  next.vision = arrayOrEmpty(next.vision);
+  const clipText = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
+  next.vision = arrayOrEmpty(next.vision).filter(item => item && typeof item === 'object').map((item, index) => ({
+    ...item,
+    id: typeof item.id === 'string' && item.id ? item.id : `vision-${index}`,
+    title: clipText(item.title || item.t, 120) || 'Vision',
+    committed: Boolean(item.committed),
+    why: clipText(item.why, 200), trade: clipText(item.trade, 200),
+    target: /^\d{4}-\d{2}$/.test(item.target || '') ? item.target : '',
+    area: ['fitness', 'study', 'faith', 'focus', 'other'].includes(item.area) ? item.area : 'other',
+    steps: arrayOrEmpty(item.steps).filter(step => step && typeof step === 'object').slice(0, 8).map(step => ({ when: clipText(step.when, 40), text: clipText(step.text, 200) })).filter(step => step.text),
+    habit: item.habit && typeof item.habit.title === 'string' ? { title: clipText(item.habit.title, 60), floor: clipText(item.habit.floor, 80) } : null,
+    habitId: clipText(item.habitId, 80),
+    reviews: Object.fromEntries(Object.entries(objectOrEmpty(item.reviews)).filter(([week, score]) => /^\d{4}-\d{2}-\d{2}$/.test(week) && [0, 1, 2].includes(score)).slice(-26))
+  }));
+  next.futureLetters = arrayOrEmpty(next.futureLetters).filter(letter => letter && typeof letter.text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(letter.opens || '')).slice(0, 30).map((letter, index) => ({
+    id: typeof letter.id === 'string' && letter.id ? letter.id : `letter-${index}`, text: letter.text.slice(0, 4000),
+    written: /^\d{4}-\d{2}-\d{2}$/.test(letter.written || '') ? letter.written : letter.opens, opens: letter.opens, opened: Boolean(letter.opened)
+  }));
   next.calendarEvents = arrayOrEmpty(next.calendarEvents).map((event, index) => {
     const item = objectOrEmpty(event);
     const recurrence = objectOrEmpty(item.recurrence);

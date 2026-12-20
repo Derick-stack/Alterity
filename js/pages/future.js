@@ -1,11 +1,12 @@
 import { getDayKey, getState, update } from '../store.js';
 import { $, h, saved, toast } from '../ui.js';
 import { habitMomentum } from '../momentum.js';
+import { mountVision } from '../vision.js';
 
 export function initFuture() {
   bindList('goals', '#goalForm', '#goalList', { check: true, dueDate: true });
   bindList('miles', '#mileForm', '#mileList', { date: true });
-  bindList('vision', '#visionForm', '#visionList');
+  mountVision();
 }
 
 function bindList(collection, formSelector, listSelector, options = {}) {

@@ -189,7 +189,7 @@ export function initHabits() {
       edit.addEventListener('click', () => editHabit(habit));
       archive.addEventListener('click', () => archiveHabit(habit));
       actions.append(up, down, edit, archive);
-      const goal = habit.schedule.goal ? state.goals.find(item => item.id === habit.schedule.goal) : null;
+      const goal = habit.schedule.goal ? [...state.goals, ...state.vision].find(item => item.id === habit.schedule.goal) : null;
       const goalLine = goal ? h('p', { class: 'field-note habit-goal-link' }, `Moves: ${goal.title}`) : null;
       const floorLine = habit.schedule.floor ? h('p', { class: 'field-note' }, `Floor rep: ${habit.schedule.floor}`) : null;
       list.append(h('li', { class: `habit-item${due ? '' : ' is-rest-day'}` }, title, meter, goalLine, floorLine, statusButtons, noteForm, actions));
@@ -199,7 +199,7 @@ export function initHabits() {
     renderMomentum(active, logs);
     const goalSelect = $('#habit-goal');
     const chosenGoal = goalSelect.value;
-    goalSelect.replaceChildren(h('option', { value: '' }, 'No goal'), ...state.goals.filter(item => !item.done && item.id).map(item => h('option', { value: item.id }, item.title)));
+    goalSelect.replaceChildren(h('option', { value: '' }, 'No goal'), ...state.goals.filter(item => !item.done && item.id).map(item => h('option', { value: item.id }, item.title)), ...state.vision.filter(item => item.committed && !item.done).map(item => h('option', { value: item.id }, `Vision: ${item.title}`)));
     if ([...goalSelect.options].some(option => option.value === chosenGoal)) goalSelect.value = chosenGoal;
 
     const archiveList = $('#archived-habits');
