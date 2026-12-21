@@ -118,6 +118,7 @@ async function setup(browser, { seed = SEED } = {}) {
     ok(/Suggested: Lofi beats/.test(await page.locator('details.music-fold .music-note').textContent()), 'and suggested next time');
 
     await page.goto(BASE + 'workouts.html');
+    await page.locator('[data-music="workout"]').waitFor({ state: 'attached' }).catch(() => {});
     const slot = page.locator('#active-workout > details.session-music [data-music="workout"]');
     ok(await slot.count() === 1, 'the workout player sits outside #session-stage');
     ok(await page.locator('#session-stage [data-music]').count() === 0, 'nothing music-related inside the re-rendered stage');
@@ -158,11 +159,15 @@ async function setup(browser, { seed = SEED } = {}) {
     await page.goto(BASE + 'settings.html');
     await page.click('#tab-account');
     const select = page.locator('#family-music');
+    await page.waitForFunction(() => document.querySelector('#family-music')?.value === 'worship', null, { timeout: 5000 }).catch(() => {});
     ok(await select.inputValue() === 'worship', 'Settings shows the Music family control');
     await select.selectOption('off');
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('lassitude')).appPrefs.music === 'off');
     await page.goto(BASE + 'index.html');
+    await page.locator('[data-music="home"] [data-music-off]').waitFor({ timeout: 5000 }).catch(() => {});
     ok(await page.locator('[data-music="home"] [data-music-off]').count() === 1 && await page.locator('[data-music="home"] [data-playlist]').count() === 0, 'Off hides the streaming players');
     await page.goto(BASE + 'focus.html');
+    await page.locator('#sound-pills input').nth(7).waitFor({ state: 'attached' }).catch(() => {});
     ok(await page.locator('#sound-pills input').count() >= 8, 'generated sounds still work with music off');
     await ctx.close();
   }
@@ -178,6 +183,7 @@ async function setup(browser, { seed = SEED } = {}) {
     await ctx.setOffline(false);
     await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('lassitude')); s.hiddenSections = ['music']; localStorage.setItem('lassitude', JSON.stringify(s)); });
     await page.goto(BASE + 'focus.html');
+    await page.locator('details.music-fold').waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
     ok(await page.locator('details.music-fold').isHidden(), 'hiding Music in Settings hides the Focus player too');
     await ctx.close();
   }
