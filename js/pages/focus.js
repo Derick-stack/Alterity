@@ -1,6 +1,7 @@
 import { finishFocusSession, getDayKey, getState, update } from '../store.js';
 import { $, $$, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
 import { addToParkingLot, dueCount, initNotes, initStudy } from '../study.js';
+import { mountMusic } from '../music.js';
 
 const RING = 2 * Math.PI * 100;
 const PRESETS = [
@@ -8,7 +9,26 @@ const PRESETS = [
   { id: 'classic', label: 'Classic', detail: '25 / 5', focus: 25, short: 5, hint: 'Recommended' },
   { id: 'deep', label: 'Deep work', detail: '50 / 10', focus: 50, short: 10, hint: 'For long tasks' }
 ];
-const SOUNDS = [['off', 'Off'], ['rain', 'Rain'], ['ocean', 'Ocean'], ['forest', 'Forest'], ['brown', 'Brown noise']];
+// Fills a 2-second loop. Brown and pink noise are filtered white noise (pink uses Paul Kellet's filter);
+// the drone is three soft sine tones on half-hertz steps, so the loop joins without a click.
+export function fillSound(type, channel, rate) {
+  let brown = 0;
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+  for (let index = 0; index < channel.length; index += 1) {
+    const white = Math.random() * 2 - 1;
+    if (type === 'brown') { brown = (brown + 0.02 * white) / 1.02; channel[index] = brown * 3.5; }
+    else if (type === 'pink') {
+      b0 = 0.99886 * b0 + white * 0.0555179; b1 = 0.99332 * b1 + white * 0.0750759; b2 = 0.969 * b2 + white * 0.153852;
+      b3 = 0.8665 * b3 + white * 0.3104856; b4 = 0.55 * b4 + white * 0.5329522; b5 = -0.7616 * b5 - white * 0.016898;
+      channel[index] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11; b6 = white * 0.115926;
+    } else if (type === 'drone') {
+      const t = index / rate;
+      channel[index] = 0.32 * Math.sin(2 * Math.PI * 110 * t) + 0.18 * Math.sin(2 * Math.PI * 164.5 * t) + 0.1 * Math.sin(2 * Math.PI * 220 * t);
+    } else channel[index] = white * (type === 'white' ? 0.35 : 0.55);
+  }
+  return channel;
+}
+const SOUNDS = [['off', 'Off'], ['rain', 'Rain'], ['ocean', 'Ocean'], ['forest', 'Forest'], ['brown', 'Brown noise'], ['pink', 'Pink noise'], ['white', 'White noise'], ['drone', 'Soft drone']];
 const TABS = ['timer', 'notes', 'study'];
 const pageTitle = document.title;
 
@@ -53,6 +73,7 @@ export function initFocus() {
   renderGarden();
   updateDisplay();
   initNotes();
+  mountMusic();
   initStudy(renderDueBadge);
   renderDueBadge();
 
@@ -418,14 +439,13 @@ export function initFocus() {
       await audioContext.resume();
       const buffer = audioContext.createBuffer(1, audioContext.sampleRate * 2, audioContext.sampleRate);
       const channel = buffer.getChannelData(0);
-      let brown = 0;
-      for (let index = 0; index < channel.length; index += 1) { const white = Math.random() * 2 - 1; brown = (brown + 0.02 * white) / 1.02; channel[index] = type === 'brown' ? brown * 3.5 : white * 0.55; }
+      fillSound(type, channel, audioContext.sampleRate);
       audioSource = audioContext.createBufferSource();
       audioSource.buffer = buffer;
       audioSource.loop = true;
       const filter = audioContext.createBiquadFilter();
       filter.type = type === 'rain' ? 'highpass' : 'lowpass';
-      filter.frequency.value = type === 'rain' ? 900 : type === 'forest' ? 2400 : type === 'ocean' ? 500 : 180;
+      filter.frequency.value = { rain: 900, forest: 2400, ocean: 500, brown: 180, pink: 9000, white: 14000, drone: 900 }[type] || 180;
       audioGain = audioContext.createGain();
       audioGain.gain.value = prefs.ambientVolume;
       audioSource.connect(filter);
@@ -442,7 +462,7 @@ export function initFocus() {
         audioModulator.start();
       }
       if (type === 'forest') startBirdNotes();
-      $('#ambient-status').textContent = `${type === 'brown' ? 'Brown noise' : type.charAt(0).toUpperCase() + type.slice(1)} is playing. Adjust the volume, then start the timer.`;
+      $('#ambient-status').textContent = `${SOUNDS.find(([id]) => id === type)?.[1] || 'Sound'} is playing. Adjust the volume, then start the timer.`;
     } catch {
       $('#ambient-status').textContent = 'Could not start sound in this browser.';
       toast('Sound isn’t available in this browser.');

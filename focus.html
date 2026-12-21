@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://tkibyqkudkttsuruasyd.supabase.co wss://tkibyqkudkttsuruasyd.supabase.co; frame-src https://open.spotify.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://tkibyqkudkttsuruasyd.supabase.co wss://tkibyqkudkttsuruasyd.supabase.co; frame-src https://open.spotify.com https://www.youtube-nocookie.com https://embed.music.apple.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="Focus timer, quick notes and spaced-repetition flashcards in Alterity.">
@@ -80,6 +80,10 @@
 <label for="ambient-volume" class="sr">Volume</label><input id="ambient-volume" type="range" min="0" max="1" step="0.01" aria-describedby="ambient-volume-value"><output id="ambient-volume-value" for="ambient-volume" class="sr"></output>
 </div>
 <p class="sound-preview-row"><button type="button" id="sound-preview" class="ghost small-btn">Preview sounds</button><small id="ambient-status" aria-live="polite">Pick a sound to hear it now; it keeps playing while you focus.</small></p>
+<details class="timer-settings music-fold" data-section="music">
+<summary>Music</summary>
+<div data-music-mount="focus"></div>
+</details>
 <details class="timer-settings">
 <summary>Timer settings</summary>
 <form id="pomodoro-settings" class="focus-settings"><label for="focus-minutes">Focus minutes</label><input id="focus-minutes" type="number" min="1" max="120" required><label for="short-minutes">Short break minutes</label><input id="short-minutes" type="number" min="1" max="60" required><label for="long-minutes">Long break minutes</label><input id="long-minutes" type="number" min="1" max="90" required><label for="long-every">Long break after this many cycles</label><input id="long-every" type="number" min="2" max="8" required><button class="ghost">Save</button></form>

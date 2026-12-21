@@ -9,6 +9,7 @@ import { mountToday } from '../today.js';
 import { mountPartners } from '../partners.js';
 import { mountWeeklyNote } from '../weekly-note.js';
 import { mountGroups } from '../groups.js';
+import { mountMusic } from '../music.js';
 
 const verses = [
   ['Trust in the LORD with all thine heart; and lean not unto thine own understanding.', 'Proverbs 3:5'],
@@ -30,7 +31,6 @@ const workouts = [
 ];
 const EQUIPMENT_ALLOWS = { bodyweight: ['none'], dumbbells: ['none', 'dumbbells'], gym: ['none', 'dumbbells', 'gym'] };
 const challenges = ['Work with no distractions for one hour', 'Pray or reflect for 10 minutes', 'Stretch for 15 minutes', 'Walk 20 minutes without your phone', 'Write down three things you’re grateful for', 'Drink 8 glasses of water', 'Call someone you haven’t spoken to in a while', 'Plan tomorrow’s top three tasks'];
-const playlistIds = { focus: '37i9dQZF1DX4sWSpwq3LiO', lofi: '37i9dQZF1DX8Uebhn9wzrS', hype: '37i9dQZF1DX76Wlfdnj7AP', worship: '37i9dQZF1DXcfZ6moR6J0P' };
 // Guests keep everything in localStorage, which a cleared browser or a new phone wipes out.
 // Once there are a few days of real progress, nudge toward a backup or an account, at most every two weeks.
 export const BACKUP_AT_KEY = 'lassitude-backup-at';
@@ -167,15 +167,7 @@ export function initHome() {
     renderChallenge();
   });
 
-  $$('[data-pl]').forEach(button => button.addEventListener('click', () => {
-    const playlist = playlistIds[button.dataset.pl];
-    if (!playlist) return;
-    $$('[data-pl]').forEach(other => other.setAttribute('aria-pressed', String(other === button)));
-    $('#player').replaceChildren(h('iframe', {
-      src: `https://open.spotify.com/embed/playlist/${playlist}`,
-      height: '352', title: `${button.textContent} playlist`, loading: 'lazy', allow: 'encrypted-media'
-    }));
-  }));
+  mountMusic();
 
   const moreList = $('[data-more-list]');
   if (moreList) {

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://tkibyqkudkttsuruasyd.supabase.co wss://tkibyqkudkttsuruasyd.supabase.co; frame-src https://open.spotify.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://tkibyqkudkttsuruasyd.supabase.co wss://tkibyqkudkttsuruasyd.supabase.co; frame-src 'none'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="Manage your Alterity profile, appearance, notifications, training, Meridian chat, data, account and legal information.">
@@ -166,6 +166,7 @@
 <p class="setting-hint">For parents and guardians. These apply on this device and, when signed in, sync to the account.</p>
 <div class="setting-row"><div class="setting-text"><label for="family-ai">Turn off AI</label><p>Meridian uses only its built-in replies, and AI notes, quizzes, plans and vision timelines are off.</p></div><input type="checkbox" role="switch" class="switch" id="family-ai"></div>
 <div class="setting-row"><div class="setting-text"><label for="family-social">Turn off partners and groups</label><p>Hides partners, groups and shared prayer requests.</p></div><input type="checkbox" role="switch" class="switch" id="family-social"></div>
+<div class="setting-row"><div class="setting-text"><label for="family-music">Music</label><p>Which playlists can play. The built-in sounds on the Focus timer always work.</p></div><select id="family-music"><option value="on">All, including their own playlists</option><option value="builtin">Built-in playlists only</option><option value="worship">Worship playlist only</option><option value="off">Off</option></select></div>
 <div class="setting-row"><div class="setting-text"><span class="setting-label">PIN lock</span><p id="family-pin-status"></p></div><div class="setting-buttons"><button type="button" class="ghost" id="family-pin">Set a PIN</button></div></div>
 <p class="setting-hint">Honest limit: someone who clears this browser’s data, or signs in to a different account, can get around these. They’re a speed bump, not a filter.</p>
 </div>

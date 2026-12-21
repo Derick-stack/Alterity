@@ -1642,3 +1642,31 @@ main:focus{outline:none}
 .option-row input{width:auto;margin:0;flex:none}
 .tutor-more{margin-top:.4rem;font-size:.9rem}
 .tutor-more summary{cursor:pointer;color:var(--muted);min-height:32px;display:flex;align-items:center}
+/* Music: picker chips, compact player, your playlists. */
+.music{display:grid;gap:.6rem;text-align:left}
+.music-head{display:grid;gap:.4rem}
+.music-label{font-weight:600;color:var(--muted);font-size:.9rem}
+.music-chips{display:flex;flex-wrap:wrap;gap:.45rem}
+.music-chip{min-height:44px;padding:.45rem .85rem;border-radius:999px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit;cursor:pointer}
+.music-chip small{color:var(--muted)}
+.music-chip[aria-pressed=true]{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 16%,transparent)}
+.music-chip[aria-pressed=true]::before{content:"✓ "}
+.music-add{border-style:dashed}
+.music-stage:not(:empty){min-height:152px;display:grid;gap:.5rem}
+.music-stage iframe{width:100%;border:0;border-radius:12px;display:block;background:color-mix(in srgb,var(--line) 40%,transparent)}
+.music-bar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.music-bar .btn,.music-bar button{min-height:44px}
+.music-skip{position:absolute;left:-9999px}
+.music-skip:focus{position:static}
+.music-note{margin:0}
+.music-own summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--muted);font-weight:600}
+.music-own h3{font-size:1rem;margin:.4rem 0}
+.music-own-list{list-style:none;padding:0;margin:0;display:grid;gap:.4rem}
+.music-own-list li{display:flex;justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap}
+.music-own-list .link-btn{min-height:44px}
+.music-add-form{display:grid;gap:.45rem}
+.music-add-form input[type=text]{width:100%}
+.music-for{display:flex;flex-wrap:wrap;gap:.3rem .9rem;border:0;padding:0;margin:.3rem 0}
+.music-for legend{font-weight:600;margin-bottom:.3rem}
+.session-music,.worship-music{margin-top:1rem;border-top:1px solid var(--line);padding-top:.6rem}
+.session-music summary,.worship-music summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--muted)}

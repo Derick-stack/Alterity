@@ -1,6 +1,7 @@
 import { getDayKey, getState, update } from '../store.js';
 import { $, $$, confirmDialog, h, saved, toast, unfold, emptyState } from '../ui.js';
 import { initWorship } from '../worship.js';
+import { mountMusic, stopMusic } from '../music.js';
 import { initWorkoutCoach } from '../workout-coach.js';
 import { mountBuildPlanner } from '../build-planner.js';
 import { announceWorkout } from '../workout-habit.js';
@@ -31,6 +32,7 @@ export function initWorkouts() {
   const libraryList = $('#exercise-library');
 
   void initWorship();
+  mountMusic();
   const coach = initWorkoutCoach({ getLibrary: () => library, programs, startRoutine, showGroup, onPlanChanged, quickStart });
   mountBuildPlanner({ container: $('#goal-plan'), getLibrary: () => library, equip: program => coach.equipProgram(program) });
   renderMuscleGroups();
@@ -449,6 +451,7 @@ export function initWorkouts() {
     restTimer = null;
     activeRun = null;
     $('#active-workout').hidden = true;
+    stopMusic($('#active-workout'));
     toast('Workout ended.');
   }
 
@@ -471,6 +474,7 @@ export function initWorkouts() {
     });
     activeRun = null;
     $('#active-workout').hidden = true;
+    stopMusic($('#active-workout'));
     renderSummary(session);
     renderHistory();
     renderPosts();
