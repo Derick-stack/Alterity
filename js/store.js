@@ -57,6 +57,7 @@ const defaults = () => ({
   studyCards: {},
   studyExams: {},
   studyTests: [],
+  studyMissed: [],
   dailyPicks: ['faith', 'fitness', 'focus'],
   dailyChecks: {},
   studyDays: {},
@@ -292,6 +293,20 @@ function migrate(value) {
   // Mastery tests: multiple-choice questions, the best full-test score and why questions were missed.
   const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
   const REASONS = ['misread', 'forgot', 'time', 'concept'];
+  // Tutor quiz questions you missed, kept (and synced) until you get each right twice in a row.
+  next.studyMissed = arrayOrEmpty(next.studyMissed).filter(item => item && typeof item.question === 'string' && item.question.trim()
+    && Array.isArray(item.choices) && item.choices.length === 4 && Number.isInteger(item.answer) && item.answer >= 0 && item.answer <= 3).slice(-300).map(item => ({
+    id: typeof item.id === 'string' ? item.id.slice(0, 40) : `m-${Math.abs([...item.question].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) | 0, 7))}`,
+    deck: typeof item.deck === 'string' && item.deck ? item.deck.slice(0, 40) : 'General',
+    topic: typeof item.topic === 'string' ? item.topic.slice(0, 160) : '',
+    question: item.question.slice(0, 600),
+    choices: item.choices.map(choice => String(choice).slice(0, 300)),
+    answer: item.answer,
+    explanations: Array.isArray(item.explanations) && item.explanations.length === 4 ? item.explanations.map(text => String(text).slice(0, 500)) : ['', '', '', ''],
+    misses: Math.max(1, Math.min(999, Number.parseInt(item.misses, 10) || 1)),
+    streak: Math.max(0, Math.min(1, Number.parseInt(item.streak, 10) || 0)),
+    lastMissed: Number.isFinite(Number(item.lastMissed)) ? Number(item.lastMissed) : Date.now()
+  }));
   next.studyTests = arrayOrEmpty(next.studyTests).filter(test => test && typeof test.id === 'string').slice(0, 30).map(test => ({
     id: test.id.slice(0, 40), title: text(test.title, 80) || 'Practice test', deck: text(test.deck, 40) || 'General',
     difficulty: ['easy', 'medium', 'hard', 'mixed'].includes(test.difficulty) ? test.difficulty : 'mixed',

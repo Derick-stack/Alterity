@@ -33,6 +33,7 @@ export function noteCardCandidates(note) {
 export const cardsFromNote = note => noteCardCandidates(note).filter(card => !card.skipped);
 
 import { confirmAiStudy, masterySection } from './mastery.js';
+import { tutorSection } from './tutor.js';
 
 const KIND_LABELS = { manual: 'Your card', definition: 'Definition', verse: 'Verse', qa: 'Q&A', cloze: 'Fill in', date: 'Date', list: 'List', ai: 'AI' };
 
@@ -563,6 +564,7 @@ export function initStudy(onChange = () => {}) {
           h('p', {}, cards.length ? `${due} due · ${fresh} new · ${cards.length} total. Cards come back right before you’d forget them.` : 'Flashcards here are scheduled with spaced repetition, so you review each one right before you’d forget it.'),
           cards.length ? h('p', { class: 'study-tip' }, 'Best for grades: short daily reviews plus a practice test before the exam. Testing yourself beats rereading.') : null),
         h('div', { class: 'study-hero-actions' }, start, quiz, practice, cards.length ? pasteButton('ghost') : null)),
+      tutorSection({ root, back: renderOverview }),
       masterySection({ root, back: renderOverview, cards: () => allCards() }),
       cards.length ? null : h('section', { class: 'card study-how' },
         h('h3', {}, 'Make cards from your notes'),

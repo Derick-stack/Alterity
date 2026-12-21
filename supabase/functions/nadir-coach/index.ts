@@ -267,6 +267,119 @@ async function editNotes(text: string, action: string, headers: Record<string, s
   return Response.json({ text: edited }, { status: 200, headers });
 }
 
+// Tutor: teach for understanding in steps (cheat sheet, teach, try it, quiz, grade, simpler).
+// The app keeps the score, the progress and the missed questions; the AI only writes each step.
+const TUTOR_PROMPT = `You are a patient study tutor for a high-school student. The goal is real understanding, because tests are most of the grade and points are lost when the idea isn't truly understood.
+Rules:
+- Short and simple. Lead with the answer. Friendly and casual, no filler.
+- Explain the WHY behind each step. Never assume school already covered the basics.
+- For math, chemistry and physics, work the problem out yourself step by step BEFORE you judge or write answer choices. Never call an answer right unless you checked it.
+- If you are unsure, say so in the text. Never make up facts, quotes, sources or links.
+- Point out mistakes clearly and kindly.
+- Plain text only inside each field: no Markdown. Use simple notation like x^2, sqrt(x), H2O, ->.
+- If notes are given, stay consistent with them and point out anything in them that looks wrong.`;
+const str = { type: 'string' };
+const stepList = { type: 'array', items: { type: 'object', properties: { step: str, why: str }, required: ['step', 'why'], additionalProperties: false } };
+const problem = { type: 'object', properties: { question: str, hint: str }, required: ['question', 'hint'], additionalProperties: false };
+const TUTOR_JOBS: Record<string, { task: string; shape: string; schema: Record<string, unknown>; maxTokens: number }> = {
+  lesson: {
+    task: 'Write a cheat sheet for the topic (5 to 8 rows: a short label and a one-line explanation; include key formulas or rules), then teach it: 3 to 6 steps, each with the WHY, then one small worked example with every step and why.',
+    shape: '{"title":"","sheet":[{"label":"","text":""}],"teach":[{"step":"","why":""}],"example":{"problem":"","steps":[{"step":"","why":""}],"answer":""}}',
+    schema: { type: 'object', properties: { title: str, sheet: { type: 'array', items: { type: 'object', properties: { label: str, text: str }, required: ['label', 'text'], additionalProperties: false } }, teach: stepList, example: { type: 'object', properties: { problem: str, steps: stepList, answer: str }, required: ['problem', 'steps', 'answer'], additionalProperties: false } }, required: ['title', 'sheet', 'teach', 'example'], additionalProperties: false },
+    maxTokens: 3000
+  },
+  practice: {
+    task: 'Write 2 practice problems on the topic, a little harder than the worked example, each with one hint that nudges without giving the answer away. Do not include solutions.',
+    shape: '{"problems":[{"question":"","hint":""}]}',
+    schema: { type: 'object', properties: { problems: { type: 'array', items: problem } }, required: ['problems'], additionalProperties: false },
+    maxTokens: 1200
+  },
+  grade: {
+    task: 'Grade the student\'s worked answer. FIRST solve the problem yourself step by step in "checked_solution". THEN go through the student\'s work line by line: mark each line ok or not with a short note. Name the exact first step that went wrong and why (empty strings if nothing did). verdict is "correct", "partly", "incorrect", or "unsure" if you cannot verify it. Finish with one similar problem and a hint.',
+    shape: '{"checked_solution":"","verdict":"correct|partly|incorrect|unsure","lines":[{"line":"","ok":true,"note":""}],"wrong_step":"","why":"","similar":{"question":"","hint":""}}',
+    schema: { type: 'object', properties: { checked_solution: str, verdict: { type: 'string', enum: ['correct', 'partly', 'incorrect', 'unsure'] }, lines: { type: 'array', items: { type: 'object', properties: { line: str, ok: { type: 'boolean' }, note: str }, required: ['line', 'ok', 'note'], additionalProperties: false } }, wrong_step: str, why: str, similar: problem }, required: ['checked_solution', 'verdict', 'lines', 'wrong_step', 'why', 'similar'], additionalProperties: false },
+    maxTokens: 3000
+  },
+  quiz: {
+    task: 'Write multiple-choice questions on the topic that test understanding, not just recall. For each: work it out in "work" first, then exactly 4 choices with one correct ("answer" is its index 0-3), and one short explanation per choice saying why it is right or wrong. Wrong choices should be common mistakes. Do not repeat any question listed under "Already asked".',
+    shape: '{"questions":[{"question":"","work":"","choices":["","","",""],"answer":0,"explanations":["","","",""]}]}',
+    schema: { type: 'object', properties: { questions: { type: 'array', items: { type: 'object', properties: { question: str, work: str, choices: { type: 'array', items: str }, answer: { type: 'integer' }, explanations: { type: 'array', items: str } }, required: ['question', 'work', 'choices', 'answer', 'explanations'], additionalProperties: false } } }, required: ['questions'], additionalProperties: false },
+    maxTokens: 5000
+  },
+  simpler: {
+    task: 'The student is stuck. Explain the idea again in a different, simpler way, then give one everyday analogy (like "a mole is like a dozen eggs"). Finally give a short search phrase for finding a good video on it. Do not give any links.',
+    shape: '{"explanation":"","analogy":"","search":""}',
+    schema: { type: 'object', properties: { explanation: str, analogy: str, search: str }, required: ['explanation', 'analogy', 'search'], additionalProperties: false },
+    maxTokens: 1200
+  }
+};
+
+type Tutor = Record<string, unknown>;
+const clipSteps = (value: unknown) => (Array.isArray(value) ? value : []).slice(0, 10).map((item: Tutor) => ({ step: clip(item?.step, 400), why: clip(item?.why, 600) })).filter(item => item.step);
+const clipProblem = (value: unknown) => { const item = (value || {}) as Tutor; return { question: clip(item.question, 1200), hint: clip(item.hint, 500) }; };
+
+/** Keeps only well-formed output, so the app can trust the shape (4 choices, a valid answer index). */
+export function shapeTutor(step: string, value: Tutor) {
+  if (step === 'lesson') {
+    const example = (value.example || {}) as Tutor;
+    const lesson = {
+      title: clip(value.title, 120),
+      sheet: (Array.isArray(value.sheet) ? value.sheet : []).slice(0, 10).map((row: Tutor) => ({ label: clip(row?.label, 80), text: clip(row?.text, 400) })).filter(row => row.label && row.text),
+      teach: clipSteps(value.teach),
+      example: { problem: clip(example.problem, 1000), steps: clipSteps(example.steps), answer: clip(example.answer, 400) }
+    };
+    return lesson.sheet.length && lesson.teach.length ? lesson : null;
+  }
+  if (step === 'practice') {
+    const problems = (Array.isArray(value.problems) ? value.problems : []).slice(0, 3).map(clipProblem).filter(item => item.question);
+    return problems.length ? { problems } : null;
+  }
+  if (step === 'grade') {
+    const verdict = ['correct', 'partly', 'incorrect', 'unsure'].includes(String(value.verdict)) ? String(value.verdict) : 'unsure';
+    return {
+      verdict, checked_solution: clip(value.checked_solution, 3000),
+      lines: (Array.isArray(value.lines) ? value.lines : []).slice(0, 30).map((line: Tutor) => ({ line: clip(line?.line, 400), ok: line?.ok === true, note: clip(line?.note, 400) })).filter(line => line.line),
+      wrong_step: clip(value.wrong_step, 400), why: clip(value.why, 800), similar: clipProblem(value.similar)
+    };
+  }
+  if (step === 'quiz') {
+    const questions = (Array.isArray(value.questions) ? value.questions : []).slice(0, 10).map((item: Tutor) => ({
+      question: clip(item?.question, 600),
+      choices: (Array.isArray(item?.choices) ? item.choices : []).map(choice => clip(choice, 300)),
+      answer: Number(item?.answer),
+      explanations: (Array.isArray(item?.explanations) ? item.explanations : []).map(text => clip(text, 500))
+    })).filter(item => item.question && item.choices.length === 4 && item.choices.every(Boolean) && new Set(item.choices.map(choice => choice.toLowerCase())).size === 4
+      && Number.isInteger(item.answer) && item.answer >= 0 && item.answer <= 3 && item.explanations.length === 4);
+    return questions.length ? { questions } : null;
+  }
+  if (step === 'simpler') {
+    const out = { explanation: clip(value.explanation, 1500), analogy: clip(value.analogy, 600), search: clip(value.search, 100) };
+    return out.explanation ? out : null;
+  }
+  return null;
+}
+
+async function tutorStep(body: Tutor, headers: Record<string, string>) {
+  const step = String(body.step || '');
+  const job = TUTOR_JOBS[step];
+  const topic = clip(body.topic, 160);
+  if (!job || !topic) return Response.json({ error: 'A tutor step and topic are required.' }, { status: 400, headers });
+  const avoid = (Array.isArray(body.avoid) ? body.avoid : []).slice(0, 30).map(item => clip(item, 200)).filter(Boolean);
+  const parts = [
+    `Class: ${clip(body.subject, 60) || 'General'}`, `Topic: ${topic}`,
+    body.notes ? `<notes>\n${clip(body.notes, MAX_NOTE_CHARS)}\n</notes>` : '',
+    body.question ? `Problem: ${clip(body.question, 1200)}` : '',
+    body.answer ? `Student's worked answer:\n${clip(body.answer, 3000)}` : '',
+    body.stuckOn ? `Stuck on: ${clip(body.stuckOn, 600)}` : '',
+    step === 'quiz' ? `Number of questions: ${Math.min(10, Math.max(3, Number.parseInt(String(body.count), 10) || 5))}` : '',
+    avoid.length ? `Already asked:\n${avoid.map(item => `- ${item}`).join('\n')}` : ''
+  ].filter(Boolean).join('\n\n');
+  const result = await runJSON({ system: `${TUTOR_PROMPT}\nTask: ${job.task}`, input: parts, schema: job.schema, shape: `\nReply with JSON only, exactly in this shape: ${job.shape}`, maxTokens: job.maxTokens, gemini: true });
+  const shaped = result.value ? shapeTutor(step, result.value) : null;
+  if (!shaped) return failure(result.value ? 502 : result.status, 'The tutor', headers);
+  return Response.json(shaped, { status: 200, headers });
+}
+
 const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
 // Best-effort per-user limit; it resets whenever the function instance restarts.
 const usage = new Map<string, { windowStart: number; count: number }>();
@@ -358,6 +471,7 @@ Deno.serve(async request => {
     if (!text || !NOTE_ACTIONS[body.action]) return Response.json({ error: 'Note text and an action are required.' }, { status: 400, headers });
     return await editNotes(text, body.action, headers);
   }
+  if (body?.task === 'tutor') return await tutorStep(body, headers);
   if (body?.task === 'weekly') {
     const summary = typeof body.summary === 'string' ? body.summary.trim().slice(0, MAX_CONTEXT_CHARS) : '';
     if (!summary) return Response.json({ error: 'Weekly counts are required.' }, { status: 400, headers });
