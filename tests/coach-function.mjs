@@ -33,6 +33,7 @@ globalThis.fetch = async (url, init) => {
     return new Response(JSON.stringify({ choices: [{ message: { content } }] }));
   }
   if (gemini !== 200) return new Response('{}', { status: gemini });
+  if (body.contents?.[0]?.parts?.[0]?.inline_data) return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: /handwritten work/.test(body.systemInstruction.parts[0].text) ? '{"title":"2x+5=17","text":"2x = 12\\nx = 7"}' : '{"title":"Unit 3 test","text":"## Moles\\nMole: 6.022 x 10^23"}' }] } }] }));
   return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '```json\n{"cards":[{"front":"Q gemini","back":"A"}]}\n```' }] } }] }));
 };
 const req = body => new Request('https://x/', { method: 'POST', headers: { origin: 'https://site', authorization: 'Bearer t', 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -77,6 +78,21 @@ r = await handler(req({ task: 'tutor', step: 'lesson', topic: '' })); ok(r.statu
 // Tutor mode in the chat: its own prompt, no progress data, still never Gemini.
 calls.length = 0; r = await handler(req({ ...chat, mode: 'tutor', context: 'Weight: 70 kg' })); j = await r.json();
 ok(j.reply === 'Hi from Groq' && calls.every(u => u.includes('groq')) && /tutor mode/.test(lastBody.messages[0].content) && !/70 kg/.test(JSON.stringify(lastBody)), 'tutor chat: tutor prompt, no progress data, Groq only', JSON.stringify(lastBody).slice(0, 200));
+// Reading files: PDFs and photos go to Gemini (study files), then Claude; Groq can't read files.
+const png = Buffer.from('fake image bytes').toString('base64'); const geminiBefore = gemini; gemini = 200;
+calls.length = 0; r = await handler(req({ task: 'extract', kind: 'notes', mime: 'application/pdf', data: png })); j = await r.json();
+ok(r.status === 200 && j.title === 'Unit 3 test' && /Mole:/.test(j.text) && calls.length === 1 && calls[0].includes('generativelanguage'), 'extract: a PDF becomes note text via Gemini', JSON.stringify(j));
+ok(lastBody.contents[0].parts[0].inline_data.mime_type === 'application/pdf', 'extract: the file is sent inline with its type');
+r = await handler(req({ task: 'extract', kind: 'work', mime: 'image/jpeg', data: png })); j = await r.json();
+ok(j.text === '2x = 12\nx = 7' && /Do NOT fix/.test(lastBody.systemInstruction.parts[0].text), 'extract work: transcribes without fixing mistakes', JSON.stringify(j));
+r = await handler(req({ task: 'extract', kind: 'notes', mime: 'text/html', data: png })); ok(r.status === 400, 'extract: other file types refused', r.status);
+r = await handler(req({ task: 'extract', kind: 'notes', mime: 'image/png', data: 'not base64!' })); ok(r.status === 400, 'extract: bad data refused', r.status);
+r = await handler(req({ task: 'extract', kind: 'notes', mime: 'image/png', data: 'A'.repeat(6_100_000) })); ok(r.status === 413, 'extract: files over about 4.5 MB refused', r.status);
+r = await handler(req({ task: 'quiz', text: 'x'.repeat(70_000) })); ok(r.status === 413, 'non-file requests still capped at 64 KB', r.status);
+gemini = 429; calls.length = 0; env.ANTHROPIC_API_KEY = 'a'; globalThis.claudeReply = '{"title":"From Claude","text":"Notes"}';
+r = await handler(req({ task: 'extract', kind: 'notes', mime: 'image/png', data: png })); j = await r.json();
+ok(j.title === 'From Claude' && !calls.some(u => u.includes('groq')), 'extract: Gemini busy, Claude reads it, never Groq', JSON.stringify(j));
+gemini = geminiBefore; delete globalThis.claudeReply; delete env.ANTHROPIC_API_KEY;
 // Usage limits: the daily cap is asked for first; old databases fall back to the hourly one.
 globalThis.rpcCalls = []; globalThis.quota = { daily: false, hourly: true };
 r = await handler(req(chat)); ok(r.status === 429 && rpcCalls[0]?.args?.p_daily === 150 && rpcCalls[0]?.args?.p_limit === 30, 'daily cap reached: 429', JSON.stringify(rpcCalls));

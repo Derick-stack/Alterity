@@ -373,6 +373,70 @@ export function shapeTutor(step: string, value: Tutor) {
   return null;
 }
 
+// Reading a file: a PDF or photo of notes, a study guide or a past test becomes note text; a photo of
+// handwritten work becomes typed lines for the work checker. Study files only (the app asks first),
+// so Gemini may read them; Claude is the fallback. Groq can't read files.
+const EXTRACT_MAX_BYTES = 4_500_000;
+const EXTRACT_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif'];
+const EXTRACT_TASKS: Record<string, string> = {
+  notes: 'Transcribe the study material in this file (class notes, a study guide or a past test) into clean plain-text notes. Keep every fact, term, formula, question and answer choice. For a test, keep each question with its choices, and the correct answer only if the file marks it. Use simple Markdown: ## headings, - bullets, and "Term: meaning" lines for definitions. Never add facts that are not in the file. If part is unreadable, write [unreadable]. Give a short title.',
+  work: 'Transcribe the student\'s handwritten work in this photo exactly as written, one step per line, top to bottom. Do NOT fix, finish or comment on mistakes: the student\'s own errors must stay exactly as they are. Write math simply, like x^2, sqrt(x), 3/4, ->. If a part is unreadable, write [unreadable]. Title: the problem, if it is written on the page, otherwise empty.'
+};
+const EXTRACT_SCHEMA = { type: 'object', properties: { title: { type: 'string' }, text: { type: 'string' } }, required: ['title', 'text'], additionalProperties: false };
+const EXTRACT_SHAPE = '\nReply with JSON only, exactly in this shape: {"title":"","text":""}';
+
+async function readFileWithGemini(system: string, mime: string, data: string) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel())}:generateContent`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': Deno.env.get('GEMINI_API_KEY') || '', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mime, data } }, { text: 'Read this file.' }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 8000 }
+    })
+  });
+  if (!response.ok) throw new ProviderError(response.status);
+  const json = await response.json();
+  return (json?.candidates?.[0]?.content?.parts || []).map((part: { text?: string }) => part.text || '').join('').trim();
+}
+
+async function readFileWithClaude(system: string, mime: string, data: string) {
+  const block = mime === 'application/pdf'
+    ? { type: 'document', source: { type: 'base64', media_type: mime, data } }
+    : { type: 'image', source: { type: 'base64', media_type: mime, data } };
+  return askClaude(system, [{ role: 'user', content: [block, { type: 'text', text: 'Read this file.' }] } as unknown as Turn], { json: true, maxTokens: 8000, schema: EXTRACT_SCHEMA });
+}
+
+export function shapeExtract(value: Record<string, unknown> | null) {
+  const text = clip(value?.text, 20000);
+  return text ? { title: clip(value?.title, 120), text } : null;
+}
+
+async function extractFile(body: Record<string, unknown>, headers: Record<string, string>) {
+  const kind = String(body.kind || 'notes');
+  const mime = String(body.mime || '');
+  const data = typeof body.data === 'string' ? body.data.replace(/\s/g, '') : '';
+  if (!EXTRACT_TASKS[kind] || !EXTRACT_TYPES.includes(mime) || !data || !/^[A-Za-z0-9+/]+=*$/.test(data)) return Response.json({ error: 'A PDF or image file is required.' }, { status: 400, headers });
+  if (data.length * 0.75 > EXTRACT_MAX_BYTES) return Response.json({ error: 'File too large.' }, { status: 413, headers });
+  // HEIC photos (iPhone) are read by Gemini only.
+  const system = `You read study files for a high-school student. Output plain text only inside each field.\nTask: ${EXTRACT_TASKS[kind]}`;
+  const attempts: Array<() => Promise<string>> = [];
+  if (Deno.env.get('GEMINI_API_KEY')) attempts.push(() => readFileWithGemini(system + EXTRACT_SHAPE, mime, data));
+  if (Deno.env.get('ANTHROPIC_API_KEY') && !mime.startsWith('image/hei')) attempts.push(() => readFileWithClaude(system, mime, data));
+  if (!attempts.length) return failure(500, 'Reading files', headers);
+  let status = 502;
+  for (const attempt of attempts) {
+    try {
+      const shaped = shapeExtract(JSON.parse((await attempt()).replace(/^```(?:json)?\s*|\s*```$/g, '')));
+      if (shaped) return Response.json(shaped, { status: 200, headers });
+    } catch (error) {
+      status = error instanceof ProviderError && error.status === 429 ? 429 : 502;
+    }
+  }
+  return failure(status, 'Reading files', headers);
+}
+
 async function tutorStep(body: Tutor, headers: Record<string, string>) {
   const step = String(body.step || '');
   const job = TUTOR_JOBS[step];
@@ -458,8 +522,15 @@ Deno.serve(async request => {
   let body;
   let weekly = false;
   // Refuse oversized bodies before parsing them.
-  if (Number(request.headers.get('content-length') || 0) > 64_000) return Response.json({ error: 'Request too large.' }, { status: 413, headers });
-  try { body = await request.json(); } catch { return Response.json({ error: 'Invalid request body.' }, { status: 400, headers }); }
+  // Files (task "extract") may be up to about 6 MB; everything else stays under 64 KB.
+  const declared = Number(request.headers.get('content-length') || 0);
+  if (declared > 6_500_000) return Response.json({ error: 'Request too large.' }, { status: 413, headers });
+  let raw = '';
+  try { raw = await request.text(); } catch { return Response.json({ error: 'Invalid request body.' }, { status: 400, headers }); }
+  if (raw.length > 6_500_000) return Response.json({ error: 'Request too large.' }, { status: 413, headers });
+  try { body = JSON.parse(raw); } catch { return Response.json({ error: 'Invalid request body.' }, { status: 400, headers }); }
+  if (body?.task === 'extract') return await extractFile(body, headers);
+  if (raw.length > 64_000) return Response.json({ error: 'Request too large.' }, { status: 413, headers });
   if (body?.task === 'flashcards') {
     const text = typeof body.text === 'string' ? body.text.trim().slice(0, MAX_NOTE_CHARS) : '';
     if (!text) return Response.json({ error: 'Note text is required.' }, { status: 400, headers });

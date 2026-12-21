@@ -59,6 +59,9 @@ export function initFocus() {
   function setupTabs() {
     const tabs = $$('[data-ftab]');
     const show = (tab, focus = false) => {
+      // A shared-quiz link (focus.html#quiz=CODE) opens Study and asks to open that quiz.
+      const shared = /^quiz=([A-Za-z0-9]{12})$/.exec(tab || '');
+      if (shared) { tab = 'study'; window.setTimeout(() => document.dispatchEvent(new CustomEvent('shared-quiz', { detail: shared[1].toUpperCase() })), 0); }
       if (!TABS.includes(tab)) tab = 'timer';
       tabs.forEach(button => {
         const selected = button.dataset.ftab === tab;

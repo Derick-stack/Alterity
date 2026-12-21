@@ -58,6 +58,8 @@ const defaults = () => ({
   studyExams: {},
   studyTests: [],
   studyMissed: [],
+  // Grade calculator per class: category weights (percent) and scores.
+  studyGrades: {},
   dailyPicks: ['faith', 'fitness', 'focus'],
   dailyChecks: {},
   studyDays: {},
@@ -281,6 +283,8 @@ function migrate(value) {
     title: typeof note.title === 'string' ? note.title.slice(0, 120) : '',
     body: typeof note.body === 'string' ? note.body.slice(0, 20000) : '',
     notebook: typeof note.notebook === 'string' && note.notebook ? note.notebook : 'General',
+    // A unit inside the class, like "Stoichiometry" in Chemistry.
+    unit: typeof note.unit === 'string' ? note.unit.trim().slice(0, 60) : '',
     pinned: Boolean(note.pinned),
     skipCards: arrayOrEmpty(note.skipCards).filter(id => typeof id === 'string'),
     ...(Array.isArray(note.aiCards) && note.aiCards.length ? { aiCards: note.aiCards.filter(card => typeof card?.front === 'string' && typeof card?.back === 'string').slice(0, 40) } : {}),
@@ -293,7 +297,8 @@ function migrate(value) {
   // Mastery tests: multiple-choice questions, the best full-test score and why questions were missed.
   const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
   const REASONS = ['misread', 'forgot', 'time', 'concept'];
-  // Tutor quiz questions you missed, kept (and synced) until you get each right twice in a row.
+  // Tutor quiz questions you missed, kept (and synced). Each comes back 1, then 3, then 7 days later;
+  // right on all three reviews clears it, and a miss starts it over at 1 day.
   next.studyMissed = arrayOrEmpty(next.studyMissed).filter(item => item && typeof item.question === 'string' && item.question.trim()
     && Array.isArray(item.choices) && item.choices.length === 4 && Number.isInteger(item.answer) && item.answer >= 0 && item.answer <= 3).slice(-300).map(item => ({
     id: typeof item.id === 'string' ? item.id.slice(0, 40) : `m-${Math.abs([...item.question].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) | 0, 7))}`,
@@ -304,13 +309,16 @@ function migrate(value) {
     answer: item.answer,
     explanations: Array.isArray(item.explanations) && item.explanations.length === 4 ? item.explanations.map(text => String(text).slice(0, 500)) : ['', '', '', ''],
     misses: Math.max(1, Math.min(999, Number.parseInt(item.misses, 10) || 1)),
-    streak: Math.max(0, Math.min(1, Number.parseInt(item.streak, 10) || 0)),
-    lastMissed: Number.isFinite(Number(item.lastMissed)) ? Number(item.lastMissed) : Date.now()
+    stage: Math.max(0, Math.min(2, Number.parseInt(item.stage ?? item.streak, 10) || 0)),
+    lastMissed: Number.isFinite(Number(item.lastMissed)) ? Number(item.lastMissed) : Date.now(),
+    due: Number.isFinite(Number(item.due)) && Number(item.due) > 0 ? Number(item.due) : (Number(item.lastMissed) || Date.now()) + 864e5
   }));
   next.studyTests = arrayOrEmpty(next.studyTests).filter(test => test && typeof test.id === 'string').slice(0, 30).map(test => ({
     id: test.id.slice(0, 40), title: text(test.title, 80) || 'Practice test', deck: text(test.deck, 40) || 'General',
     difficulty: ['easy', 'medium', 'hard', 'mixed'].includes(test.difficulty) ? test.difficulty : 'mixed',
-    source: test.source === 'ai' ? 'ai' : 'cards', createdAt: Number(test.createdAt) || Date.now(),
+    source: ['ai', 'shared'].includes(test.source) ? test.source : 'cards', createdAt: Number(test.createdAt) || Date.now(),
+    // Timed tests: seconds allowed per question (0 = untimed).
+    timer: [0, 30, 60, 90].includes(Number(test.timer)) ? Number(test.timer) : 0,
     best: Math.max(0, Math.min(100, Number(test.best) || 0)), mastered: Boolean(test.mastered), attempts: Math.max(0, Number(test.attempts) || 0),
     mistakes: Object.fromEntries(REASONS.map(reason => [reason, Math.max(0, Number(test.mistakes?.[reason]) || 0)])),
     weak: Object.fromEntries(Object.entries(objectOrEmpty(test.weak)).filter(([topic, count]) => topic && Number(count) > 0).slice(0, 40).map(([topic, count]) => [topic.slice(0, 60), Number(count)])),
@@ -319,6 +327,12 @@ function migrate(value) {
       explain: text(question.explain, 300), topic: text(question.topic, 60), level: ['easy', 'medium', 'hard'].includes(question.level) ? question.level : 'medium'
     }))
   })).filter(test => test.questions.length);
+  const GRADE_PARTS = ['tests', 'quizzes', 'homework'];
+  next.studyGrades = Object.fromEntries(Object.entries(objectOrEmpty(next.studyGrades)).filter(([name, entry]) => typeof name === 'string' && name && entry && typeof entry === 'object').slice(0, 60).map(([name, entry]) => [name.slice(0, 40), {
+    weights: Object.fromEntries(GRADE_PARTS.map((part, index) => [part, Math.max(0, Math.min(100, Number.isFinite(Number(entry.weights?.[part])) ? Number(entry.weights[part]) : [55, 35, 10][index]))])),
+    scores: Object.fromEntries(GRADE_PARTS.map(part => [part, arrayOrEmpty(entry.scores?.[part]).map(Number).filter(score => Number.isFinite(score) && score >= 0 && score <= 150).slice(0, 60)])),
+    target: Math.max(50, Math.min(100, Number(entry.target) || 90))
+  }]));
   next.studyExams = Object.fromEntries(Object.entries(objectOrEmpty(next.studyExams)).filter(([deck, date]) => typeof deck === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date || '')).slice(0, 100));
   // The Daily Three: which three areas Home asks for, manual check-offs per day, study reviews per day, finished days.
   const picks = arrayOrEmpty(next.dailyPicks).filter(area => DAILY_AREAS.includes(area));

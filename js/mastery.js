@@ -4,6 +4,7 @@
 import { supabaseConfigured } from './config.js';
 import { aiLocked, getState, logStudyReview, update } from './store.js';
 import { h, confirmDialog, toast } from './ui.js';
+import { showShareDialog } from './study-tools.js';
 
 export const REASONS = { misread: 'Misread the question', forgot: 'Forgot it', time: 'Rushed', concept: 'Didn’t know the concept' };
 export const LEVELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard', mixed: 'Mixed' };
@@ -75,6 +76,8 @@ export function masterySection({ root, back, cards }) {
   const list = tests.length ? h('ul', { class: 'mastery-list' }, ...tests.map(test => {
     const start = h('button', { type: 'button', class: test.mastered ? 'ghost small' : 'small' }, test.mastered ? 'Retake' : test.attempts ? 'Keep going' : 'Start');
     start.addEventListener('click', () => runTest(test.id, { root, back }));
+    const share = supabaseConfigured && test.source !== 'shared' ? h('button', { type: 'button', class: 'link-btn', 'data-share-test': test.id }, 'Share') : null;
+    share?.addEventListener('click', () => showShareDialog(test));
     const remove = h('button', { type: 'button', class: 'link-btn' }, 'Delete');
     remove.addEventListener('click', async () => {
       if (!(await confirmDialog({ title: `Delete “${test.title}”?`, message: 'Its questions and scores are removed. Your notes and flashcards stay.', confirmLabel: 'Delete', danger: true }))) return;
@@ -82,9 +85,9 @@ export function masterySection({ root, back, cards }) {
       back();
     });
     return h('li', { class: 'mastery-item', 'data-test': test.id },
-      h('div', {}, h('strong', {}, test.title), h('small', {}, `${test.deck} · ${LEVELS[test.difficulty]} · ${test.questions.length} question${test.questions.length === 1 ? "" : "s"}${test.source === 'ai' ? ' · AI' : ''}`),
+      h('div', {}, h('strong', {}, test.title), h('small', {}, `${test.deck} · ${LEVELS[test.difficulty]} · ${test.questions.length} question${test.questions.length === 1 ? "" : "s"}${test.source === 'ai' ? ' · AI' : test.source === 'shared' ? ' · shared' : ''}${test.timer ? ` · ⏱ ${test.timer}s a question` : ''}`),
         h('small', { class: 'mastery-score' }, test.mastered ? '✓ Mastered: 100% on the full test' : test.attempts ? `Best full test: ${test.best}%` : 'Not taken yet')),
-      h('div', { class: 'mastery-actions' }, start, remove));
+      h('div', { class: 'mastery-actions' }, start, ...[share, remove].filter(Boolean)));
   })) : h('p', {}, 'Take a test to see what you know. You’re retested on only what you miss, round after round, until you can score 100.');
   const radarBox = radar.all ? h('div', { class: 'mistake-radar', 'aria-label': 'Why you miss questions' },
     h('h3', {}, 'Mistake radar'),
@@ -102,6 +105,7 @@ function openCreate({ root, back, cards }) {
     ...notes.map(note => h('option', { value: `note:${note.id}` }, `Note: ${note.title || 'Untitled'}`)));
   const level = h('select', { id: 'mastery-level' }, ...Object.entries(LEVELS).map(([value, label]) => h('option', { value, ...(value === 'mixed' ? { selected: '' } : {}) }, label)));
   const count = h('select', { id: 'mastery-count' }, ...[5, 10, 15, 20].map(value => h('option', { value: String(value), ...(value === 10 ? { selected: '' } : {}) }, `${value} questions`)));
+  const timer = h('select', { id: 'mastery-timer' }, ...[[0, 'No timer'], [30, '30 seconds a question'], [60, '1 minute a question'], [90, '90 seconds a question']].map(([value, label]) => h('option', { value: String(value) }, label)));
   const status = h('p', { class: 'field-note', 'aria-live': 'polite' });
   const useAi = h('button', { type: 'button' }, '✨ Write with AI');
   const fromCards = h('button', { type: 'button', class: 'ghost' }, 'Use my flashcards');
@@ -110,7 +114,8 @@ function openCreate({ root, back, cards }) {
     h('h2', { id: 'mastery-title' }, 'New mastery test'),
     h('label', { for: 'mastery-source' }, 'What to test'), source,
     h('label', { for: 'mastery-level' }, 'Difficulty'), level,
-    h('label', { for: 'mastery-count' }, 'Length'), count, status,
+    h('label', { for: 'mastery-count' }, 'Length'), count,
+    h('label', { for: 'mastery-timer' }, 'Timed practice'), timer, status,
     h('p', { class: 'field-note' }, 'AI writes new questions from your notes at the level you pick (sign-in needed). “Use my flashcards” works offline and turns your cards into multiple choice.'),
     h('div', { class: 'dialog-actions' }, ...[cancel, fromCards, supabaseConfigured ? useAi : null].filter(Boolean)));
   const scope = () => {
@@ -122,7 +127,7 @@ function openCreate({ root, back, cards }) {
   };
   const save = (questions, from) => {
     const { deck, title } = scope();
-    const test = { id: uid(), title: `${title} · ${LEVELS[level.value]}`, deck, difficulty: level.value, source: from, createdAt: Date.now(), best: 0, mastered: false, attempts: 0, mistakes: {}, weak: {}, questions };
+    const test = { id: uid(), title: `${title} · ${LEVELS[level.value]}`, deck, difficulty: level.value, source: from, timer: Number(timer.value), createdAt: Date.now(), best: 0, mastered: false, attempts: 0, mistakes: {}, weak: {}, questions };
     update(draft => { draft.studyTests.unshift(test); });
     dialog.close();
     runTest(getState().studyTests[0].id, { root, back });
@@ -166,11 +171,33 @@ export function runTest(testId, { root, back }) {
   let order = {};
 
   const question = () => test().questions.find(item => item.id === round[index]);
-  const exit = () => { back(); };
+  // Timed practice: the whole round gets (questions × seconds a question); unanswered ones count as missed.
+  let deadline = null;
+  let tick = null;
+  let timedOut = false;
+  const left = () => Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+  const clockText = () => { const seconds = left(); return `⏱ ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`; };
+  const stopClock = () => { window.clearInterval(tick); tick = null; deadline = null; };
+  const startClock = () => {
+    if (!test().timer || deadline !== null) return;
+    deadline = Date.now() + round.length * test().timer * 1000;
+    tick = window.setInterval(() => {
+      const clock = root.querySelector('[data-test-clock]');
+      if (!clock) { stopClock(); return; }
+      clock.textContent = clockText();
+      clock.classList.toggle('is-low', left() <= 30);
+      if (left() > 0) return;
+      round.forEach(id => { if (!(id in results)) results[id] = false; });
+      timedOut = true;
+      finishRound();
+    }, 1000);
+  };
+  const exit = () => { stopClock(); back(); };
 
   function draw() {
     const item = question();
     if (!item) { finishRound(); return; }
+    startClock();
     order[item.id] ||= shuffle([0, 1, 2, 3]);
     const end = h('button', { type: 'button', class: 'ghost' }, 'End test');
     end.addEventListener('click', exit);
@@ -204,7 +231,7 @@ export function runTest(testId, { root, back }) {
     } else parts.push(h('small', { class: 'kbd-hint' }, 'Press 1–4 to answer'));
     const progress = Math.round(index / round.length * 100);
     root.replaceChildren(h('section', { class: 'study-session quiz mastery-run' },
-      h('div', { class: 'session-top' }, h('span', {}, `${full ? (roundNumber === 1 ? 'Full test' : 'Full retake') : `Retest round ${roundNumber}`} · question ${index + 1} of ${round.length}`), end),
+      h('div', { class: 'session-top' }, h('span', {}, `${full ? (roundNumber === 1 ? 'Full test' : 'Full retake') : `Retest round ${roundNumber}`} · question ${index + 1} of ${round.length}`), deadline !== null ? h('span', { class: `test-clock${left() <= 30 ? ' is-low' : ''}`, 'data-test-clock': '', role: 'timer', 'aria-label': 'Time left' }, clockText()) : null, end),
       h('div', { class: 'meter', role: 'progressbar', 'aria-label': 'Test progress', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(progress) }, h('div', { style: `width:${progress}%` })),
       h('div', { class: 'flashcard' }, h('p', { class: 'flash-label' }, `${test().deck} · ${LEVELS[item.level] || 'Medium'}`), h('p', { class: 'flash-front' }, item.q)),
       ...parts));
@@ -222,6 +249,9 @@ export function runTest(testId, { root, back }) {
   }
 
   function finishRound() {
+    stopClock();
+    const wasTimedOut = timedOut;
+    timedOut = false;
     const { missed, perfect } = nextRound(round, results);
     const total = round.length;
     const score = Math.round((total - missed.length) / total * 100);
@@ -261,7 +291,7 @@ export function runTest(testId, { root, back }) {
     actions.push(done);
     root.replaceChildren(h('section', { class: 'card study-done mastery-result' },
       h('div', { class: 'done-icon', 'aria-hidden': 'true' }, perfect ? '🎯' : '💪'),
-      h('h2', {}, heading), h('p', {}, message),
+      h('h2', {}, heading), wasTimedOut ? h('p', { class: 'time-up', role: 'status' }, '⏱ Time’s up. Questions you didn’t reach count as missed.') : null, h('p', {}, message),
       weak.length ? h('div', { class: 'mastery-videos' }, h('h3', {}, 'Stuck on a topic? Find a video'),
         h('ul', {}, ...weak.map(([topic]) => h('li', {}, h('a', { href: videoSearch(topic, test().deck), target: '_blank', rel: 'noopener noreferrer' }, `▶ ${topic}`)))),
         h('p', { class: 'field-note' }, 'Opens a YouTube search in a new tab. Pick a video from a teacher or channel you trust.')) : null,
@@ -274,7 +304,7 @@ export function runTest(testId, { root, back }) {
     if (picked === null && ['1', '2', '3', '4'].includes(event.key)) { event.preventDefault(); choose(order[question().id][Number(event.key) - 1]); }
   };
   document.addEventListener('keydown', keys);
-  const observer = new MutationObserver(() => { if (!root.querySelector('.mastery-run, .mastery-result')) { document.removeEventListener('keydown', keys); observer.disconnect(); } });
+  const observer = new MutationObserver(() => { if (!root.querySelector('.mastery-run, .mastery-result')) { stopClock(); document.removeEventListener('keydown', keys); observer.disconnect(); } });
   observer.observe(root, { childList: true });
   draw();
 }
