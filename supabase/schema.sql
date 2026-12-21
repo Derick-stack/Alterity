@@ -729,3 +729,35 @@ end;
 $$;
 revoke all on function public.open_shared_quiz(text) from public, anon;
 grant execute on function public.open_shared_quiz(text) to authenticated;
+
+-- 👎 on an AI answer: the question and the bad answer, so the tutor's prompts can be fixed. Each
+-- person can add (up to 200), read and delete only their own; the app's maker reads them with the
+-- service role in the dashboard. Never shown to anyone else.
+create table if not exists public.ai_feedback (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  kind text not null default 'tutor' check (kind in ('tutor', 'coach')),
+  question text not null default '' check (char_length(question) <= 1000),
+  answer text not null check (char_length(answer) between 1 and 4000)
+);
+create index if not exists ai_feedback_user_idx on public.ai_feedback(user_id, created_at);
+alter table public.ai_feedback enable row level security;
+revoke all on public.ai_feedback from anon, authenticated;
+grant select, insert, delete on public.ai_feedback to authenticated;
+drop policy if exists ai_feedback_read on public.ai_feedback;
+create policy ai_feedback_read on public.ai_feedback for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists ai_feedback_add on public.ai_feedback;
+create policy ai_feedback_add on public.ai_feedback for insert to authenticated with check (user_id = (select auth.uid()));
+create or replace function public.ai_feedback_cap() returns trigger language plpgsql set search_path = '' as $$
+begin
+  if (select count(*) from public.ai_feedback where user_id = new.user_id) >= 200 then
+    raise exception 'You can save up to 200 bad answers.' using errcode = 'check_violation';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists ai_feedback_cap on public.ai_feedback;
+create trigger ai_feedback_cap before insert on public.ai_feedback for each row execute function public.ai_feedback_cap();
+drop policy if exists ai_feedback_remove on public.ai_feedback;
+create policy ai_feedback_remove on public.ai_feedback for delete to authenticated using (user_id = (select auth.uid()));

@@ -1601,7 +1601,7 @@ main:focus{outline:none}
 .test-clock{font-variant-numeric:tabular-nums;font-weight:700;padding:.15rem .6rem;border:1px solid var(--line);border-radius:999px}
 .test-clock.is-low{border-color:var(--gold);color:var(--gold2)}
 .time-up{font-weight:600}
-.unit-chips{display:flex;flex-wrap:wrap;gap:.4rem;flex-basis:100%;padding-top:.2rem}
+.unit-chips{display:flex;flex-wrap:wrap;gap:.4rem;padding:.3rem 0 .1rem}
 .unit-chip{min-height:32px!important;font-size:.8rem}
 .note-unit{max-width:9rem}
 .paste-upload{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin:.4rem 0}
@@ -1611,3 +1611,34 @@ main:focus{outline:none}
 .tutor-check{display:grid;gap:.35rem}
 .photo-work{display:inline-flex}
 @media (max-width:420px){.grade-row{grid-template-columns:5.5rem 4.8rem minmax(0,1fr)}.unit-row,.weak-list li{flex-wrap:wrap}}
+/* Tutor upgrades: chat tools, math, memory, teach-back, confidence, labels, videos */
+.nadir-tools{display:flex;justify-content:flex-end;margin-top:.3rem}
+.nadir-bad{background:none;border:0;padding:.2rem .45rem;min-height:32px;min-width:36px;font-size:.85rem;color:var(--muted);border-radius:999px;cursor:pointer;opacity:.75}
+.nadir-bad:hover,.nadir-bad:focus-visible{opacity:1;background:rgba(127,127,127,.12)}
+.nadir-bad:disabled{opacity:.6;cursor:default}
+.nadir-memory{margin:.5rem 0 0;font-size:.8rem;color:var(--muted)}
+.nadir-msg.is-live{opacity:.95}
+.nadir-photo{min-width:44px;padding-inline:.6rem;font-size:1.1rem}
+.math{font-size:1.05em}
+.math-block{display:block;overflow-x:auto;max-width:100%;padding:.2rem 0}
+.math .katex-display{margin:.3rem 0}
+.tutor-options{display:flex;flex-wrap:wrap;gap:.3rem 1rem;margin:.4rem 0 0}
+.tutor-sure{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin:.5rem 0}
+.tutor-sure [aria-pressed=true]{outline:2px solid var(--accent,currentColor);outline-offset:1px}
+.miss-why{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin:.6rem 0}
+.miss-why .small[aria-pressed=true]{outline:2px solid var(--accent,currentColor);outline-offset:1px}
+.tutor-flag{font-weight:600}
+.teachback-list{margin:.3rem 0 .8rem;padding-left:1.2rem}
+.teachback-list li{margin:.25rem 0}
+.calc-check{margin:.8rem 0}
+.calc-check li.is-off{font-weight:600}
+.video-list{list-style:none;padding:0;margin:.5rem 0;display:grid;gap:.4rem}
+.video-list a{display:block;padding:.5rem .7rem;border-radius:10px;background:rgba(127,127,127,.1);text-decoration:none}
+.video-list small{display:block;color:var(--muted)}
+.memory-list{list-style:none;padding:0;margin:.4rem 0;display:grid;gap:.3rem}
+.memory-list li{display:flex;justify-content:space-between;gap:.5rem;align-items:center}
+.daily-ten{margin-top:.2rem}
+.option-row{display:flex;gap:.5rem;align-items:center;font-size:.9rem;color:var(--muted);cursor:pointer;min-height:36px}
+.option-row input{width:auto;margin:0;flex:none}
+.tutor-more{margin-top:.4rem;font-size:.9rem}
+.tutor-more summary{cursor:pointer;color:var(--muted);min-height:32px;display:flex;align-items:center}

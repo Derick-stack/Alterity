@@ -1,7 +1,10 @@
-import { mayHaveSession, supabaseConfigured } from './config.js';
+import { mayHaveSession, SUPABASE_ANON_KEY, SUPABASE_URL, supabaseConfigured } from './config.js';
 import { aiLocked, getDayKey, getState, markDevotionalRead, setWater } from './store.js';
 import { habitChain, isScheduled, parseHabitDate } from './habit-utils.js';
 import { $, h, toast } from './ui.js';
+import { richText } from './rich-text.js';
+import { resolveCalc } from './calc.js';
+import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
 
 // Meridian works offline from the visitor's own Alterity data. When accounts are configured and the
 // visitor is signed in, it asks the `nadir-coach` Edge Function (Groq, or Claude) instead and falls back to
@@ -12,7 +15,9 @@ const WELCOMED_KEY = 'lassitude-nadir-welcomed';
 const MAX_HISTORY = 40;
 const SUGGESTIONS = ['Plan my day', 'Quick workout', 'Help me focus', 'Verse for today', 'I’m tired', 'How am I doing?'];
 const TUTOR_KEY = 'alterity-tutor-chat';
-const TUTOR_SUGGESTIONS = ['Teach me a topic', 'Quiz me', 'Check my work', 'I still don’t get it'];
+const TUTOR_SUGGESTIONS = ['Teach me a topic', 'Teach-back', 'Quiz me', 'Check my work', 'I still don’t get it'];
+const FEEDBACK_KEY = 'alterity-ai-feedback';
+const SEND_TURNS = 20;
 const TUTOR_PLACEHOLDER = 'Name a class and topic, paste a problem, or send your steps…';
 export const tutorChatOn = () => { try { return localStorage.getItem(TUTOR_KEY) === '1'; } catch { return false; } };
 // Tutor mode needs AI; without it, say so instead of answering study questions with the habit coach.
@@ -218,20 +223,58 @@ const reply = {
   }
 };
 
-async function aiReply(history, context, tutor = false) {
+// Asks the AI. Replies stream in as they are written (onText gets the text so far) when the function
+// streams; otherwise the whole reply comes at once. Any failure returns null and the built-in coach answers.
+async function aiReply(history, context, tutor = false, onText = null) {
   if (!supabaseConfigured || aiLocked()) return null;
   try {
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return null;
-    const messages = history.filter(item => item.role === 'user' || item.role === 'assistant').slice(-12).map(({ role, text }) => ({ role, content: text }));
+    const messages = history.filter(item => item.role === 'user' || item.role === 'assistant').slice(-SEND_TURNS).map(({ role, text }) => ({ role, content: text }));
     while (messages.length && messages[0].role !== 'user') messages.shift();
-    const { data, error } = await supabase.functions.invoke('nadir-coach', { body: tutor ? { messages, mode: 'tutor' } : { messages, context: describeContext(context) } });
-    if (error || typeof data?.reply !== 'string') return null;
-    return { text: data.reply, actions: [] };
+    // Tutor chats: study info and the best-matching note passages (found on this device) go along.
+    const asked = messages.filter(item => item.role === 'user').slice(-2).map(item => item.content).join('\n');
+    const body = tutor
+      ? { messages, mode: 'tutor', study: studyInfo(), notes: excerptText(searchNotes(asked)), stream: true }
+      : { messages, context: describeContext(context), stream: true };
+    const response = await fetch(`${SUPABASE_URL}/functions/v1/nadir-coach`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${session.access_token}`, 'apikey': SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!response.ok) return null;
+    if (/^text\/plain/.test(response.headers.get('content-type') || '') && response.body) {
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let text = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        text += value;
+        onText?.(text);
+      }
+      return text.trim() ? { text: text.trim(), actions: [], ai: true } : null;
+    }
+    const data = await response.json();
+    if (typeof data?.reply !== 'string' || !data.reply.trim()) return null;
+    return { text: data.reply, actions: [], ai: true };
   } catch {
     return null;
   }
+}
+
+// 👎 on an AI reply: saved on this device and, when signed in, to your account (only you and the
+// app's maker can read it) so bad answers can be found and the tutor improved.
+async function reportBadAnswer(question, answer, tutor) {
+  const entry = { at: Date.now(), kind: tutor ? 'tutor' : 'coach', question: String(question).slice(0, 1000), answer: String(answer).slice(0, 4000) };
+  try { localStorage.setItem(FEEDBACK_KEY, JSON.stringify([...JSON.parse(localStorage.getItem(FEEDBACK_KEY) || '[]'), entry].slice(-50))); } catch { /* Still sent below. */ }
+  if (!supabaseConfigured) return;
+  try {
+    const { supabase } = await import('./auth.js');
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) return;
+    await supabase.from('ai_feedback').insert({ user_id: session.user.id, kind: entry.kind, question: entry.question, answer: entry.answer });
+  } catch { /* Kept on this device. */ }
 }
 
 function loadHistory() {
@@ -287,7 +330,8 @@ export function mountNadir(root) {
 
   const render = item => {
     const bubble = h('div', { class: `nadir-msg ${item.role === 'user' ? 'nadir-user' : 'nadir-bot'}` });
-    item.text.split('\n').forEach((line, index) => { if (index) bubble.append(h('br')); bubble.append(line); });
+    if (item.role === 'user') item.text.split('\n').forEach((line, index) => { if (index) bubble.append(h('br')); bubble.append(line); });
+    else bubble.append(richText(item.text, 'span', 'nadir-text'));
     if (item.actions?.length) {
       const row = h('div', { class: 'nadir-actions' });
       item.actions.forEach(action => {
@@ -305,6 +349,27 @@ export function mountNadir(root) {
       });
       bubble.append(row);
     }
+    if (item.remembered) {
+      const undo = h('button', { type: 'button', class: 'link-btn', 'data-forget': '' }, 'Undo');
+      undo.addEventListener('click', () => { forgetFact(item.remembered); delete item.remembered; saveHistory(history); note.textContent = 'Forgotten.'; undo.remove(); });
+      const note = h('span', {}, `Meridian will remember: ${getState().studyMemory.find(fact => fact.id === item.remembered)?.text || 'this'}. `);
+      bubble.append(h('p', { class: 'nadir-memory' }, note, undo));
+    }
+    if (item.ai) {
+      const bad = h('button', { type: 'button', class: 'nadir-bad', 'aria-label': 'Bad answer: save it so the tutor can be improved', title: 'Bad answer', 'data-bad-answer': '' }, item.flagged ? '👎 Saved' : '👎');
+      if (item.flagged) bad.disabled = true;
+      bad.addEventListener('click', () => {
+        const index = history.indexOf(item);
+        const question = history.slice(0, index).reverse().find(entry => entry.role === 'user')?.text || '';
+        void reportBadAnswer(question, item.text, Boolean(item.tutor));
+        item.flagged = true;
+        saveHistory(history);
+        bad.textContent = '👎 Saved';
+        bad.disabled = true;
+        toast('Thanks. This answer was saved so it can be fixed.');
+      });
+      bubble.append(h('div', { class: 'nadir-tools' }, bad));
+    }
     if (getState().appPrefs.chatTimestamps && item.at) bubble.append(h('time', { class: 'nadir-time', datetime: new Date(item.at).toISOString() }, formatTime(item.at)));
     log.append(bubble);
     scrollToEnd();
@@ -314,8 +379,8 @@ export function mountNadir(root) {
   const actionsById = Object.fromEntries(Object.entries(actions).filter(([, action]) => action.run).map(([id, action]) => [id, action]));
   const serialize = list => list.map(action => action.href ? { label: action.label, href: action.href } : action.ask ? { label: action.label, ask: action.ask } : { label: action.label, id: Object.keys(actionsById).find(id => actionsById[id] === action) });
 
-  const add = (role, text, itemActions = []) => {
-    const item = { role, text, actions: serialize(itemActions), at: Date.now() };
+  const add = (role, text, itemActions = [], extra = {}) => {
+    const item = { role, text, actions: serialize(itemActions), at: Date.now(), ...extra };
     history.push(item);
     saveHistory(history);
     render(item);
@@ -332,17 +397,56 @@ export function mountNadir(root) {
     scrollToEnd();
     const context = buildContext();
     const tutor = tutorChatOn();
-    const [answer] = await Promise.all([aiReply(history, context, tutor), new Promise(resolve => setTimeout(resolve, 350))]);
+    // While a reply streams in, show it as it's written (the typing dots go once words arrive).
+    let live = null;
+    const onText = sofar => {
+      if (!live) { typing.remove(); live = h('div', { class: 'nadir-msg nadir-bot is-live', 'aria-busy': 'true' }); log.append(live); }
+      live.replaceChildren(richText(splitRemember(sofar).text.replace(/\n?\s*REMEM[A-Z]*:?[^\n]*$/i, ''), 'span', 'nadir-text'));
+      scrollToEnd();
+    };
+    const [answer] = await Promise.all([aiReply(history, context, tutor, onText), new Promise(resolve => setTimeout(resolve, 350))]);
+    live?.remove();
     const result = answer || (tutor ? tutorOfflineReply() : offlineReply(text, context));
     typing.remove();
-    add('assistant', result.text, result.actions);
+    const extra = answer ? { ai: true, ...(tutor ? { tutor: true } : {}) } : {};
+    let reply = resolveCalc(result.text);
+    if (answer && tutor) {
+      // "REMEMBER: …" lines become saved study facts, shown with an Undo.
+      const { text: clean, facts } = splitRemember(reply);
+      reply = clean || reply;
+      const id = facts.length ? rememberFact(facts[0]) : null;
+      if (id) extra.remembered = id;
+    }
+    add('assistant', reply, result.actions, extra);
     chime(false);
     busy = false;
     send.disabled = false;
   }
 
   const defaultPlaceholder = input.placeholder;
+  const defaultLength = input.maxLength;
   const tutorToggle = $('[data-tutor-toggle]', root);
+  // Tutor mode: 📷 types up a photo of handwritten work (or a worksheet) into the message box.
+  const photoInput = h('input', { type: 'file', accept: 'image/*,application/pdf', capture: 'environment', class: 'sr', tabindex: '-1', 'aria-hidden': 'true' });
+  const photo = h('button', { type: 'button', class: 'ghost nadir-photo', 'data-chat-photo': '', 'aria-label': 'Type up a photo of my work', title: 'Photo of my work', hidden: '' }, '📷');
+  photo.addEventListener('click', () => photoInput.click());
+  photoInput.addEventListener('change', async () => {
+    const file = photoInput.files?.[0];
+    photoInput.value = '';
+    if (!file) return;
+    photo.disabled = true;
+    photo.textContent = '…';
+    const { readStudyFile } = await import('./study-files.js');
+    const result = await readStudyFile(file, 'work');
+    photo.disabled = false;
+    photo.textContent = '📷';
+    if (result.error) { toast(result.error); return; }
+    input.value = `${input.value ? `${input.value}\n` : ''}${result.title ? `Problem: ${result.title}\n` : ''}My work:\n${result.text}`.slice(0, input.maxLength);
+    input.dispatchEvent(new Event('input'));
+    input.focus();
+    toast('Typed from your photo. Check it, then send.', { duration: 5000 });
+  });
+  send.before(photo, photoInput);
   const showChips = () => {
     const tutor = tutorChatOn();
     chips.replaceChildren(...(tutor ? TUTOR_SUGGESTIONS : SUGGESTIONS).map(label => {
@@ -351,6 +455,8 @@ export function mountNadir(root) {
       return chip;
     }));
     input.placeholder = tutor ? TUTOR_PLACEHOLDER : defaultPlaceholder;
+    input.maxLength = tutor ? 1000 : defaultLength;
+    photo.hidden = !tutor;
     tutorToggle?.setAttribute('aria-pressed', String(tutor));
     root.classList.toggle('nadir-tutor', tutor);
   };

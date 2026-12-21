@@ -75,7 +75,9 @@ const defaults = () => ({
   floorLogs: {},
   futureLetters: [],
   studyWeights: {},
-  studyPrefs: { time: '16:00' },
+  studyPrefs: { time: '16:00', confidence: false, noHints: false },
+  // Study facts the tutor chat was asked to remember (shown in Study, deletable).
+  studyMemory: [],
   weeklyNote: { week: '', text: '', source: '' }
 });
 
@@ -311,7 +313,11 @@ function migrate(value) {
     misses: Math.max(1, Math.min(999, Number.parseInt(item.misses, 10) || 1)),
     stage: Math.max(0, Math.min(2, Number.parseInt(item.stage ?? item.streak, 10) || 0)),
     lastMissed: Number.isFinite(Number(item.lastMissed)) ? Number(item.lastMissed) : Date.now(),
-    due: Number.isFinite(Number(item.due)) && Number(item.due) > 0 ? Number(item.due) : (Number(item.lastMissed) || Date.now()) + 864e5
+    due: Number.isFinite(Number(item.due)) && Number(item.due) > 0 ? Number(item.due) : (Number(item.lastMissed) || Date.now()) + 864e5,
+    // Why it was missed (the student's own label), and whether they were sure or guessing.
+    reasons: Object.fromEntries(['concept', 'careless', 'misread'].map(reason => [reason, Math.max(0, Math.min(999, Number.parseInt(item.reasons?.[reason], 10) || 0))])),
+    sureWrong: item.sureWrong === true,
+    guessed: item.guessed === true
   }));
   next.studyTests = arrayOrEmpty(next.studyTests).filter(test => test && typeof test.id === 'string').slice(0, 30).map(test => ({
     id: test.id.slice(0, 40), title: text(test.title, 80) || 'Practice test', deck: text(test.deck, 40) || 'General',
@@ -356,7 +362,10 @@ function migrate(value) {
   // One planned rest day a week (0 = Sunday … 6 = Saturday, -1 = none) that never breaks the Daily Three streak.
   next.restDay = Number.isInteger(next.restDay) && next.restDay >= 0 && next.restDay <= 6 ? next.restDay : -1;
   next.studyWeights = Object.fromEntries(Object.entries(objectOrEmpty(next.studyWeights)).filter(([name, weight]) => name && ['quiz', 'test', 'final', 'ap'].includes(weight)).slice(0, 100));
-  next.studyPrefs = { time: ['07:00', '16:00', '19:00'].includes(next.studyPrefs?.time) ? next.studyPrefs.time : '16:00' };
+  next.studyPrefs = { time: ['07:00', '16:00', '19:00'].includes(next.studyPrefs?.time) ? next.studyPrefs.time : '16:00', confidence: next.studyPrefs?.confidence === true, noHints: next.studyPrefs?.noHints === true };
+  next.studyMemory = arrayOrEmpty(next.studyMemory).filter(item => item && typeof item.text === 'string' && item.text.trim()).slice(-20).map(item => ({
+    id: typeof item.id === 'string' ? item.id.slice(0, 40) : `mem-${Math.random().toString(36).slice(2, 10)}`, text: item.text.trim().slice(0, 200), at: Number(item.at) || Date.now()
+  }));
   next.floorLogs = Object.fromEntries(Object.entries(objectOrEmpty(next.floorLogs)).filter(([key, day]) => /^\d{4}-\d{2}-\d{2}$/.test(key) && day && typeof day === 'object').map(([key, day]) => [key, Object.fromEntries(Object.entries(day).filter(([, on]) => on === true))]));
   next.hiddenSections = [...new Set(arrayOrEmpty(next.hiddenSections).filter(id => HIDEABLE.includes(id)))];
   const body = objectOrEmpty(next.buildProfile);
