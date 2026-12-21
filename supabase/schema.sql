@@ -641,6 +641,26 @@ end;
 $$;
 revoke all on function public.use_ai_quota(integer) from public, anon;
 grant execute on function public.use_ai_quota(integer) to authenticated;
+-- The same count with a daily cap too, so nobody can run up the AI bill by spreading use over a day.
+create or replace function public.use_ai_quota(p_limit integer, p_daily integer) returns boolean
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  bucket timestamptz := date_trunc('hour', now());
+  used integer;
+  today integer;
+begin
+  if auth.uid() is null then return false; end if;
+  delete from public.ai_usage where user_id = auth.uid() and hour < bucket - interval '1 day';
+  insert into public.ai_usage (user_id, hour, count) values (auth.uid(), bucket, 1)
+    on conflict (user_id, hour) do update set count = public.ai_usage.count + 1 returning count into used;
+  select coalesce(sum(count), 0)::integer into today from public.ai_usage
+    where user_id = auth.uid() and hour > bucket - interval '24 hours';
+  return used <= greatest(1, least(coalesce(p_limit, 30), 200))
+    and today <= greatest(1, least(coalesce(p_daily, 150), 1000));
+end;
+$$;
+revoke all on function public.use_ai_quota(integer, integer) from public, anon;
+grant execute on function public.use_ai_quota(integer, integer) to authenticated;
 
 -- "Report a problem" can't be used to flood the table: at most 60 reports in any 10 minutes.
 create or replace function public.limit_problem_reports() returns trigger

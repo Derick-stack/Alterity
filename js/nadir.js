@@ -11,6 +11,14 @@ const HISTORY_KEY = 'lassitude-nadir-chat';
 const WELCOMED_KEY = 'lassitude-nadir-welcomed';
 const MAX_HISTORY = 40;
 const SUGGESTIONS = ['Plan my day', 'Quick workout', 'Help me focus', 'Verse for today', 'I’m tired', 'How am I doing?'];
+const TUTOR_KEY = 'alterity-tutor-chat';
+const TUTOR_SUGGESTIONS = ['Teach me a topic', 'Quiz me', 'Check my work', 'I still don’t get it'];
+const TUTOR_PLACEHOLDER = 'Name a class and topic, paste a problem, or send your steps…';
+export const tutorChatOn = () => { try { return localStorage.getItem(TUTOR_KEY) === '1'; } catch { return false; } };
+// Tutor mode needs AI; without it, say so instead of answering study questions with the habit coach.
+export function tutorOfflineReply() {
+  return { text: 'Tutor mode needs AI replies. Sign in, and check that AI is allowed in Settings › Family controls. Meanwhile, flashcards and practice tests in Study work offline.', actions: [link('Open Study', 'focus.html#study')] };
+}
 
 const verses = [
   ['Whether therefore ye eat, or drink, or whatsoever ye do, do all to the glory of God.', '1 Corinthians 10:31'],
@@ -210,7 +218,7 @@ const reply = {
   }
 };
 
-async function aiReply(history, context) {
+async function aiReply(history, context, tutor = false) {
   if (!supabaseConfigured || aiLocked()) return null;
   try {
     const { supabase } = await import('./auth.js');
@@ -218,7 +226,7 @@ async function aiReply(history, context) {
     if (!session) return null;
     const messages = history.filter(item => item.role === 'user' || item.role === 'assistant').slice(-12).map(({ role, text }) => ({ role, content: text }));
     while (messages.length && messages[0].role !== 'user') messages.shift();
-    const { data, error } = await supabase.functions.invoke('nadir-coach', { body: { messages, context: describeContext(context) } });
+    const { data, error } = await supabase.functions.invoke('nadir-coach', { body: tutor ? { messages, mode: 'tutor' } : { messages, context: describeContext(context) } });
     if (error || typeof data?.reply !== 'string') return null;
     return { text: data.reply, actions: [] };
   } catch {
@@ -323,8 +331,9 @@ export function mountNadir(root) {
     log.append(typing);
     scrollToEnd();
     const context = buildContext();
-    const [answer] = await Promise.all([aiReply(history, context), new Promise(resolve => setTimeout(resolve, 350))]);
-    const result = answer || offlineReply(text, context);
+    const tutor = tutorChatOn();
+    const [answer] = await Promise.all([aiReply(history, context, tutor), new Promise(resolve => setTimeout(resolve, 350))]);
+    const result = answer || (tutor ? tutorOfflineReply() : offlineReply(text, context));
     typing.remove();
     add('assistant', result.text, result.actions);
     chime(false);
@@ -332,11 +341,26 @@ export function mountNadir(root) {
     send.disabled = false;
   }
 
-  SUGGESTIONS.forEach(label => {
-    const chip = h('button', { type: 'button', class: 'nadir-chip' }, label);
-    chip.addEventListener('click', () => { void sendMessage(label); });
-    chips.append(chip);
+  const defaultPlaceholder = input.placeholder;
+  const tutorToggle = $('[data-tutor-toggle]', root);
+  const showChips = () => {
+    const tutor = tutorChatOn();
+    chips.replaceChildren(...(tutor ? TUTOR_SUGGESTIONS : SUGGESTIONS).map(label => {
+      const chip = h('button', { type: 'button', class: 'nadir-chip' }, label);
+      chip.addEventListener('click', () => { void sendMessage(label); });
+      return chip;
+    }));
+    input.placeholder = tutor ? TUTOR_PLACEHOLDER : defaultPlaceholder;
+    tutorToggle?.setAttribute('aria-pressed', String(tutor));
+    root.classList.toggle('nadir-tutor', tutor);
+  };
+  tutorToggle?.addEventListener('click', () => {
+    const next = !tutorChatOn();
+    try { localStorage.setItem(TUTOR_KEY, next ? '1' : '0'); } catch { /* Stays in the current mode for this visit. */ }
+    showChips();
+    add('assistant', next ? 'Tutor mode on. Tell me the class and topic, and I’ll start with a cheat sheet, teach the why, then give you a problem to try. Send your worked steps and I’ll check each line.' : 'Tutor mode off. Back to faith, focus, food and fitness.');
   });
+  showChips();
   input.addEventListener('input', () => { input.style.height = ''; input.style.height = `${Math.min(input.scrollHeight, 160)}px`; });
   form.addEventListener('submit', event => {
     event.preventDefault();

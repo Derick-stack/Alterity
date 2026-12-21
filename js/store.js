@@ -57,6 +57,7 @@ const defaults = () => ({
   studyCards: {},
   studyExams: {},
   studyTests: [],
+  studyMissed: [],
   dailyPicks: ['faith', 'fitness', 'focus'],
   dailyChecks: {},
   studyDays: {},
@@ -292,6 +293,20 @@ function migrate(value) {
   // Mastery tests: multiple-choice questions, the best full-test score and why questions were missed.
   const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
   const REASONS = ['misread', 'forgot', 'time', 'concept'];
+  // Tutor quiz questions you missed, kept (and synced) until you get each right twice in a row.
+  next.studyMissed = arrayOrEmpty(next.studyMissed).filter(item => item && typeof item.question === 'string' && item.question.trim()
+    && Array.isArray(item.choices) && item.choices.length === 4 && Number.isInteger(item.answer) && item.answer >= 0 && item.answer <= 3).slice(-300).map(item => ({
+    id: typeof item.id === 'string' ? item.id.slice(0, 40) : `m-${Math.abs([...item.question].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) | 0, 7))}`,
+    deck: typeof item.deck === 'string' && item.deck ? item.deck.slice(0, 40) : 'General',
+    topic: typeof item.topic === 'string' ? item.topic.slice(0, 160) : '',
+    question: item.question.slice(0, 600),
+    choices: item.choices.map(choice => String(choice).slice(0, 300)),
+    answer: item.answer,
+    explanations: Array.isArray(item.explanations) && item.explanations.length === 4 ? item.explanations.map(text => String(text).slice(0, 500)) : ['', '', '', ''],
+    misses: Math.max(1, Math.min(999, Number.parseInt(item.misses, 10) || 1)),
+    streak: Math.max(0, Math.min(1, Number.parseInt(item.streak, 10) || 0)),
+    lastMissed: Number.isFinite(Number(item.lastMissed)) ? Number(item.lastMissed) : Date.now()
+  }));
   next.studyTests = arrayOrEmpty(next.studyTests).filter(test => test && typeof test.id === 'string').slice(0, 30).map(test => ({
     id: test.id.slice(0, 40), title: text(test.title, 80) || 'Practice test', deck: text(test.deck, 40) || 'General',
     difficulty: ['easy', 'medium', 'hard', 'mixed'].includes(test.difficulty) ? test.difficulty : 'mixed',
@@ -326,7 +341,7 @@ function migrate(value) {
   };
   // One planned rest day a week (0 = Sunday … 6 = Saturday, -1 = none) that never breaks the Daily Three streak.
   next.restDay = Number.isInteger(next.restDay) && next.restDay >= 0 && next.restDay <= 6 ? next.restDay : -1;
-  next.studyWeights = Object.fromEntries(Object.entries(objectOrEmpty(next.studyWeights)).filter(([name, weight]) => name && ['quiz', 'test', 'final'].includes(weight)).slice(0, 100));
+  next.studyWeights = Object.fromEntries(Object.entries(objectOrEmpty(next.studyWeights)).filter(([name, weight]) => name && ['quiz', 'test', 'final', 'ap'].includes(weight)).slice(0, 100));
   next.studyPrefs = { time: ['07:00', '16:00', '19:00'].includes(next.studyPrefs?.time) ? next.studyPrefs.time : '16:00' };
   next.floorLogs = Object.fromEntries(Object.entries(objectOrEmpty(next.floorLogs)).filter(([key, day]) => /^\d{4}-\d{2}-\d{2}$/.test(key) && day && typeof day === 'object').map(([key, day]) => [key, Object.fromEntries(Object.entries(day).filter(([, on]) => on === true))]));
   next.hiddenSections = [...new Set(arrayOrEmpty(next.hiddenSections).filter(id => HIDEABLE.includes(id)))];

@@ -21,8 +21,12 @@ globalThis.fetch = async (url, init) => {
   if (String(url).includes('groq')) {
     if (groq !== 200) return new Response('{}', { status: groq });
     const system = body.messages?.[0]?.content || '';
-    const content = !body.response_format ? 'Hi from Groq' : /multiple-choice/.test(system)
+    const content = !body.response_format ? 'Hi from Groq' : !/patient study tutor/.test(system) && /multiple-choice/.test(system)
       ? '{"questions":[{"q":"What makes ATP?","choices":["Mitochondria","Nucleus","Wall","Ribosome"],"answer":0,"explain":"From the notes.","topic":"mitochondria","level":"easy"},{"q":"bad","choices":["x"],"answer":0,"explain":"","topic":"","level":"easy"}]}'
+      : /patient study tutor/.test(system) ? (/cheat sheet/.test(system) ? '{"title":"Moles","sheet":[{"label":"Mole","text":"6.022 x 10^23 particles"}],"teach":[{"step":"Find molar mass","why":"It converts grams to moles"}],"example":{"problem":"18 g of H2O","steps":[{"step":"18 / 18 = 1","why":"molar mass of water is 18 g/mol"}],"answer":"1 mol"}}'
+        : /multiple-choice questions on the topic/.test(system) ? '{"questions":[{"question":"Moles in 36 g H2O?","work":"36/18","choices":["1","2","3","4"],"answer":1,"explanations":["no","yes","no","no"]},{"question":"bad","work":"","choices":["a","b","c"],"answer":0,"explanations":["","",""]},{"question":"dup","work":"","choices":["a","a","b","c"],"answer":0,"explanations":["","","",""]},{"question":"range","work":"","choices":["a","b","c","d"],"answer":7,"explanations":["","","",""]}]}'
+        : /Grade the student/.test(system) ? '{"checked_solution":"36/18 = 2","verdict":"wrong-ish","lines":[{"line":"36/18 = 3","ok":false,"note":"36/18 is 2"}],"wrong_step":"Dividing","why":"arithmetic slip","similar":{"question":"Moles in 54 g H2O?","hint":"divide by 18"}}'
+        : '{"problems":[{"question":"Moles in 9 g H2O?","hint":"molar mass 18"}]}')
       : /strength coach/.test(system) ? '{"title":"V-taper","summary":"s","notes":["n"],"days":[{"title":"Upper","exercises":[{"id":"lat-pulldown-wide","sets":4,"reps":10,"unit":"reps","rest":90,"why":"lats"}]}]}'
       : /backward from their target date/.test(system) ? '{"steps":[{"when":"By Jun 2027","text":"Run the half marathon."},{"when":"This month","text":"Run 3 times a week."}],"habit":{"title":"20-minute run","floor":"5-minute walk"}}'
       : /editing a student's notes/.test(system) ? '{"text":"## Cells\\n- Mitochondria: powerhouse"}' : '{"cards":[{"front":"Q groq","back":"A"}]}';
@@ -57,7 +61,30 @@ ok(j.days?.[0]?.exercises?.[0]?.id === 'lat-pulldown-wide' && !calls.some(u => u
 calls.length = 0; r = await handler(req({ task: 'vision', dream: 'Dream: Run a half marathon\nTarget: Jun 2027' })); j = await r.json();
 ok(j.steps?.length === 2 && j.habit?.floor === '5-minute walk' && !calls.some(u => u.includes('generativelanguage')), 'vision plans never go to Gemini', JSON.stringify(j));
 r = await handler(req({ task: 'vision', dream: '' })); ok(r.status === 400, 'vision plan needs a dream', r.status);
+// Tutor steps: study content may use Gemini; output is checked so the app can trust it.
 gemini = 429;
+calls.length = 0; r = await handler(req({ task: 'tutor', step: 'lesson', subject: 'Chem', topic: 'Moles' })); j = await r.json();
+ok(j.sheet?.[0]?.label === 'Mole' && j.example?.answer === '1 mol' && calls[0]?.includes('generativelanguage'), 'tutor lesson: tries Gemini, falls back, returns a cheat sheet and worked example', JSON.stringify(j));
+r = await handler(req({ task: 'tutor', step: 'quiz', subject: 'Chem', topic: 'Moles', count: 5, avoid: ['old question'] })); j = await r.json();
+ok(j.questions?.length === 1 && j.questions[0].answer === 1 && !('work' in j.questions[0]), 'tutor quiz: drops broken questions (3 choices, duplicates, bad answer index)', JSON.stringify(j));
+ok(/Already asked:\\n- old question/.test(JSON.stringify(lastBody)), 'tutor quiz: tells the AI what was already asked');
+r = await handler(req({ task: 'tutor', step: 'grade', topic: 'Moles', question: 'Moles in 36 g H2O?', answer: '36/18 = 3' })); j = await r.json();
+ok(j.verdict === 'unsure' && j.lines?.[0]?.ok === false && j.similar?.question, 'tutor grade: unknown verdicts become "unsure", line notes and a similar problem kept', JSON.stringify(j));
+r = await handler(req({ task: 'tutor', step: 'practice', topic: 'Moles' })); j = await r.json();
+ok(j.problems?.[0]?.hint === 'molar mass 18' && !('solution' in j.problems[0]), 'tutor practice: problems with hints, no solutions sent', JSON.stringify(j));
+r = await handler(req({ task: 'tutor', step: 'hack', topic: 'Moles' })); ok(r.status === 400, 'tutor: unknown step refused', r.status);
+r = await handler(req({ task: 'tutor', step: 'lesson', topic: '' })); ok(r.status === 400, 'tutor: topic required', r.status);
+// Tutor mode in the chat: its own prompt, no progress data, still never Gemini.
+calls.length = 0; r = await handler(req({ ...chat, mode: 'tutor', context: 'Weight: 70 kg' })); j = await r.json();
+ok(j.reply === 'Hi from Groq' && calls.every(u => u.includes('groq')) && /tutor mode/.test(lastBody.messages[0].content) && !/70 kg/.test(JSON.stringify(lastBody)), 'tutor chat: tutor prompt, no progress data, Groq only', JSON.stringify(lastBody).slice(0, 200));
+// Usage limits: the daily cap is asked for first; old databases fall back to the hourly one.
+globalThis.rpcCalls = []; globalThis.quota = { daily: false, hourly: true };
+r = await handler(req(chat)); ok(r.status === 429 && rpcCalls[0]?.args?.p_daily === 150 && rpcCalls[0]?.args?.p_limit === 30, 'daily cap reached: 429', JSON.stringify(rpcCalls));
+globalThis.rpcCalls = []; globalThis.quota = { daily: 'missing', hourly: false };
+r = await handler(req(chat)); ok(r.status === 429 && rpcCalls.length === 2 && !('p_daily' in rpcCalls[1].args), 'older database: hourly limit still enforced', JSON.stringify(rpcCalls));
+globalThis.quota = { daily: true, hourly: true };
+r = await handler(req(chat)); ok(r.status === 200, 'under both limits: answered', r.status);
+globalThis.quota = undefined;
 groq = 429; r = await handler(req(chat)); ok(r.status === 429, 'Groq limit reached: chat says busy (app uses built-in coach)', r.status);
 r = await handler(req(cards)); ok(r.status === 429, 'both limited: flashcards busy', r.status);
 groq = 200; gemini = 200; delete env.GROQ_API_KEY; env.ANTHROPIC_API_KEY = 'a'; globalThis.claudeReply = 'Hi from Claude';
