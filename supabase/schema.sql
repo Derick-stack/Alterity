@@ -598,13 +598,16 @@ create table if not exists public.content_reports (
   id uuid primary key default gen_random_uuid(),
   created_at timestamptz not null default now(),
   reporter uuid not null default auth.uid() references auth.users(id) on delete cascade,
-  kind text not null check (kind in ('prayer', 'member', 'group')),
+  kind text not null check (kind in ('prayer', 'member', 'group', 'quiz')),
   target text not null check (char_length(target) <= 80),
   group_id uuid references public.groups(id) on delete set null,
   reason text not null default '' check (char_length(reason) <= 500),
   snapshot text not null default '' check (char_length(snapshot) <= 400)
 );
 alter table public.content_reports enable row level security;
+-- Older databases: allow reporting a shared quiz too.
+alter table public.content_reports drop constraint if exists content_reports_kind_check;
+alter table public.content_reports add constraint content_reports_kind_check check (kind in ('prayer', 'member', 'group', 'quiz'));
 drop policy if exists content_reports_add on public.content_reports;
 create or replace function public.my_report_count() returns integer
 language sql stable security definer set search_path = public as $$
@@ -674,3 +677,55 @@ end;
 $$;
 drop trigger if exists problem_reports_limit on public.problem_reports;
 create trigger problem_reports_limit before insert on public.problem_reports for each row execute function public.limit_problem_reports();
+
+-- Shared quizzes: a student shares a practice test with friends by code. Only someone with the code
+-- (and signed in) can open it; codes are throttled like group codes; a share expires after 30 days;
+-- each person has at most 20 shares; the owner can delete one; anyone who opens it can report it.
+create table if not exists public.shared_quizzes (
+  code text primary key,
+  owner uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  title text not null check (char_length(title) between 1 and 80),
+  deck text not null default 'General' check (char_length(deck) <= 40),
+  questions jsonb not null check (jsonb_typeof(questions) = 'array' and jsonb_array_length(questions) between 1 and 40 and pg_column_size(questions) <= 60000),
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default now() + interval '30 days'
+);
+create index if not exists shared_quizzes_owner_idx on public.shared_quizzes(owner);
+alter table public.shared_quizzes enable row level security;
+revoke all on public.shared_quizzes from anon, authenticated;
+-- Owners can see and delete their own shares; nobody can list anyone else's.
+drop policy if exists shared_quizzes_own on public.shared_quizzes;
+create policy shared_quizzes_own on public.shared_quizzes for select to authenticated using (owner = auth.uid());
+drop policy if exists shared_quizzes_delete on public.shared_quizzes;
+create policy shared_quizzes_delete on public.shared_quizzes for delete to authenticated using (owner = auth.uid());
+grant select (code, title, deck, created_at, expires_at), delete on public.shared_quizzes to authenticated;
+
+create or replace function public.share_quiz(p_title text, p_deck text, p_questions jsonb) returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  new_code text := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12));
+begin
+  if me is null then raise exception 'Sign in first.'; end if;
+  delete from public.shared_quizzes where expires_at < now();
+  if (select count(*) from public.shared_quizzes where owner = me) >= 20 then raise exception 'You have 20 shared quizzes. Delete one first.'; end if;
+  if coalesce(trim(p_title), '') = '' then raise exception 'A quiz needs a title.'; end if;
+  insert into public.shared_quizzes (code, owner, title, deck, questions)
+    values (new_code, me, left(trim(p_title), 80), left(coalesce(nullif(trim(p_deck), ''), 'General'), 40), p_questions);
+  return new_code;
+end;
+$$;
+revoke all on function public.share_quiz(text, text, jsonb) from public, anon;
+grant execute on function public.share_quiz(text, text, jsonb) to authenticated;
+
+create or replace function public.open_shared_quiz(p_code text) returns table (title text, deck text, questions jsonb, mine boolean)
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  if auth.uid() is null then return; end if;
+  perform public.note_code_attempt();
+  return query select q.title, q.deck, q.questions, q.owner = auth.uid()
+    from public.shared_quizzes q where q.code = upper(trim(p_code)) and q.expires_at > now();
+end;
+$$;
+revoke all on function public.open_shared_quiz(text) from public, anon;
+grant execute on function public.open_shared_quiz(text) to authenticated;

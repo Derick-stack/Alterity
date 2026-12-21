@@ -96,13 +96,23 @@ async function pick(page, right) {
   await pick(page, true);
   await page.click('.tutor-session button:has-text("Next")');
   let saved = await missed(page);
-  ok(saved.length === 1 && saved[0].streak === 1, 'right once: kept, needs one more', JSON.stringify(saved));
+  ok(saved.length === 1 && saved[0].stage === 0 && saved[0].due > Date.now() + 864e5 - 60e3, 'right right after missing is practice: still back tomorrow', JSON.stringify(saved));
   await page.click('button:has-text("Back to Study")');
-  ok(/1 missed question saved/.test(await page.locator('#tutor').innerText()), 'Study shows saved misses by class');
-  await page.click('[data-review-missed]');
-  await pick(page, true);
-  await page.click('.tutor-session button:has-text("Next")');
-  ok((await missed(page)).length === 0 && /1 cleared/.test(await page.locator('.tutor-session').innerText()), 'right twice in a row: cleared');
+  ok(/1 missed question saved/.test(await page.locator('#tutor').innerText()) && /Practice missed/.test(await page.locator('[data-review-missed]').innerText()), 'Study shows saved misses; none due yet');
+  // A day later it's due: right moves it to 3 days, then 7, then it clears.
+  for (const [days, expected] of [[1, 'stage 1'], [4, 'stage 2'], [11, 'cleared']]) {
+    await page.evaluate(() => { const data = JSON.parse(localStorage.getItem('lassitude')); data.studyMissed.forEach(item => { item.due = Date.now() - 1000; }); localStorage.setItem('lassitude', JSON.stringify(data)); });
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.click('#ftab-study');
+    await page.waitForSelector('[data-review-missed]:has-text("due")');
+    await page.click('[data-review-missed]');
+    await page.waitForSelector('.tutor-session .tutor-question');
+    await pick(page, true);
+    await page.click('.tutor-session button:has-text("Next")');
+    saved = await missed(page);
+    ok(expected === 'cleared' ? saved.length === 0 && /cleared for good/.test(await page.locator('.tutor-session').innerText()) : saved[0]?.stage === Number(expected.slice(-1)), `review after ${days} days: ${expected}`, JSON.stringify(saved));
+    await page.click('button:has-text("Back to Study")');
+  }
   ok(calls.filter(call => call.step === 'quiz').length === 1, 'no extra AI calls for review');
   ok(errors.length === 0, 'no errors', errors.join('|'));
   await ctx.close();

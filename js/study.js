@@ -2,6 +2,8 @@ import { supabaseConfigured } from './config.js';
 import { extractCards } from './card-maker.js';
 import { aiLocked, getState, logStudyReview, update } from './store.js';
 import { $, confirmDialog, h, saved, toast, emptyState } from './ui.js';
+import { ACCEPT, readStudyFile } from './study-files.js';
+import { openSharedQuiz, studyToolsSection } from './study-tools.js';
 
 // Notes and spaced-repetition flashcards for the Focus page.
 // Flashcards are made automatically from whatever is in a note (see card-maker.js).
@@ -121,11 +123,36 @@ function noteStudyActions(noteId, count) {
 }
 
 /** Opens the "Paste notes" dialog: paste anything, get a note plus flashcards. */
-export function openPasteDialog() {
+export function openPasteDialog({ upload = false } = {}) {
   const dialog = h('dialog', { class: 'dialog paste-dialog', 'aria-labelledby': 'paste-title' });
   const text = h('textarea', { id: 'paste-text', rows: '10', maxlength: '20000', placeholder: 'Paste class notes, a sermon outline, a study guide, vocabulary… anything.', 'aria-describedby': 'paste-found' });
   const title = h('input', { type: 'text', id: 'paste-title-input', maxlength: '120', placeholder: 'Title (optional)', 'aria-label': 'Note title (optional)' });
-  const notebook = h('select', { 'aria-label': 'Notebook' }, getState().studyNotebooks.map(book => h('option', { value: book }, book)));
+  const notebook = h('select', { 'aria-label': 'Class' }, getState().studyNotebooks.map(book => h('option', { value: book }, book)));
+  const unitList = h('datalist', { id: 'paste-units' });
+  const unit = h('input', { type: 'text', id: 'paste-unit', maxlength: '60', placeholder: 'Unit (optional), e.g. Stoichiometry', 'aria-label': 'Unit (optional)', list: 'paste-units', autocomplete: 'off' });
+  const syncUnits = () => unitList.replaceChildren(...[...new Set(getState().studyNotes.filter(note => note.notebook === notebook.value && note.unit).map(note => note.unit))].map(name => h('option', { value: name })));
+  notebook.addEventListener('change', syncUnits);
+  syncUnits();
+  // Upload: text files are read here; PDFs and photos go to the AI study tools (after consent).
+  const fileInput = h('input', { type: 'file', accept: ACCEPT, class: 'sr', tabindex: '-1', 'aria-hidden': 'true', id: 'paste-file' });
+  const uploadButton = h('button', { type: 'button', class: 'ghost', 'data-upload-notes': '' }, '📎 Upload a file');
+  const uploadNote = h('p', { class: 'field-note', 'aria-live': 'polite' }, 'Notes, a study guide or a past test: PDF, photo or text file, up to 4 MB.');
+  uploadButton.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!file) return;
+    uploadButton.disabled = true;
+    uploadNote.textContent = `Reading ${file.name}…`;
+    const result = await readStudyFile(file, 'notes');
+    uploadButton.disabled = false;
+    if (result.error) { uploadNote.textContent = result.error; return; }
+    text.value = result.text;
+    if (!title.value.trim()) title.value = result.title;
+    uploadNote.textContent = `Read ${file.name}. Check the text below, fix anything that looks off, then save.`;
+    update_();
+    text.focus();
+  });
   const found = h('p', { id: 'paste-found', class: 'paste-found', 'aria-live': 'polite' }, 'Alterity will find definitions, key terms, verses, dates and questions in your notes.');
   const preview = h('ul', { class: 'paste-preview' });
   const create = h('button', { value: 'ok', disabled: true }, 'Make flashcards');
@@ -138,9 +165,10 @@ export function openPasteDialog() {
   };
   text.addEventListener('input', update_);
   const form = h('form', { method: 'dialog' },
-    h('h2', { id: 'paste-title' }, 'Paste notes'),
-    h('p', {}, 'Paste notes in any format. Flashcards are made automatically.'),
-    text, h('div', { class: 'paste-fields' }, title, notebook), found, preview,
+    h('h2', { id: 'paste-title' }, 'Add notes'),
+    h('p', {}, 'Paste notes in any format, or upload a file. Flashcards are made automatically.'),
+    h('div', { class: 'paste-upload' }, uploadButton, fileInput, uploadNote),
+    text, h('div', { class: 'paste-fields' }, title, notebook, unit, unitList), found, preview,
     h('div', { class: 'dialog-actions' }, h('button', { value: 'cancel', class: 'ghost', formnovalidate: true }, 'Cancel'), create));
   dialog.append(form);
   document.body.append(dialog);
@@ -149,7 +177,7 @@ export function openPasteDialog() {
     dialog.remove();
     if (dialog.returnValue !== 'ok' || !body) return;
     const firstLine = body.split('\n').find(line => line.trim()) || '';
-    const note = { id: uid('note'), title: title.value.trim() || firstLine.replace(/^#+\s*/, '').slice(0, 80), body, notebook: notebook.value, pinned: false, createdAt: Date.now(), updatedAt: Date.now() };
+    const note = { id: uid('note'), title: title.value.trim() || firstLine.replace(/^#+\s*/, '').slice(0, 80), body, notebook: notebook.value, unit: unit.value.trim().slice(0, 60), pinned: false, createdAt: Date.now(), updatedAt: Date.now() };
     update(state => { state.studyNotes.unshift(note); });
     const count = cardsFromNote(note).length;
     document.dispatchEvent(new CustomEvent('notes-changed'));
@@ -158,6 +186,7 @@ export function openPasteDialog() {
   });
   dialog.showModal();
   text.focus();
+  if (upload) fileInput.click();
 }
 
 export function allCards(state = getState()) {
@@ -227,6 +256,7 @@ export function addToParkingLot(text) {
 
 export function initNotes() {
   let filter = 'All';
+  let unitFilter = '';
   let query = '';
   let currentId = null;
   let saveTimer = null;
@@ -234,7 +264,8 @@ export function initNotes() {
 
   $('#note-search').addEventListener('input', event => { query = event.target.value.trim().toLowerCase(); renderList(); });
   $('#new-note').addEventListener('click', () => { currentId = null; renderEditor(); layout.dataset.view = 'editor'; });
-  $('#paste-notes').addEventListener('click', openPasteDialog);
+  $('#paste-notes').addEventListener('click', () => openPasteDialog());
+  $('#upload-notes')?.addEventListener('click', () => openPasteDialog({ upload: true }));
   document.addEventListener('notes-changed', () => { renderChips(); renderList(); if (currentId === PARKING_ID) renderEditor(); });
   document.addEventListener('open-note', event => { currentId = event.detail; renderList(); renderEditor(); layout.dataset.view = 'editor'; });
   renderChips();
@@ -246,16 +277,25 @@ export function initNotes() {
     const books = ['All', ...getState().studyNotebooks];
     const chips = books.map(book => {
       const button = h('button', { type: 'button', class: 'nb-chip', 'aria-pressed': String(book === filter) }, book);
-      button.addEventListener('click', () => { filter = book; renderChips(); renderList(); });
+      button.addEventListener('click', () => { filter = book; unitFilter = ''; renderChips(); renderList(); });
       return button;
     });
     const add = h('button', { type: 'button', class: 'nb-chip nb-add', 'aria-label': 'New class' }, '+ Class');
-    add.addEventListener('click', () => promptNotebook(name => { filter = name; renderChips(); renderList(); }));
-    $('#notebook-chips').replaceChildren(...chips, add);
+    add.addEventListener('click', () => promptNotebook(name => { filter = name; unitFilter = ''; renderChips(); renderList(); }));
+    // Units inside the picked class, like Chemistry → Stoichiometry.
+    const units = filter === 'All' ? [] : [...new Set(notes().filter(note => note.notebook === filter && note.unit).map(note => note.unit))].sort();
+    if (unitFilter && !units.includes(unitFilter)) unitFilter = '';
+    const unitRow = units.length ? h('div', { class: 'unit-chips', role: 'group', 'aria-label': `Units in ${filter}` }, ...['', ...units].map(name => {
+      const button = h('button', { type: 'button', class: 'nb-chip unit-chip', 'aria-pressed': String(name === unitFilter) }, name || 'All units');
+      button.addEventListener('click', () => { unitFilter = name; renderChips(); renderList(); });
+      return button;
+    })) : null;
+    $('#notebook-chips').replaceChildren(...chips, add, ...(unitRow ? [unitRow] : []));
   }
   function renderList() {
     const items = notes()
       .filter(note => filter === 'All' || note.notebook === filter)
+      .filter(note => !unitFilter || note.unit === unitFilter)
       .filter(note => !query || `${note.title} ${note.body}`.toLowerCase().includes(query))
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
     const list = $('#note-list');
@@ -270,14 +310,14 @@ export function initNotes() {
       const button = h('button', { type: 'button', class: 'note-item', 'aria-current': String(note.id === currentId) },
         h('span', { class: 'note-item-title' }, note.pinned ? '📌 ' : '', note.title || 'Untitled'),
         h('span', { class: 'note-item-snippet' }, snippet || 'Empty note'),
-        h('span', { class: 'note-item-meta' }, `${note.notebook} · ${new Date(note.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${cards ? ` · ${cards} card${cards === 1 ? '' : 's'}` : ''}`));
+        h('span', { class: 'note-item-meta' }, `${note.notebook}${note.unit ? ` › ${note.unit}` : ''} · ${new Date(note.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${cards ? ` · ${cards} card${cards === 1 ? '' : 's'}` : ''}`));
       button.addEventListener('click', () => { currentId = note.id; renderList(); renderEditor(); layout.dataset.view = 'editor'; });
       list.append(h('li', {}, button));
     });
   }
   function createNote(template) {
     const notebook = filter === 'All' ? (getState().studyNotebooks[0] || 'General') : filter;
-    const note = { id: uid('note'), title: template.title, body: template.body, notebook, pinned: false, createdAt: Date.now(), updatedAt: Date.now() };
+    const note = { id: uid('note'), title: template.title, body: template.body, notebook, unit: filter === 'All' ? '' : unitFilter, pinned: false, createdAt: Date.now(), updatedAt: Date.now() };
     update(state => { state.studyNotes.unshift(note); });
     currentId = note.id;
     renderList();
@@ -304,6 +344,14 @@ export function initNotes() {
     const title = h('input', { type: 'text', id: 'note-title', class: 'note-title', value: note.title, placeholder: 'Untitled', maxlength: '120', 'aria-label': 'Note title' });
     const notebook = h('select', { 'aria-label': 'Class' }, [...getState().studyNotebooks.map(book => h('option', { value: book }, book)), h('option', { value: '__new' }, '+ New class…')]);
     notebook.value = note.notebook;
+    const unitList = h('datalist', { id: 'note-units' }, ...[...new Set(notes().filter(item => item.notebook === note.notebook && item.unit).map(item => item.unit))].map(name => h('option', { value: name })));
+    const unit = h('input', { type: 'text', id: 'note-unit', class: 'note-unit', value: note.unit || '', maxlength: '60', placeholder: 'Unit', 'aria-label': 'Unit (optional)', list: 'note-units', autocomplete: 'off' });
+    unit.addEventListener('change', () => {
+      update(state => { const item = state.studyNotes.find(entry => entry.id === note.id); if (item) item.unit = unit.value.trim().slice(0, 60); });
+      renderChips();
+      renderList();
+      document.dispatchEvent(new CustomEvent('cards-changed'));
+    });
     const pin = h('button', { type: 'button', class: 'icon-btn small', 'aria-pressed': String(note.pinned), 'aria-label': note.pinned ? 'Unpin note' : 'Pin note', title: 'Pin' }, '📌');
     const remove = h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Delete note', title: 'Delete' }, '🗑');
     const body = h('textarea', { class: 'note-body', 'aria-label': 'Note text', placeholder: 'Start writing or paste your notes…\n\nFlashcards are made automatically from what you write.' });
@@ -446,7 +494,7 @@ export function initNotes() {
     renderCardPanel();
     editor.replaceChildren(back,
       h('div', { class: 'note-head' }, title, h('div', { class: 'note-actions' }, pin, remove)),
-      h('div', { class: 'note-bar' }, notebook, h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Formatting' }, tools), aiTools, previewToggle),
+      h('div', { class: 'note-bar' }, notebook, unit, unitList, h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Formatting' }, tools), aiTools, previewToggle),
       body, preview, cardPanel,
       h('div', { class: 'note-foot' }, meta, status));
   }
@@ -526,6 +574,7 @@ export function initStudy(onChange = () => {}) {
   document.addEventListener('notes-changed', () => { if (!session) renderOverview(); onChange(); });
   document.addEventListener('focus-tab', event => { if (event.detail === 'study' && !session) renderOverview(); });
   document.addEventListener('keydown', handleKeys);
+  document.addEventListener('shared-quiz', event => { void openSharedQuiz(event.detail, { onAdded: renderOverview }); });
   document.addEventListener('study-note', event => {
     const { noteId, mode } = event.detail;
     if (mode === 'quiz') startQuiz(null, noteId); else startSession(null, true, noteId);
@@ -565,6 +614,7 @@ export function initStudy(onChange = () => {}) {
           cards.length ? h('p', { class: 'study-tip' }, 'Best for grades: short daily reviews plus a practice test before the exam. Testing yourself beats rereading.') : null),
         h('div', { class: 'study-hero-actions' }, start, quiz, practice, cards.length ? pasteButton('ghost') : null)),
       tutorSection({ root, back: renderOverview }),
+      studyToolsSection({ root, back: renderOverview, decks: deckList, dueCards: due }),
       masterySection({ root, back: renderOverview, cards: () => allCards() }),
       cards.length ? null : h('section', { class: 'card study-how' },
         h('h3', {}, 'Make cards from your notes'),

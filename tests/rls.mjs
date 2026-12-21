@@ -145,6 +145,25 @@ const newCode = (await as(A, `select public.new_group_code($1) as code`, [gid]))
 ok(newCode && newCode !== joinCode && /only the group leader/i.test((await as(B, `select public.new_group_code($1)`, [gid])).error || ''), 'leader can reset the code, members cannot');
 ok((await as(A, `delete from public.groups where id = $1 returning id`, [gid])).rows?.length === 1, 'leader ends the group');
 ok((await as(B, `select * from public.shared_prayers where id = $1`, [gp])).rows?.length === 1 ? false : true, 'ending a group removes its requests');
+// shared quizzes: only by code, owner can delete, at most 20, reportable
+const quizQs = JSON.stringify([{ q: 'Moles in 36 g H2O?', choices: ['1', '2', '3', '4'], answer: 1 }]);
+const qcode = (await as(A, `select public.share_quiz('Moles quiz', 'Chem', $1::jsonb) as code`, [quizQs])).rows?.[0]?.code;
+ok(/^[0-9A-F]{12}$/.test(qcode || ''), 'share a quiz: 12-character code', qcode);
+ok(/permission denied/.test((await as(B, `select questions from public.shared_quizzes`)).error || ''), 'quiz questions are not readable from the table');
+ok((await as(B, `select code from public.shared_quizzes`)).rows?.length === 0, 'others cannot list your shared quizzes');
+ok((await as(A, `select code from public.shared_quizzes`)).rows?.length === 1, 'you can list your own shares');
+const opened = (await as(B, `select * from public.open_shared_quiz($1)`, [qcode.toLowerCase()])).rows?.[0];
+ok(opened?.title === 'Moles quiz' && opened.questions?.[0]?.answer === 1 && opened.mine === false, 'a friend opens it with the code', JSON.stringify(opened));
+ok((await as(B, `delete from public.shared_quizzes where code = $1 returning code`, [qcode])).rows?.length === 0, 'a friend cannot delete it');
+ok(!(await as(B, `insert into public.content_reports (kind, target, reason) values ('quiz', $1, 'wrong answers')`, [qcode])).error, 'a shared quiz can be reported');
+ok(/check constraint|violates/.test((await as(A, `select public.share_quiz('Big', 'Chem', $1::jsonb)`, [JSON.stringify(Array.from({ length: 41 }, () => ({ q: 'x', choices: ['a', 'b', 'c', 'd'], answer: 0 })))])).error || ''), 'at most 40 questions');
+for (let i = 0; i < 19; i += 1) await as(A, `select public.share_quiz('Q', 'Chem', $1::jsonb)`, [quizQs]);
+ok(/20 shared quizzes/.test((await as(A, `select public.share_quiz('one more', 'Chem', $1::jsonb)`, [quizQs])).error || ''), 'at most 20 shares each');
+ok((await as(A, `delete from public.shared_quizzes where code = $1 returning code`, [qcode])).rows?.length === 1, 'the owner deletes a share');
+await db.exec(`reset role; update public.shared_quizzes set expires_at = now() - interval '1 minute'`);
+const anyCode = (await db.query(`select code from public.shared_quizzes limit 1`)).rows[0].code;
+ok((await as(B, `select * from public.open_shared_quiz($1)`, [anyCode])).rows?.length === 0, 'expired shares cannot be opened');
+ok(/permission denied/.test((await db.exec(`set role anon`).then(() => db.query(`select public.share_quiz('x','y','[]'::jsonb)`)).then(() => '', e => e.message).finally(() => db.exec('reset role')))), 'signed-out visitors cannot share');
 // Every table the API can reach must have row level security on, so a new table can't ship open.
 const open = (await db.query(`select tablename from pg_tables where schemaname = 'public' and not rowsecurity`)).rows.map(row => row.tablename);
 ok(open.length === 0, 'row level security is on for every public table', open.join(', '));

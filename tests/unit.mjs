@@ -387,3 +387,69 @@ test('study plan: AP exams get months of spaced sessions', async () => {
   assert.ok(dates[0] <= '2027-03-10', `first AP session ${dates[0]} should be about 8 weeks out`);
   assert.ok(result.blocks.length >= 12, `${result.blocks.length} sessions`);
 });
+
+const normalized = value => { store.restoreData(value); return store.getState(); };
+
+test('missed questions come back after 1, 3 and 7 days, then clear; a miss starts over', async () => {
+  const tutor = await import(new URL('js/tutor.js', root));
+  store.update(state => { state.studyMissed = []; });
+  const t0 = Date.UTC(2026, 11, 21, 15);
+  const day = 864e5;
+  tutor.recordMiss({ question: 'Moles in 36 g of water?', choices: ['1', '2', '3', '4'], answer: 1, explanations: ['', '', '', ''] }, 'Chem', 'Moles', t0);
+  const id = () => store.getState().studyMissed[0]?.id;
+  const item = () => store.getState().studyMissed[0];
+  assert.equal(item().due, t0 + day, 'first review tomorrow');
+  assert.equal(tutor.recordReview(id(), true, t0 + 3600e3), 'practice', 'right before it is due is practice only');
+  assert.equal(item().stage, 0);
+  assert.equal(tutor.recordReview(id(), true, t0 + day), 'next');
+  assert.equal(item().due, t0 + 4 * day, 'then 3 days later');
+  assert.equal(tutor.recordReview(id(), false, t0 + 4 * day), 'reset');
+  assert.deepEqual([item().stage, item().due, item().misses], [0, t0 + 5 * day, 2], 'a miss starts over tomorrow');
+  assert.equal(tutor.recordReview(id(), true, t0 + 5 * day), 'next');
+  assert.equal(tutor.recordReview(id(), true, t0 + 8 * day), 'next');
+  assert.equal(item().due, t0 + 15 * day, 'then 7 days later');
+  assert.equal(tutor.recordReview(id(), true, t0 + 15 * day), 'cleared');
+  assert.equal(store.getState().studyMissed.length, 0);
+  // Old saved misses (right-once streak) load with a due date.
+  const loaded = normalized({ studyMissed: [{ question: 'Q', choices: ['a', 'b', 'c', 'd'], answer: 0, streak: 1, lastMissed: t0 }] }).studyMissed[0];
+  assert.deepEqual([loaded.stage, loaded.due], [1, t0 + day]);
+});
+
+test('grade calculator: weighted grade and the score needed on the next test', async () => {
+  const tools = await import(new URL('js/study-tools.js', root));
+  const entry = { weights: { tests: 55, quizzes: 35, homework: 10 }, scores: { tests: [88, 92], quizzes: [95], homework: [100] }, target: 90 };
+  assert.equal(tools.weightedGrade(entry).toFixed(2), '92.75');
+  // 90 overall needs tests averaging (90*100 - 35*95 - 10*100)/55 = 85: three tests summing 255, so 75 next.
+  assert.equal(Math.round(tools.neededOnNextTest(entry)), 75);
+  const missing = { ...entry, scores: { tests: [80], quizzes: [], homework: [] } };
+  assert.equal(tools.weightedGrade(missing), 80, 'weights rescale to the parts with scores');
+  assert.equal(Math.round(tools.neededOnNextTest({ ...missing, target: 90 })), 100);
+  assert.equal(tools.letter(92.75), 'A−');
+  assert.equal(tools.neededOnNextTest({ ...entry, weights: { tests: 0, quizzes: 50, homework: 50 } }), null);
+});
+
+test('study streak, level, weak topics and speaking match', async () => {
+  const tools = await import(new URL('js/study-tools.js', root));
+  const today = new Date('2026-12-21T12:00:00');
+  assert.equal(tools.studyStreak({ '2026-12-21': 3, '2026-12-20': 1, '2026-12-19': 2, '2026-12-17': 5 }, today), 3);
+  assert.equal(tools.studyStreak({ '2026-12-20': 1, '2026-12-19': 2 }, today), 2, 'not studied yet today: the streak still counts to yesterday');
+  assert.deepEqual(tools.studyLevel({ a: 30, b: 45 }), { level: 2, total: 75, toNext: 25 });
+  const state = normalized({ studyMissed: [{ deck: 'Chem', topic: 'Moles', question: 'Q1', choices: ['a', 'b', 'c', 'd'], answer: 0, misses: 3 }],
+    studyTests: [{ id: 't1', deck: 'Chem', weak: { moles: 2, Bonds: 1 }, questions: [{ q: 'x', choices: ['a', 'b', 'c', 'd'], answer: 0 }] }] });
+  const weak = tools.weakTopics(state);
+  assert.equal(weak[0].topic, 'Moles');
+  assert.equal(weak[0].misses, 5, 'tutor misses and test misses on the same topic add up');
+  assert.deepEqual(weak[0].sources.sort(), ['tests', 'tutor']);
+  assert.equal(tools.speechMatch('Je ne comprends pas.', 'je ne comprends pas').percent, 100, 'case and punctuation ignored');
+  assert.equal(tools.speechMatch('Où est la bibliothèque ?', 'ou est la bibliotheque').percent, 100, 'accents ignored');
+  const partial = tools.speechMatch('Je voudrais un café, s’il vous plaît.', 'je voudrais café sil vous plait');
+  assert.ok(partial.percent >= 50 && partial.percent < 100, String(partial.percent));
+  assert.deepEqual(partial.words.filter(word => !word.heard).map(word => word.word), ['un', 's', 'il']);
+});
+
+test('notes keep their unit; grades are normalized', () => {
+  const state = normalized({ studyNotes: [{ id: 'n', title: 'Moles', body: 'x', notebook: 'Chem', unit: '  Stoichiometry  ' }],
+    studyGrades: { Chem: { weights: { tests: 'x', quizzes: 40 }, scores: { tests: [90, 'bad', 200, 85] }, target: 5 } } });
+  assert.equal(state.studyNotes[0].unit, 'Stoichiometry');
+  assert.deepEqual(state.studyGrades.Chem, { weights: { tests: 55, quizzes: 40, homework: 10 }, scores: { tests: [90, 85], quizzes: [], homework: [] }, target: 50 });
+});
