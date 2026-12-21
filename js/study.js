@@ -578,12 +578,18 @@ export function initStudy(onChange = () => {}) {
         quizButton.addEventListener('click', () => startQuiz(deck.name));
         const percent = deck.total ? Math.round(deck.learned / deck.total * 100) : 0;
         const testLine = deck.testIn === null ? null : h('p', { class: 'deck-test' }, deck.testIn === 0 ? 'Test is today. Quick quiz, then rest.' : `Test in ${deck.testIn} day${deck.testIn === 1 ? '' : 's'} · ${deck.learned < deck.total ? `about ${deck.perDay} card${deck.perDay === 1 ? '' : 's'} a day to be ready` : 'every card learned'}`);
-        return h('article', { class: 'deck' }, h('h3', {}, deck.name),
-          h('p', {}, h('span', { class: 'due' }, `${deck.due} due`), ' · ', h('span', { class: 'new' }, `${deck.fresh} new`), ` · ${deck.total} total`),
+        const counts = h('p', {}, h('span', { class: 'due' }, `${deck.due} due`), ' · ', h('span', { class: 'new' }, `${deck.fresh} new`), ` · ${deck.total} total`);
+        const body = [
           h('div', { class: 'meter deck-meter', role: 'progressbar', 'aria-label': `${deck.name}: ${percent}% learned`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(percent) }, h('div', { style: `width:${percent}%` })),
           h('p', { class: 'deck-learned' }, `${deck.learned} of ${deck.total} learned${deck.mastered ? ` · ${deck.mastered} mastered` : ''}`),
           testLine, testDateControl(deck),
-          h('div', { class: 'deck-actions' }, study, quizButton));
+          h('div', { class: 'deck-actions' }, study, quizButton)];
+        // Up to 3 classes: show everything. More (a full AP schedule): one tap-to-open row per class,
+        // with the counts and countdown on the row, and this week's tests already open.
+        if (deckList.length <= 3) return h('article', { class: 'deck' }, h('h3', {}, deck.name), counts, ...body);
+        const countdown = deck.testIn === null ? null : h('span', { class: 'deck-soon' }, deck.testIn === 0 ? 'Test today' : `Test in ${deck.testIn} day${deck.testIn === 1 ? '' : 's'}`);
+        return h('details', { class: 'deck deck-row', ...(deck.testIn !== null && deck.testIn <= 7 ? { open: '' } : {}) },
+          h('summary', {}, h('h3', {}, deck.name), counts, countdown), ...body);
       })) : null,
       addCardForm()].filter(Boolean));
   }
@@ -625,6 +631,12 @@ export function initStudy(onChange = () => {}) {
     return h('details', { class: 'card add-card-wrap' }, h('summary', {}, 'Add a card'), form);
   }
 
+  function soonestFirst(list) {
+    const rank = new Map();
+    const testIn = deck => { if (!rank.has(deck)) rank.set(deck, daysUntilTest(deck) ?? 9999); return rank.get(deck); };
+    return [...list].sort((a, b) => testIn(a.deck) - testIn(b.deck));
+  }
+
   function startSession(deckName, practice, noteId = null) {
     const now = Date.now();
     let cards = allCards().filter(card => (!deckName || card.deck === deckName) && (!noteId || card.noteId === noteId));
@@ -634,10 +646,12 @@ export function initStudy(onChange = () => {}) {
       // Before a test, add cards not learned yet (even if not due) so the whole deck is covered in time.
       const extra = testIn === null ? [] : cards.filter(card => card.schedule?.reps && !isDue(card, now) && !isLearned(card));
       const freshLimit = testIn === null ? NEW_PER_SESSION : Math.max(NEW_PER_SESSION, Math.ceil(cards.filter(card => !isLearned(card)).length / Math.max(1, testIn)));
-      const fresh = cards.filter(card => !card.schedule?.reps).slice(0, freshLimit);
+      // New cards from the class with the nearest test come first.
+      const fresh = soonestFirst(cards.filter(card => !card.schedule?.reps)).slice(0, freshLimit);
       cards = [...reviews, ...extra, ...fresh];
     }
-    cards = cards.sort(() => Math.random() - 0.5);
+    // Shuffle so cards interleave, then put the nearest test's cards first (the sort keeps the shuffle within a class).
+    cards = soonestFirst(cards.sort(() => Math.random() - 0.5));
     if (!cards.length) return;
     session = { queue: cards, done: 0, total: cards.length, practice, revealed: false, again: 0 };
     renderCard();

@@ -1494,3 +1494,13 @@ main:focus{outline:none}
 .group-note{margin:.4rem 0;padding:.5rem .7rem;border-left:3px solid var(--gold2);background:color-mix(in srgb,var(--gold2) 8%,transparent);border-radius:6px}
 .member-list{list-style:none;padding:0;margin:.5rem 0;max-height:50vh;overflow:auto}
 .member-list li{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.4rem 0;border-bottom:1px solid var(--line,rgba(127,127,127,.2))}
+/* Study: one row per class when there are many (AP schedules) */
+.deck-row{padding:.75rem 1rem}
+.deck-row>summary{display:grid;grid-template-columns:1fr auto;align-items:center;gap:.15rem .6rem;cursor:pointer;list-style:none;min-height:44px}
+.deck-row>summary::-webkit-details-marker{display:none}
+.deck-row>summary h3{margin:0}
+.deck-row>summary p{grid-column:1}
+.deck-row>summary::after{content:'▾';grid-column:2;grid-row:1;justify-self:end;color:var(--muted);transition:transform .2s}
+.deck-row[open]>summary::after{transform:rotate(180deg)}
+.deck-soon{grid-column:2;grid-row:2;justify-self:end;font-size:.8rem;font-weight:600;color:var(--gold2);white-space:nowrap}
+.deck-row[open]{gap:.4rem}

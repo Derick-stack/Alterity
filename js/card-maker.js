@@ -12,7 +12,13 @@ const LIST_MARKER = /^\s*(?:[-*•▪◦]|\d+[.)]|[a-z][.)])\s+(?:\[[ x]\]\s+)?/
 
 const clean = text => text.replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/\s+/g, ' ').trim();
 const words = text => text.trim().split(/\s+/).filter(Boolean).length;
-const capitalize = text => text.charAt(0).toUpperCase() + text.slice(1);
+// Capitalize ordinary answers, but leave math, code and symbols exactly as written ("a² + b²", "n1 sin θ1").
+const MATHY = /[=+^²³√π∑∫<>{}\[\]_|\\]|\d/;
+const capitalize = text => (/^[a-z]{2,}\b/.test(text) && !MATHY.test(text.split(/\s+/)[0]) && !/[=²³√π^]/.test(text) ? text.charAt(0).toUpperCase() + text.slice(1) : text);
+// Lines of program code (AP CSA, CSP) are not notes to memorize.
+const CODE = /[;{}]\s*$|^\s*(?:for|while|if|else|int|double|boolean|char|String|public|private|protected|static|return|import|class|void|System\.|print|def|let|const|var)\b|\w<\w+>\s*\w+\s*=|\bnew\s+\w+\s*[<(]/;
+// A first line like "Unit 2: Networks of Exchange" is a title, not a card.
+const TITLE_LABEL = /^(?:unit|chapter|ch\.?|period|lesson|topic|week|module|section|part|day|lecture|notes?)\b/i;
 const trimEnd = text => text.replace(/[\s.;,]+$/, '');
 
 function splitSentences(paragraph) {
@@ -36,6 +42,9 @@ function fromScripture(line) {
 function fromQA(line, next) {
   const qa = line.match(/^(?:Q(?:uestion)?)[.:)]\s*(.+?)\s+A(?:nswer)?[.:)]\s*(.+)$/i);
   if (qa) return { front: clean(qa[1]), back: clean(qa[2]), kind: 'qa' };
+  // "Who wrote Common Sense? Thomas Paine": a question and its answer on one line.
+  const inline = line.match(/^((?:who|what|when|where|why|how|which|whose|is|are|was|were|do|does|did|can|define|name|explain)\b.{4,160}?\?)\s+(\S.{0,400})$/i);
+  if (inline) return { front: clean(inline[1]), back: capitalize(trimEnd(clean(inline[2]))), kind: 'qa' };
   const q = line.match(/^(?:Q(?:uestion)?[.:)]\s*)?(.{6,160}\?)$/i);
   const a = next?.match(/^(?:A(?:nswer)?[.:)]\s*)?(.{2,400})$/i);
   if (q && a && !next.trim().endsWith('?') && !/^#/.test(next)) return { front: clean(q[1]), back: clean(a[1].replace(LIST_MARKER, '')), kind: 'qa', consumesNext: true };
@@ -46,11 +55,14 @@ const GENERIC_LABELS = /^(main point|key point|big idea|summary|takeaway|key tak
 
 function fromDefinition(line, context) {
   if (/^\d{1,2}:\d{2}\b/.test(line) || /https?:\/\//.test(line)) return null;
-  const match = line.match(/^(\*\*.+?\*\*|[^:–—=]{2,60}?)\s*(?::|\s[-–—=]\s)\s*(.+)$/);
+  if (CODE.test(line)) return null;
+  const match = line.match(/^(\*\*.+?\*\*|[^:–—=]{2,60}?)\s*(:|\s[-–—=]\s)\s*(.+)$/);
   if (!match) return null;
   const term = clean(match[1]);
-  const definition = trimEnd(clean(match[2]));
-  if (words(term) > 7 || words(definition) < 2 || /[.?!]$/.test(term) || STOP_TERMS.test(term) || /^(note|tip|example|date|time|todo|reminder|see|source)$/i.test(term)) return null;
+  const definition = trimEnd(clean(match[3]));
+  // A formula's answer can be one word: "pH = -log[H+]", "MPC + MPS = 1".
+  const formula = match[2].trim() === '=' || MATHY.test(definition);
+  if (words(term) > 7 || (words(definition) < 2 && !formula) || /[.?!]$/.test(term) || STOP_TERMS.test(term) || /^(note|tip|example|date|time|todo|reminder|see|source)$/i.test(term)) return null;
   return { front: GENERIC_LABELS.test(term) && context ? `${context}: ${term.toLowerCase()}` : term, back: capitalize(definition), kind: 'definition' };
 }
 
@@ -106,7 +118,9 @@ export function extractCards(text) {
   let bulletDefinitions = 0;
   // A short first line is usually the note's title: use it as context, not as a card.
   const firstLine = lines.findIndex(line => line.trim());
-  const title = firstLine >= 0 && lines.length > 2 && words(lines[firstLine]) <= 8 && !/::/.test(lines[firstLine]) ? clean(lines[firstLine].replace(/^#+\s*/, '')) : '';
+  const first = firstLine >= 0 ? lines[firstLine].trim() : '';
+  const looksLikeCard = !TITLE_LABEL.test(first) && !/^#/.test(first) && (fromDefinition(first, '') || fromQA(first) || first.includes('\t'));
+  const title = firstLine >= 0 && lines.length > 2 && words(first) <= 8 && !/::/.test(first) && !looksLikeCard ? clean(first.replace(/^#+\s*/, '')) : '';
   const flushList = () => {
     // Skip the list card when every bullet already became its own definition card.
     if (heading && bulletDefinitions < bullets.length && bullets.length >= 2 && bullets.length <= 8 && bullets.every(item => words(item) <= 14)) {
@@ -124,6 +138,10 @@ export function extractCards(text) {
     if (headingMatch) { flushList(); heading = clean(headingMatch[1]).replace(/:$/, ''); continue; }
     const explicit = fromExplicit(line.replace(LIST_MARKER, ''));
     if (explicit) { add(explicit); continue; }
+    // One exported "term<TAB>definition" row inside ordinary notes.
+    const tab = line.replace(LIST_MARKER, '').split('\t');
+    if (tab.length >= 2 && tab[0].trim() && tab.slice(1).join(' ').trim()) { add({ front: clean(tab[0]), back: clean(tab.slice(1).join(' ')), kind: 'manual' }); continue; }
+    if (CODE.test(line)) continue;
     const isBullet = LIST_MARKER.test(line);
     const content = line.replace(LIST_MARKER, '');
     const scripture = fromScripture(content);

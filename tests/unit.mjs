@@ -354,3 +354,36 @@ test('audit round 2: CSP host matches config, prefs and Bible links', async () =
   assert.equal(prefs.familyPin, '');
   store.update(draft => { draft.appPrefs.noAI = false; draft.appPrefs.grace = false; });
 });
+
+test('study: AP-style notes become the right cards', () => {
+  const cards = text => extractCards(text).map(card => `${card.front} → ${card.back}`);
+  // 1. A definition on the first line is a card, not a title; "Unit 2: …" stays a title.
+  assert.ok(cards('Ethos: appeal to credibility\nPathos - appeal to emotion\nLogos - appeal to logic').includes('Ethos → Appeal to credibility'));
+  assert.ok(!cards('Unit 2: Networks of Exchange\nSilk Roads - trade network across Eurasia\nGrand Canal - links north and south China').some(card => card.startsWith('Unit 2')));
+  // 2. Formulas with a one-word side.
+  const chem = cards('Chem\npH = -log[H+]\nArea of a circle = πr²\nMPC + MPS = 1\nnotes for test');
+  assert.ok(chem.includes('pH → -log[H+]') && chem.includes('Area of a circle → πr²') && chem.includes('MPC + MPS → 1'), JSON.stringify(chem));
+  // 3. A question with its answer on the same line.
+  assert.ok(cards('APUSH\nWho wrote Common Sense? Thomas Paine\nmore').includes('Who wrote Common Sense? → Thomas Paine'));
+  // 4. A tab-separated line inside ordinary notes.
+  assert.ok(cards('French\nla bibliothèque\tthe library\navoir - to have\nêtre - to be').includes('la bibliothèque → the library'));
+  // 5. Math and symbols keep their case; ordinary answers are still capitalized.
+  const math = cards('Physics\nSnell\'s law: n1 sin θ1 = n2 sin θ2\nPythagorean theorem: a² + b² = c²\nInertia: resistance to change in motion');
+  assert.ok(math.includes('Snell\'s law → n1 sin θ1 = n2 sin θ2') && math.includes('Pythagorean theorem → a² + b² = c²') && math.includes('Inertia → Resistance to change in motion'), JSON.stringify(math));
+  // 6. Code lines are not cards.
+  const code = cards('CSA\nArrayList<Integer> list = new ArrayList<>();\nfor (int i = 0; i < n; i++) { sum += arr[i]; }\nint x = 5;\nPolymorphism: an object can take many forms');
+  assert.deepEqual(code, ['Polymorphism → An object can take many forms']);
+});
+
+test('study plan: AP exams get months of spaced sessions', async () => {
+  const plan = await import(new URL('js/study-plan.js', root));
+  assert.equal(plan.guessWeight('AP World'), 'ap');
+  assert.equal(plan.guessWeight('APUSH'), 'ap');
+  assert.equal(plan.guessWeight('IB Biology HL'), 'ap');
+  assert.equal(plan.guessWeight('Chem final'), 'final');
+  assert.equal(plan.guessWeight('Apple quiz'), 'quiz');
+  const result = plan.planStudy({ exams: { 'AP World': '2027-05-04' }, today: new Date('2026-12-21T12:00:00') });
+  const dates = result.blocks.map(block => block.date).sort();
+  assert.ok(dates[0] <= '2027-03-10', `first AP session ${dates[0]} should be about 8 weeks out`);
+  assert.ok(result.blocks.length >= 12, `${result.blocks.length} sessions`);
+});

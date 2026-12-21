@@ -326,7 +326,7 @@ function migrate(value) {
   };
   // One planned rest day a week (0 = Sunday … 6 = Saturday, -1 = none) that never breaks the Daily Three streak.
   next.restDay = Number.isInteger(next.restDay) && next.restDay >= 0 && next.restDay <= 6 ? next.restDay : -1;
-  next.studyWeights = Object.fromEntries(Object.entries(objectOrEmpty(next.studyWeights)).filter(([name, weight]) => name && ['quiz', 'test', 'final'].includes(weight)).slice(0, 100));
+  next.studyWeights = Object.fromEntries(Object.entries(objectOrEmpty(next.studyWeights)).filter(([name, weight]) => name && ['quiz', 'test', 'final', 'ap'].includes(weight)).slice(0, 100));
   next.studyPrefs = { time: ['07:00', '16:00', '19:00'].includes(next.studyPrefs?.time) ? next.studyPrefs.time : '16:00' };
   next.floorLogs = Object.fromEntries(Object.entries(objectOrEmpty(next.floorLogs)).filter(([key, day]) => /^\d{4}-\d{2}-\d{2}$/.test(key) && day && typeof day === 'object').map(([key, day]) => [key, Object.fromEntries(Object.entries(day).filter(([, on]) => on === true))]));
   next.hiddenSections = [...new Set(arrayOrEmpty(next.hiddenSections).filter(id => HIDEABLE.includes(id)))];

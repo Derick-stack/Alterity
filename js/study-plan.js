@@ -1,5 +1,5 @@
 // Study-first calendar: test dates become a plan of spaced study blocks, worked backward from the test.
-// - A quiz gets 2 short sessions, a test 5, a final 8; the last one is always a practice test.
+// - A quiz gets 2 short sessions, a test 5, a final 8, an AP or IB exam 16 over 8 weeks; the last one is always a practice test.
 // - Blocks go in free slots, never on top of an event and never in the 90 minutes after practice or a workout.
 // - A packed day pushes the block to an earlier free day. Only study blocks move; your events never do.
 // - At most two study blocks a day, so there's always room to breathe.
@@ -8,7 +8,9 @@ import { addDays, dateKey, fromKey } from './calendar-utils.js';
 export const WEIGHTS = {
   quiz: { label: 'Quiz', offsets: [3, 1], minutes: 25 },
   test: { label: 'Test', offsets: [7, 5, 3, 2, 1], minutes: 40 },
-  final: { label: 'Final or midterm', offsets: [14, 11, 8, 6, 4, 3, 2, 1], minutes: 50 }
+  final: { label: 'Final or midterm', offsets: [14, 11, 8, 6, 4, 3, 2, 1], minutes: 50 },
+  // AP and IB exams cover a whole year: about 8 weeks of spaced sessions, closer together near the day.
+  ap: { label: 'AP or IB exam', offsets: [56, 49, 42, 35, 28, 24, 21, 17, 14, 11, 9, 7, 5, 3, 2, 1], minutes: 45 }
 };
 export const STUDY_TIMES = [['07:00', 'Morning'], ['16:00', 'After school'], ['19:00', 'Evening']];
 const SLOTS = ['07:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00'];
@@ -16,7 +18,7 @@ const MAX_PER_DAY = 2;
 const EVENT_MINUTES = 60;
 const RECOVERY = 90;
 
-export const guessWeight = name => (/\b(final|midterm|mid-term|exam)s?\b/i.test(name) ? 'final' : /\bquiz(zes)?\b/i.test(name) ? 'quiz' : 'test');
+export const guessWeight = name => (/\b(?:AP|IB)\b|\bAP[A-Z]{2,5}\b/.test(name) ? 'ap' : /\b(final|midterm|mid-term|exam)s?\b/i.test(name) ? 'final' : /\bquiz(zes)?\b/i.test(name) ? 'quiz' : 'test');
 const toMinutes = time => { const [hours, minutes] = String(time).split(':').map(Number); return hours * 60 + (minutes || 0); };
 
 /** Is `slot` (for `minutes`) clear of the day's events and their recovery window? */
