@@ -164,6 +164,14 @@ await db.exec(`reset role; update public.shared_quizzes set expires_at = now() -
 const anyCode = (await db.query(`select code from public.shared_quizzes limit 1`)).rows[0].code;
 ok((await as(B, `select * from public.open_shared_quiz($1)`, [anyCode])).rows?.length === 0, 'expired shares cannot be opened');
 ok(/permission denied/.test((await db.exec(`set role anon`).then(() => db.query(`select public.share_quiz('x','y','[]'::jsonb)`)).then(() => '', e => e.message).finally(() => db.exec('reset role')))), 'signed-out visitors cannot share');
+// 👎 feedback: your own rows only, at most 200
+{ const r = await as(A, `insert into public.ai_feedback (user_id, kind, question, answer) values ($1, 'tutor', 'what is a mole', 'a small animal')`, [A]); ok(!r.error, 'save a bad answer', r.error); }
+ok(/row-level security/.test((await as(B, `insert into public.ai_feedback (user_id, kind, answer) values ($1, 'tutor', 'x')`, [A])).error || ''), 'cannot save feedback as someone else');
+ok((await as(B, `select * from public.ai_feedback`)).rows?.length === 0, 'others cannot read your feedback');
+ok((await as(A, `select * from public.ai_feedback`)).rows?.length === 1, 'you can read your own feedback');
+ok((await as(B, `delete from public.ai_feedback returning id`)).rows?.length === 0, 'others cannot delete your feedback');
+for (let i = 0; i < 199; i += 1) await as(A, `insert into public.ai_feedback (user_id, answer) values ($1, 'x')`, [A]);
+ok(/up to 200/.test((await as(A, `insert into public.ai_feedback (user_id, answer) values ($1, 'x')`, [A])).error || ''), 'at most 200 feedback rows each');
 // Every table the API can reach must have row level security on, so a new table can't ship open.
 const open = (await db.query(`select tablename from pg_tables where schemaname = 'public' and not rowsecurity`)).rows.map(row => row.tablename);
 ok(open.length === 0, 'row level security is on for every public table', open.join(', '));

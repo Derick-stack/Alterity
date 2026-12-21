@@ -76,6 +76,7 @@ async function pick(page, right) {
   const graded = await page.locator('.tutor-session').innerText();
   ok(/Not yet/.test(graded) && /Divide, don’t multiply/.test(graded) && /Where it went wrong: Multiplying/.test(graded), 'grade: line-by-line notes and the exact step that went wrong');
   ok(await page.locator('.tutor-solution').evaluate(el => !el.open), 'full solution tucked away until asked');
+  ok(/Calculator check[\s\S]*✓ Line 1: 9 x 18 = 162/.test(graded), 'calculator check re-does the arithmetic exactly', graded);
   await page.click('button:has-text("Try a similar one")');
   ok(/27 g/.test(await page.locator('.tutor-problem').innerText()), 'similar problem offered next');
   await page.click('text=Skip to the quiz');
@@ -99,6 +100,9 @@ async function pick(page, right) {
   ok(saved.length === 1 && saved[0].stage === 0 && saved[0].due > Date.now() + 864e5 - 60e3, 'right right after missing is practice: still back tomorrow', JSON.stringify(saved));
   await page.click('button:has-text("Back to Study")');
   ok(/1 missed question saved/.test(await page.locator('#tutor').innerText()) && /Practice missed/.test(await page.locator('[data-review-missed]').innerText()), 'Study shows saved misses; none due yet');
+  ok(calls.filter(call => call.step === 'practice').length === 1, 'practice problems were fetched ahead (once) while you read the lesson');
+  ok(calls.filter(call => call.step === 'quiz').length === 2, 'the next quiz round is fetched ahead while you answer the last question');
+  const aiCalls = calls.length;
   // A day later it's due: right moves it to 3 days, then 7, then it clears.
   for (const [days, expected] of [[1, 'stage 1'], [4, 'stage 2'], [11, 'cleared']]) {
     await page.evaluate(() => { const data = JSON.parse(localStorage.getItem('lassitude')); data.studyMissed.forEach(item => { item.due = Date.now() - 1000; }); localStorage.setItem('lassitude', JSON.stringify(data)); });
@@ -113,7 +117,7 @@ async function pick(page, right) {
     ok(expected === 'cleared' ? saved.length === 0 && /cleared for good/.test(await page.locator('.tutor-session').innerText()) : saved[0]?.stage === Number(expected.slice(-1)), `review after ${days} days: ${expected}`, JSON.stringify(saved));
     await page.click('button:has-text("Back to Study")');
   }
-  ok(calls.filter(call => call.step === 'quiz').length === 1, 'no extra AI calls for review');
+  ok(calls.length === aiCalls, 'no AI calls for review');
   ok(errors.length === 0, 'no errors', errors.join('|'));
   await ctx.close();
 

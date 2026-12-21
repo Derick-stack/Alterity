@@ -3,7 +3,7 @@ import { extractCards } from './card-maker.js';
 import { aiLocked, getState, logStudyReview, update } from './store.js';
 import { $, confirmDialog, h, saved, toast, emptyState } from './ui.js';
 import { ACCEPT, readStudyFile } from './study-files.js';
-import { openSharedQuiz, studyToolsSection } from './study-tools.js';
+import { dailyTenButton, openSharedQuiz, studyToolsSection } from './study-tools.js';
 
 // Notes and spaced-repetition flashcards for the Focus page.
 // Flashcards are made automatically from whatever is in a note (see card-maker.js).
@@ -290,7 +290,11 @@ export function initNotes() {
       button.addEventListener('click', () => { unitFilter = name; renderChips(); renderList(); });
       return button;
     })) : null;
-    $('#notebook-chips').replaceChildren(...chips, add, ...(unitRow ? [unitRow] : []));
+    $('#notebook-chips').replaceChildren(...chips, add);
+    // Units get their own row under the (sideways-scrolling) class chips.
+    let unitSlot = $('#unit-chips');
+    if (!unitSlot) { unitSlot = h('div', { id: 'unit-chips' }); $('#notebook-chips').after(unitSlot); }
+    unitSlot.replaceChildren(...(unitRow ? [unitRow] : []));
   }
   function renderList() {
     const items = notes()
@@ -612,7 +616,7 @@ export function initStudy(onChange = () => {}) {
         h('div', {}, h('h2', {}, cards.length ? (ready ? 'Ready to review' : 'You’re all caught up') : 'Remember what you study'),
           h('p', {}, cards.length ? `${due} due · ${fresh} new · ${cards.length} total. Cards come back right before you’d forget them.` : 'Flashcards here are scheduled with spaced repetition, so you review each one right before you’d forget it.'),
           cards.length ? h('p', { class: 'study-tip' }, 'Best for grades: short daily reviews plus a practice test before the exam. Testing yourself beats rereading.') : null),
-        h('div', { class: 'study-hero-actions' }, start, quiz, practice, cards.length ? pasteButton('ghost') : null)),
+        h('div', { class: 'study-hero-actions' }, start, cards.length || getState().studyMissed.length || getState().studyTests.length ? dailyTenButton({ root, back: renderOverview }) : null, quiz, practice, cards.length ? pasteButton('ghost') : null)),
       tutorSection({ root, back: renderOverview }),
       studyToolsSection({ root, back: renderOverview, decks: deckList, dueCards: due }),
       masterySection({ root, back: renderOverview, cards: () => allCards() }),

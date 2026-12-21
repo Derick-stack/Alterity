@@ -6,7 +6,8 @@ import { fromKey, occursOn } from './calendar-utils.js';
 import { planStudy } from './study-plan.js';
 import { getDayKey, getState, update } from './store.js';
 import { confirmDialog, h, toast } from './ui.js';
-import { aiError, askCoach, classNotes, isDueNow, runTutor, unitsOf } from './tutor.js';
+import { aiError, askCoach, classNotes, isDueNow, runTutor, sureWrongFirst, unitsOf } from './tutor.js';
+import { forgetFact } from './tutor-context.js';
 import { videoSearch } from './mastery.js';
 import { allCards } from './study.js';
 
@@ -219,6 +220,58 @@ export async function openSharedQuiz(code, { onAdded = () => {} } = {}) {
   dialog.showModal();
 }
 
+// ---------- Daily 10 ----------
+const qkey = text => String(text).trim().toLowerCase().replace(/\s+/g, ' ');
+const mix = list => { const copy = [...list]; for (let i = copy.length - 1; i > 0; i -= 1) { const j = Math.floor(Math.random() * (i + 1)); [copy[i], copy[j]] = [copy[j], copy[i]]; } return copy; };
+
+/**
+ * Ten questions from your weak spots, built on this device with no AI: missed questions that are due
+ * (sure-but-wrong first), then other missed ones, then mastery-test questions on weak topics, then
+ * flashcards turned into multiple choice. Each item has question, choices (4), answer, explanations.
+ */
+export function dailyTen(state = getState(), cards = allCards(state), { now = Date.now(), size = 10 } = {}) {
+  const picked = [];
+  const seen = new Set();
+  const add = item => { if (picked.length < size && !seen.has(qkey(item.question))) { seen.add(qkey(item.question)); picked.push({ ...item, order: mix([0, 1, 2, 3]) }); } };
+  const missed = state.studyMissed;
+  sureWrongFirst(mix(missed.filter(item => isDueNow(item, now)))).forEach(add);
+  sureWrongFirst(mix(missed.filter(item => !isDueNow(item, now)))).forEach(add);
+  const weak = new Set(weakTopics(state, 12).map(item => qkey(item.topic)));
+  const testQuestions = state.studyTests.flatMap(test => test.questions.map(question => ({ test, question })));
+  const fromTest = ({ test, question }) => {
+    const explanations = ['', '', '', ''];
+    explanations[question.answer] = question.explain || '';
+    return { question: question.q, choices: question.choices, answer: question.answer, explanations, deck: test.deck, topic: question.topic, from: 'practice test' };
+  };
+  mix(testQuestions.filter(({ question }) => question.topic && weak.has(qkey(question.topic)))).map(fromTest).forEach(add);
+  // Flashcards: the card's back is the answer; three other backs from the same class are the wrong choices.
+  const byDeck = cards.reduce((groups, card) => ({ ...groups, [card.deck]: [...(groups[card.deck] || []), card] }), {});
+  const hard = cards.filter(card => card.schedule?.lapses >= 1 || (card.schedule?.due && card.schedule.due <= now));
+  for (const card of [...mix(hard), ...mix(cards.filter(card => !hard.includes(card)))]) {
+    if (picked.length >= size) break;
+    const others = [...new Set((byDeck[card.deck] || []).concat(byDeck[card.deck]?.length >= 4 ? [] : cards).map(other => other.back).filter(back => back && qkey(back) !== qkey(card.back)))];
+    if (!card.front || !card.back || others.length < 3) continue;
+    const wrong = mix(others).slice(0, 3);
+    const answer = Math.floor(Math.random() * 4);
+    const choices = [...wrong];
+    choices.splice(answer, 0, card.back);
+    add({ question: card.front, choices: choices.map(choice => String(choice).slice(0, 300)), answer, explanations: ['', '', '', ''], deck: card.deck, topic: '', from: 'flashcards' });
+  }
+  mix(testQuestions).map(fromTest).forEach(add);
+  return picked;
+}
+
+/** The Daily 10 button: one tap, ten questions, no planning. */
+export function dailyTenButton({ root, back }) {
+  const button = h('button', { type: 'button', class: 'ghost daily-ten', 'data-daily-ten': '' }, 'Daily 10');
+  button.addEventListener('click', () => {
+    const queue = dailyTen();
+    if (!queue.length) { toast('Make a few flashcards or take a quiz first, then Daily 10 has something to ask.'); return; }
+    runTutor({ root, back, subject: '', topic: '', daily: queue });
+  });
+  return button;
+}
+
 // ---------- The card ----------
 /** The Study tools card. `root` draws sessions; `back` redraws Study; `decks` are the flashcard decks. */
 export function studyToolsSection({ root, back, decks, dueCards }) {
@@ -230,7 +283,20 @@ export function studyToolsSection({ root, back, decks, dueCards }) {
     weakFold(state, root, back, decks),
     gradesFold(state),
     speakingFold(state),
-    sharedFold(back));
+    sharedFold(back),
+    memoryFold(state, back));
+}
+
+// What the tutor chat remembers (facts it was asked to keep). Each can be deleted.
+function memoryFold(state, back) {
+  const facts = state.studyMemory;
+  const body = facts.length ? [h('ul', { class: 'memory-list' }, ...facts.map(fact => {
+    const remove = h('button', { type: 'button', class: 'link-btn', 'aria-label': `Forget: ${fact.text}`, 'data-forget-fact': fact.id }, 'Forget');
+    remove.addEventListener('click', () => { forgetFact(fact.id); back(); });
+    return h('li', {}, h('span', {}, fact.text), remove);
+  })), h('p', { class: 'field-note' }, 'Tutor mode in the Meridian chat saves study facts here (up to 20) and uses them in later chats. Only study facts: anything that looks like contact details is never saved.')]
+    : [h('p', {}, 'Nothing yet. In tutor mode, Meridian can remember study facts you mention (your classes, test dates, what you find hard) so you don’t repeat yourself. They show up here, and you can delete any of them.')];
+  return fold('tutor-memory', 'What Meridian remembers', facts.length ? plural(facts.length, 'fact') : '', body);
 }
 
 function planFold(state, dueCards) {
@@ -263,7 +329,13 @@ function unitsFold(state, root, back) {
     sheet.addEventListener('click', () => makeCheatSheet(name, unit, sheet));
     return h('li', { class: 'unit-row' }, h('div', {}, h('strong', {}, unit), h('small', {}, `${name} · ${plural(notes.length, 'note')}`)), h('div', { class: 'unit-actions' }, sheet, tutor));
   }));
-  const body = rows.length ? [h('ul', { class: 'unit-list' }, ...rows), h('p', { class: 'field-note' }, 'A cheat sheet is written from that unit’s notes and saved as a new note in the unit.')]
+  // Mixed quiz: questions from every unit of a class, shuffled, so you practice picking the method.
+  const mixed = classes.filter(name => unitsOf(name).length >= 2).map(name => {
+    const button = h('button', { type: 'button', class: 'small', 'data-mixed-quiz': name }, `Mixed quiz: ${name}`);
+    button.addEventListener('click', () => runTutor({ root, back, subject: name, topic: unitsOf(name).join(', ').slice(0, 160), notes: classNotes(name), mixed: true }));
+    return button;
+  });
+  const body = rows.length ? [h('ul', { class: 'unit-list' }, ...rows), mixed.length ? h('div', { class: 'tutor-actions' }, ...mixed) : null, h('p', { class: 'field-note' }, `A cheat sheet is written from that unit’s notes and saved as a new note in the unit.${mixed.length ? ' A mixed quiz mixes old and new units without naming the method, like a real test.' : ''}`)]
     : [h('p', {}, 'Split a class into units: give a note a unit (next to its class in the editor), like Chemistry › Stoichiometry. Then make a cheat sheet or start the tutor for each unit here.')];
   return fold('units', 'Units & cheat sheets', rows.length ? plural(rows.length, 'unit') : '', body);
 }

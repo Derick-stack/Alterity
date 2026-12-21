@@ -453,3 +453,67 @@ test('notes keep their unit; grades are normalized', () => {
   assert.equal(state.studyNotes[0].unit, 'Stoichiometry');
   assert.deepEqual(state.studyGrades.Chem, { weights: { tests: 55, quizzes: 40, homework: 10 }, scores: { tests: [90, 85], quizzes: [], homework: [] }, target: 50 });
 });
+
+test('calculator: exact arithmetic, never eval', async () => {
+  const calc = await import(new URL('js/calc.js', root));
+  assert.equal(calc.evaluate('12 + 3 * 2'), 18);
+  assert.equal(calc.evaluate('2^3^2'), 512, 'powers group from the right');
+  assert.equal(calc.evaluate('-2^2'), -4);
+  assert.equal(calc.evaluate('3 × 4 ÷ 2 − 1'), 5, 'everyday signs');
+  assert.equal(calc.evaluate('sqrt(16) + 2(3)'), 10, 'functions and implied times');
+  assert.equal(calc.format(calc.evaluate('6.02 x 10^23 * 2')), '1.204 × 10^24', 'scientific notation in and out');
+  for (const bad of ['alert(1)', 'constructor', '1/0', '2 +', 'x + 1', '', '(1']) assert.equal(calc.evaluate(bad), null, `refused: ${bad}`);
+  assert.equal(calc.resolveCalc('n = [[calc: 36 / 18]] mol; [[calc: oops]]'), 'n = 2 mol; oops');
+  const checked = calc.checkArithmetic('n = 12.5 / 18.02 = 0.69 mol\n2x = 12\nx = 12/2 = 7\n9 x 18 = 162');
+  assert.deepEqual(checked.map(item => [item.line, item.ok]), [[1, true], [3, false], [4, true]], 'rounded answers pass, a wrong step fails, variables skipped');
+});
+
+test('tutor chat context: note search, study info, memory', async () => {
+  const context = await import(new URL('js/tutor-context.js', root));
+  const notes = [
+    { title: 'Moles', notebook: 'Chem', unit: 'Stoichiometry', body: 'Mole: 6.022 x 10^23 particles\n\nMolar mass: grams per mole' },
+    { title: 'Cells', notebook: 'Bio', body: 'Mitochondria make energy\n\nThe nucleus holds DNA' },
+    { title: 'Gas laws', notebook: 'Chem', body: 'PV = nRT relates pressure and volume' }
+  ];
+  const found = context.searchNotes('How do I use molar mass to find moles?', notes);
+  assert.equal(found[0].title, 'Moles');
+  assert.ok(!found.some(chunk => chunk.title === 'Cells'), 'unrelated notes are left out');
+  assert.deepEqual(context.searchNotes('the and of', notes), [], 'filler words alone match nothing');
+  assert.ok(context.searchNotes('mole', notes, { budget: 10 }).length === 0, 'stays within the size budget');
+  store.update(state => { state.studyExams = { Chem: '2026-12-24', Old: '2026-12-01' }; state.studyMemory = []; });
+  const info = context.studyInfo(store.getState(), new Date(2026, 11, 21, 21, 40));
+  assert.match(info, /Now: Monday, December 21, 2026/);
+  assert.match(info, /Chem in 3 days \(2026-12-24\)/);
+  assert.doesNotMatch(info, /Old/, 'past tests are left out');
+  const split = context.splitRemember('Good question.\nREMEMBER: Chem test on Friday\nREMEMBER: second');
+  assert.deepEqual(split, { text: 'Good question.', facts: ['Chem test on Friday'] }, 'one fact per reply, line removed');
+  assert.ok(context.rememberFact('Finds limiting reagents hard'));
+  for (const privateFact of ['email me at kid@example.com', 'my phone is 555-123-4567', 'lives at 12 Main street', 'see https://x.y']) assert.equal(context.rememberFact(privateFact), null, `refused: ${privateFact}`);
+  for (let i = 0; i < 25; i += 1) context.rememberFact(`fact ${i}`);
+  assert.equal(store.getState().studyMemory.length, 20, 'at most 20 facts');
+  assert.equal(normalized({ studyMemory: [{ text: 'x'.repeat(500) }, { text: '' }, 5] }).studyMemory[0].text.length, 200, 'facts are clipped and cleaned on load');
+});
+
+test('tutor: miss labels, sure-but-wrong first, rest nudge, study options', async () => {
+  const tutor = await import(new URL('js/tutor.js', root));
+  store.update(state => { state.studyMissed = []; });
+  const q = text => ({ question: text, choices: ['a', 'b', 'c', 'd'], answer: 0, explanations: ['', '', '', ''] });
+  tutor.recordMiss(q('A?'), 'Chem', 'Moles');
+  tutor.recordMiss(q('B?'), 'Chem', 'Moles', Date.now(), { sureWrong: true });
+  tutor.labelMiss('A?', 'careless');
+  tutor.labelMiss('A?', 'careless');
+  tutor.labelMiss('B?', 'misread');
+  tutor.labelMiss('B?', 'made-up');
+  assert.deepEqual(tutor.missReasons(), { concept: 0, careless: 2, misread: 1 });
+  assert.match(tutor.reasonAdvice(tutor.missReasons()), /slow down/);
+  assert.deepEqual(tutor.sureWrongFirst(store.getState().studyMissed).map(item => item.question), ['B?', 'A?']);
+  const id = store.getState().studyMissed.find(item => item.question === 'A?').id;
+  tutor.recordReview(id, false, Date.now(), { sure: true });
+  assert.equal(store.getState().studyMissed.find(item => item.id === id).sureWrong, true, 'sure but wrong in review is flagged');
+  assert.match(tutor.restNudge(5, new Date(2026, 11, 21, 23, 30)), /late/);
+  assert.match(tutor.restNudge(45, new Date(2026, 11, 21, 16)), /break/);
+  assert.equal(tutor.restNudge(5, new Date(2026, 11, 21, 16)), '');
+  const loaded = normalized({ studyPrefs: { time: '19:00', confidence: true, noHints: 'yes' }, studyMissed: [{ ...q('C?'), reasons: { careless: '3', bogus: 9 }, sureWrong: 1 }] });
+  assert.deepEqual(loaded.studyPrefs, { time: '19:00', confidence: true, noHints: false });
+  assert.deepEqual([loaded.studyMissed[0].reasons, loaded.studyMissed[0].sureWrong], [{ concept: 0, careless: 3, misread: 0 }, false]);
+});

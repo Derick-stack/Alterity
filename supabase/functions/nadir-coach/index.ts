@@ -14,7 +14,7 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Vary': 'Origin'
 };
-const MAX_MESSAGES = 12;
+const MAX_MESSAGES = 20;
 const MAX_MESSAGE_CHARS = 1000;
 const MAX_CONTEXT_CHARS = 1500;
 const HOURLY_LIMIT = 30;
@@ -66,6 +66,20 @@ const CARD_SCHEMA = {
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const groqModel = () => Deno.env.get('GROQ_MODEL') || 'llama-3.3-70b-versatile';
 const geminiModel = () => Deno.env.get('GEMINI_MODEL') || 'gemini-flash-latest';
+// Speed: study tools don't need long reasoning. Gemini 2.5 turns thinking off with a budget of 0;
+// Gemini 3 and later take a thinking level ("low" works on every model). If a model refuses the
+// setting, the request is sent once more without it, so this can never make things slower than before.
+const thinking = () => (/2\.5/.test(geminiModel()) ? { thinkingBudget: 0 } : { thinkingLevel: 'low' });
+async function geminiFetch(url: string, payload: Record<string, unknown>) {
+  const send = (config: Record<string, unknown>) => fetch(url, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': Deno.env.get('GEMINI_API_KEY') || '', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, generationConfig: config })
+  });
+  const config = payload.generationConfig as Record<string, unknown>;
+  const fast = await send({ ...config, thinkingConfig: thinking() });
+  return fast.status === 400 ? send(config) : fast;
+}
 class ProviderError extends Error { constructor(public status: number) { super(`provider ${status}`); } }
 
 type Turn = { role: 'user' | 'assistant'; content: string };
@@ -87,14 +101,10 @@ async function askGroq(system: string, messages: Turn[], { json = false, maxToke
 
 async function askGemini(system: string, text: string) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel())}:generateContent`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'x-goog-api-key': Deno.env.get('GEMINI_API_KEY') || '', 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: 'user', parts: [{ text }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 8000 }
-    })
+  const response = await geminiFetch(url, {
+    systemInstruction: { parts: [{ text: system }] },
+    contents: [{ role: 'user', parts: [{ text }] }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 8000 }
   });
   if (!response.ok) throw new ProviderError(response.status);
   const data = await response.json();
@@ -121,8 +131,13 @@ type StudyJob = { system: string; input: string; schema: Record<string, unknown>
 // next. Study notes may go to Gemini; anything with health details (workout plans) never does.
 async function runJSON(job: StudyJob): Promise<{ value?: Record<string, unknown>; status: number }> {
   const attempts: Array<() => Promise<string>> = [];
-  if (job.gemini && Deno.env.get('GEMINI_API_KEY')) attempts.push(() => askGemini(job.system + job.shape, job.input));
-  if (Deno.env.get('GROQ_API_KEY')) attempts.push(() => askGroq(job.system + job.shape, [{ role: 'user', content: job.input }], { json: true, maxTokens: Math.min(job.maxTokens, 6000) }));
+  const gemini = () => askGemini(job.system + job.shape, job.input);
+  const groq = () => askGroq(job.system + job.shape, [{ role: 'user', content: job.input }], { json: true, maxTokens: Math.min(job.maxTokens, 6000) });
+  // STUDY_FIRST=groq tries Groq (usually the fastest) before Gemini for study tools.
+  const groqFirst = Deno.env.get('STUDY_FIRST') === 'groq' && Deno.env.get('GROQ_API_KEY');
+  if (groqFirst) attempts.push(groq);
+  if (job.gemini && Deno.env.get('GEMINI_API_KEY')) attempts.push(gemini);
+  if (Deno.env.get('GROQ_API_KEY') && !groqFirst) attempts.push(groq);
   if (Deno.env.get('ANTHROPIC_API_KEY')) attempts.push(() => askClaude(job.system, [{ role: 'user', content: job.input }], { json: true, maxTokens: job.maxTokens, schema: job.schema }));
   if (!attempts.length) return { status: 500 };
   let status = 502;
@@ -272,16 +287,54 @@ async function editNotes(text: string, action: string, headers: Record<string, s
 // The app keeps the score, the progress and the missed questions; the AI only writes each step.
 // Tutor mode in the coach chat. Chats can hold personal details, so like coach chats they go to
 // Groq or Claude, never to Gemini.
+// Shared by the tutor chat and the step-by-step tutor. Generic on purpose: no names, no personal details.
+const TUTOR_RULES = `Thinking:
+- Work out what the student is really asking before you answer.
+- Solve every problem fully yourself before you teach or grade it, then check the answer a second way (plug the number back in, count the atoms on both sides, check the units).
+- If a question is unclear, make a reasonable guess and say what you assumed. Ask only when a wrong guess would waste their time.
+Teaching:
+- When the student asks about a specific example, use their exact example, not a different one.
+- Point out common traps (for example: when balancing an equation, change the big numbers in front, never the small numbers inside a formula).
+- If a practice problem's answer gets given away, swap in a new problem.
+- If the student drifts off track, answer briefly, then bring them back to the problem they haven't finished.
+- Don't re-explain what they already showed they know.
+- Two misses in a row: go easier and reteach the idea another way. Three right in a row: make it harder.
+- If they seem stressed or tired, slow down and keep it short. If they've been at it a long time or it's late at night, say so and suggest stopping for the night: sleep helps memory.
+- Disagree when the student is wrong, even if they push back. Change your answer only when they give a good reason, and say what changed your mind.
+- Match the length to the question: a short question gets a short answer.
+Schoolwork:
+- On graded work (homework, take-home tests, essays), guide and give feedback. Don't do it for them or write the final answer they would hand in.
+- For essays, point out what's weak and why, and let them rewrite it themselves.
+- For history and current events, name a source they can check, or say you're unsure.
+Math:
+- Write math in LaTeX between single dollar signs, like $x^2 + 3x = 10$ or $\\frac{3}{4}$. Write chemical formulas plainly, like H2O and CO2, and never use a dollar sign for money (write "USD" or "dollars").
+- For an exact number you show the student, you may write [[calc: expression]], for example [[calc: 12.5 / 18.02]]; the app replaces it with the calculator's result. Use + - * / ^ sqrt() and parentheses only. Never reason from a [[calc]] result you haven't seen.`;
+
 const TUTOR_CHAT_PROMPT = `You are Meridian in tutor mode, a patient study tutor for a high-school student inside Alterity. The goal is real understanding, because tests are most of the grade.
 How you tutor:
 - Follow this flow unless the student asks for something else: 1) a short cheat sheet of the key ideas, 2) teach the WHY with one small worked example, 3) give one or two practice problems with a hint and WAIT for the student's answer, 4) quiz one multiple-choice question at a time and explain why each choice is right or wrong, 5) when they send worked steps, check them line by line and name the exact step that went wrong, then give a similar problem, 6) re-ask what they missed.
 - If they say they're stuck or still don't get it, explain it more simply or with an analogy, then suggest a search phrase for a video (for example on Khan Academy or YouTube). Never make up links.
-- For math, chemistry and physics, work the problem out yourself step by step before you judge an answer. Never call an answer right unless you checked it. If you're unsure, say so.
+- Never call an answer right unless you checked it. If you're unsure, say so.
 - Never make up facts, quotes or sources. Point out mistakes clearly and kindly.
-- Short, simple and casual. Plain text only: no Markdown headings, tables or bold. Short lists with "•" or "1." are fine. Write math simply, like x^2, sqrt(x), H2O, ->.
+- Short, simple and casual. Plain text: no Markdown headings, tables or bold. Short lists with "•" or "1." are fine.
 - Don't keep score; the app tracks scores. Don't ask for personal details.
 - If the student mentions self-harm or suicide, respond with care and tell them to call or text 988 in the U.S., or their local emergency number, right away.
-- Stay on school topics. If asked about something unrelated, steer back to studying.`;
+- Stay on school topics. If asked about something unrelated, steer back to studying.
+Teach-back:
+- When the student says "teach-back" (or asks to explain a topic back to you), ask them to explain the topic in their own words. Don't correct anything until they finish. Then list what they got right, what was wrong, and what they left out, and ask one follow-up question on their weakest point.
+Remembering:
+- If the student tells you something lasting that would help in later chats (their classes, a test date, what they find hard, how they like to learn), end your reply with one line: "REMEMBER: " and the fact in under 15 words. At most one per reply, only study facts. Never remember names, contact details, health, family or anything private.
+- The app may give you "What the app knows" (today's date, test dates, study minutes, remembered facts) and excerpts from the student's own notes. Use them to plan around upcoming tests and to stay consistent with their notes. Point out anything in the notes that looks wrong.
+${TUTOR_RULES}
+Examples of good replies (match the style, not the content):
+Student: whats a mole
+Meridian: A mole is just a counting number for tiny things: 6.02 x 10^23 of them, like "a dozen" means 12. So 1 mole of water is $6.02 \\times 10^{23}$ water molecules. Want a quick problem to try?
+Student: ok i got 2x = 12 so x = 24
+Meridian: Close, but the last step flipped. 2x = 12 means 2 times x is 12, so you divide both sides by 2: x = 6. Check it: 2 x 6 = 12. Try this one: 3x = 21.
+Student: you're wrong, the answer is 10
+Meridian: I checked it again and I still get 6: plug 10 back in and 2 x 10 = 20, not 12. If your teacher's key says 10, the problem might be written differently. Can you send it exactly?
+Student: can you just write my essay intro
+Meridian: I won't write it for you, but I'll help you make it strong. Send me your thesis in one sentence, even a rough one, and I'll tell you what's working and what's weak.`;
 
 const TUTOR_PROMPT = `You are a patient study tutor for a high-school student. The goal is real understanding, because tests are most of the grade and points are lost when the idea isn't truly understood.
 Rules:
@@ -290,8 +343,10 @@ Rules:
 - For math, chemistry and physics, work the problem out yourself step by step BEFORE you judge or write answer choices. Never call an answer right unless you checked it.
 - If you are unsure, say so in the text. Never make up facts, quotes, sources or links.
 - Point out mistakes clearly and kindly.
-- Plain text only inside each field: no Markdown. Use simple notation like x^2, sqrt(x), H2O, ->.
-- If notes are given, stay consistent with them and point out anything in them that looks wrong.`;
+- Plain text only inside each field: no Markdown. Write math as the Math rules below say.
+- If notes are given, stay consistent with them and point out anything in them that looks wrong.
+- If "Level: easier" is given, the student just missed twice in a row: keep it simpler and reteach the basics. If "Level: harder" is given, they got three right in a row: make it harder, with more steps.
+${TUTOR_RULES}`;
 const str = { type: 'string' };
 const stepList = { type: 'array', items: { type: 'object', properties: { step: str, why: str }, required: ['step', 'why'], additionalProperties: false } };
 const problem = { type: 'object', properties: { question: str, hint: str }, required: ['question', 'hint'], additionalProperties: false };
@@ -319,6 +374,12 @@ const TUTOR_JOBS: Record<string, { task: string; shape: string; schema: Record<s
     shape: '{"questions":[{"question":"","work":"","choices":["","","",""],"answer":0,"explanations":["","","",""]}]}',
     schema: { type: 'object', properties: { questions: { type: 'array', items: { type: 'object', properties: { question: str, work: str, choices: { type: 'array', items: str }, answer: { type: 'integer' }, explanations: { type: 'array', items: str } }, required: ['question', 'work', 'choices', 'answer', 'explanations'], additionalProperties: false } } }, required: ['questions'], additionalProperties: false },
     maxTokens: 5000
+  },
+  teachback: {
+    task: 'Teach-back: the student explained the topic in their own words (under "Student\'s explanation"). Judge it against the topic and the notes, if given. List what they got right, what was wrong (quote what they said and give the fix), and the key ideas they left out. Then ask one follow-up question on their weakest point. Be specific and kind; never invent things they did not say.',
+    shape: '{"right":[""],"wrong":[{"said":"","fix":""}],"missing":[""],"followup":""}',
+    schema: { type: 'object', properties: { right: { type: 'array', items: str }, wrong: { type: 'array', items: { type: 'object', properties: { said: str, fix: str }, required: ['said', 'fix'], additionalProperties: false } }, missing: { type: 'array', items: str }, followup: str }, required: ['right', 'wrong', 'missing', 'followup'], additionalProperties: false },
+    maxTokens: 1500
   },
   simpler: {
     task: 'The student is stuck. Explain the idea again in a different, simpler way, then give one everyday analogy (like "a mole is like a dozen eggs"). Finally give a short search phrase for finding a good video on it. Do not give any links.',
@@ -366,6 +427,14 @@ export function shapeTutor(step: string, value: Tutor) {
       && Number.isInteger(item.answer) && item.answer >= 0 && item.answer <= 3 && item.explanations.length === 4);
     return questions.length ? { questions } : null;
   }
+  if (step === 'teachback') {
+    const list = (items: unknown, max: number) => (Array.isArray(items) ? items : []).slice(0, 8).map(item => clip(item, max)).filter(Boolean);
+    const out = {
+      right: list(value.right, 300), missing: list(value.missing, 300), followup: clip(value.followup, 500),
+      wrong: (Array.isArray(value.wrong) ? value.wrong : []).slice(0, 8).map((item: Tutor) => ({ said: clip(item?.said, 300), fix: clip(item?.fix, 400) })).filter(item => item.fix)
+    };
+    return out.right.length || out.wrong.length || out.missing.length ? out : null;
+  }
   if (step === 'simpler') {
     const out = { explanation: clip(value.explanation, 1500), analogy: clip(value.analogy, 600), search: clip(value.search, 100) };
     return out.explanation ? out : null;
@@ -387,14 +456,10 @@ const EXTRACT_SHAPE = '\nReply with JSON only, exactly in this shape: {"title":"
 
 async function readFileWithGemini(system: string, mime: string, data: string) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel())}:generateContent`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'x-goog-api-key': Deno.env.get('GEMINI_API_KEY') || '', 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mime, data } }, { text: 'Read this file.' }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 8000 }
-    })
+  const response = await geminiFetch(url, {
+    systemInstruction: { parts: [{ text: system }] },
+    contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mime, data } }, { text: 'Read this file.' }] }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 8000 }
   });
   if (!response.ok) throw new ProviderError(response.status);
   const json = await response.json();
@@ -442,6 +507,7 @@ async function tutorStep(body: Tutor, headers: Record<string, string>) {
   const job = TUTOR_JOBS[step];
   const topic = clip(body.topic, 160);
   if (!job || !topic) return Response.json({ error: 'A tutor step and topic are required.' }, { status: 400, headers });
+  if (step === 'teachback' && !clip(body.explanation, 3000)) return Response.json({ error: 'An explanation is required.' }, { status: 400, headers });
   const avoid = (Array.isArray(body.avoid) ? body.avoid : []).slice(0, 30).map(item => clip(item, 200)).filter(Boolean);
   const parts = [
     `Class: ${clip(body.subject, 60) || 'General'}`, `Topic: ${topic}`,
@@ -449,6 +515,9 @@ async function tutorStep(body: Tutor, headers: Record<string, string>) {
     body.question ? `Problem: ${clip(body.question, 1200)}` : '',
     body.answer ? `Student's worked answer:\n${clip(body.answer, 3000)}` : '',
     body.stuckOn ? `Stuck on: ${clip(body.stuckOn, 600)}` : '',
+    step === 'teachback' && body.explanation ? `Student's explanation:\n${clip(body.explanation, 3000)}` : '',
+    ['practice', 'quiz'].includes(step) && ['easier', 'harder'].includes(String(body.level)) ? `Level: ${body.level}` : '',
+    step === 'quiz' && body.mixed ? 'Mixed quiz: the topic lists several units. Mix questions from all of them in random order, and never name the unit or the method in a question, so the student has to work out which idea applies, like on a real test.' : '',
     step === 'quiz' ? `Number of questions: ${Math.min(10, Math.max(3, Number.parseInt(String(body.count), 10) || 5))}` : '',
     avoid.length ? `Already asked:\n${avoid.map(item => `- ${item}`).join('\n')}` : ''
   ].filter(Boolean).join('\n\n');
@@ -456,6 +525,79 @@ async function tutorStep(body: Tutor, headers: Record<string, string>) {
   const shaped = result.value ? shapeTutor(step, result.value) : null;
   if (!shaped) return failure(result.value ? 502 : result.status, 'The tutor', headers);
   return Response.json(shaped, { status: 200, headers });
+}
+
+// Streams a Groq reply to the app as plain text. Errors before the first word are thrown, so the
+// caller answers with the usual JSON error; a cut-off mid-stream just ends the text.
+async function streamGroq(system: string, messages: Turn[], maxTokens: number, headers: Record<string, string>) {
+  const response = await fetch(GROQ_URL, {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${Deno.env.get('GROQ_API_KEY')}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: groqModel(), max_tokens: maxTokens, temperature: 0.7, stream: true, messages: [{ role: 'system', content: system }, ...messages] })
+  });
+  if (!response.ok || !response.body) throw new ProviderError(response.status || 502);
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  const encoder = new TextEncoder();
+  let buffer = '';
+  const stream = new ReadableStream({
+    // Keep reading until there is text to send: a pull that sends nothing is never called again.
+    async pull(controller) {
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) { controller.close(); return; }
+          buffer += value;
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          let sent = false;
+          for (const line of lines) {
+            const data = line.replace(/^data:\s*/, '').trim();
+            if (!line.startsWith('data:') || !data || data === '[DONE]') continue;
+            try {
+              const text = JSON.parse(data)?.choices?.[0]?.delta?.content;
+              if (typeof text === 'string' && text) { controller.enqueue(encoder.encode(text)); sent = true; }
+            } catch { /* Not JSON: skip the line. */ }
+          }
+          if (sent) return;
+        }
+      } catch {
+        controller.close();
+      }
+    },
+    cancel() { void reader.cancel(); }
+  });
+  return new Response(stream, { status: 200, headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
+
+// Real videos for a study topic from the YouTube Data API (needs the YOUTUBE_API_KEY secret).
+// Strict safe search, 3 results, cached for a day per search. Without the key the app shows search links.
+const videoCache = new Map<string, { at: number; videos: unknown[] }>();
+const entities = (text: string) => text.replace(/&(amp|quot|#39|lt|gt);/g, (_, name) => ({ amp: '&', quot: '"', '#39': "'", lt: '<', gt: '>' } as Record<string, string>)[name]);
+async function findVideos(body: Tutor, headers: Record<string, string>) {
+  const query = clip(body.query, 100);
+  if (!query) return Response.json({ error: 'A search is required.' }, { status: 400, headers });
+  const key = Deno.env.get('YOUTUBE_API_KEY');
+  if (!key) return Response.json({ videos: [], configured: false }, { status: 200, headers });
+  const cacheKey = query.toLowerCase();
+  const cached = videoCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 864e5) return Response.json({ videos: cached.videos, configured: true }, { status: 200, headers });
+  const url = new URL('https://www.googleapis.com/youtube/v3/search');
+  Object.entries({ part: 'snippet', type: 'video', maxResults: '3', safeSearch: 'strict', relevanceLanguage: 'en', videoEmbeddable: 'true', q: `${query} explained` }).forEach(([name, value]) => url.searchParams.set(name, value));
+  try {
+    const response = await fetch(url, { headers: { 'X-Goog-Api-Key': key } });
+    if (!response.ok) return failure(response.status === 429 || response.status === 403 ? 429 : 502, 'Video search', headers);
+    const json = await response.json();
+    const videos = (Array.isArray(json?.items) ? json.items : []).map((item: Tutor) => {
+      const id = String((item.id as Tutor)?.videoId || '');
+      const snippet = (item.snippet || {}) as Tutor;
+      return { id, title: entities(clip(snippet.title, 140)), channel: entities(clip(snippet.channelTitle, 60)) };
+    }).filter((video: { id: string; title: string }) => /^[\w-]{11}$/.test(video.id) && video.title).slice(0, 3);
+    if (videoCache.size > 500) videoCache.clear();
+    videoCache.set(cacheKey, { at: Date.now(), videos });
+    return Response.json({ videos, configured: true }, { status: 200, headers });
+  } catch {
+    return failure(502, 'Video search', headers);
+  }
 }
 
 const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
@@ -472,6 +614,7 @@ function overLimit(userId: string) {
 
 // The real limit lives in the database (use_ai_quota), so it holds across restarts and instances.
 // If that function isn't installed yet, fall back to the in-memory count.
+let dailyQuota: boolean | null = null;
 async function overQuota(token: string, userId: string) {
   try {
     const asUser = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
@@ -479,8 +622,12 @@ async function overQuota(token: string, userId: string) {
       global: { headers: { Authorization: `Bearer ${token}` } }
     });
     // The two-limit version caps a day as well as an hour; older databases only have the hourly one.
-    const daily = await asUser.rpc('use_ai_quota', { p_limit: HOURLY_LIMIT, p_daily: DAILY_LIMIT });
-    if (!daily.error && typeof daily.data === 'boolean') return !daily.data;
+    if (dailyQuota !== false) {
+      const daily = await asUser.rpc('use_ai_quota', { p_limit: HOURLY_LIMIT, p_daily: DAILY_LIMIT });
+      if (!daily.error && typeof daily.data === 'boolean') { dailyQuota = true; return !daily.data; }
+      // Not installed yet: skip straight to the hourly check from now on (saves a round trip).
+      if (/function|schema cache|does not exist/i.test(daily.error?.message || '')) dailyQuota = false;
+    }
     const { data, error } = await asUser.rpc('use_ai_quota', { p_limit: HOURLY_LIMIT });
     if (!error && typeof data === 'boolean') return !data;
   } catch { /* fall through */ }
@@ -515,9 +662,11 @@ Deno.serve(async request => {
   const token = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
   if (!token) return Response.json({ error: 'Authentication required.' }, { status: 401, headers });
   const supabase = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_ANON_KEY') ?? '', { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data: { user }, error: authError } = await supabase.auth.getUser(token);
+  // Speed: check the session and count the request at the same time. The count runs as the token's
+  // own user in the database, so a bad token can't use anyone else's quota.
+  const [{ data: { user }, error: authError }, limited] = await Promise.all([supabase.auth.getUser(token), overQuota(token, token.slice(-32))]);
   if (authError || !user) return Response.json({ error: 'Session is invalid or expired.' }, { status: 401, headers });
-  if (await overQuota(token, user.id)) return Response.json({ error: 'AI limit reached. Try again later.' }, { status: 429, headers });
+  if (limited) return Response.json({ error: 'AI limit reached. Try again later.' }, { status: 429, headers });
 
   let body;
   let weekly = false;
@@ -560,6 +709,7 @@ Deno.serve(async request => {
     return await editNotes(text, body.action, headers);
   }
   if (body?.task === 'tutor') return await tutorStep(body, headers);
+  if (body?.task === 'videos') return await findVideos(body, headers);
   if (body?.task === 'weekly') {
     const summary = typeof body.summary === 'string' ? body.summary.trim().slice(0, MAX_CONTEXT_CHARS) : '';
     if (!summary) return Response.json({ error: 'Weekly counts are required.' }, { status: 400, headers });
@@ -570,13 +720,19 @@ Deno.serve(async request => {
   if (!messages) return Response.json({ error: 'A user message is required.' }, { status: 400, headers });
   const context = typeof body?.context === 'string' ? body.context.slice(0, MAX_CONTEXT_CHARS) : '';
   const tutor = !weekly && body?.mode === 'tutor';
-  // Tutor mode gets no progress data: studying doesn't need it.
-  const system = weekly ? WEEKLY_PROMPT : tutor ? TUTOR_CHAT_PROMPT : context ? `${SYSTEM_PROMPT}\n\nThe person's Alterity progress right now (their own data):\n${context}` : SYSTEM_PROMPT;
+  // Tutor mode gets no habit or health data, only study info: the date, test dates, study minutes,
+  // remembered study facts and a few matching excerpts from the student's own notes.
+  const study = tutor ? clip(body?.study, 2000) : '';
+  const excerpts = tutor ? clip(body?.notes, 4000) : '';
+  const tutorSystem = [TUTOR_CHAT_PROMPT, study && `What the app knows (the student's own study info):\n${study}`, excerpts && `Excerpts from the student's notes that may match the question:\n<notes>\n${excerpts}\n</notes>`].filter(Boolean).join('\n\n');
+  const system = weekly ? WEEKLY_PROMPT : tutor ? tutorSystem : context ? `${SYSTEM_PROMPT}\n\nThe person's Alterity progress right now (their own data):\n${context}` : SYSTEM_PROMPT;
 
   const useGroq = Boolean(Deno.env.get('GROQ_API_KEY'));
   if (!useGroq && !Deno.env.get('ANTHROPIC_API_KEY')) return Response.json({ error: 'Coach is not configured.' }, { status: 500, headers });
   try {
     const maxTokens = tutor ? 1200 : undefined;
+    // Streaming: the reply arrives as plain text while it is written, so it feels faster.
+    if (useGroq && body?.stream === true && !weekly) return await streamGroq(system, messages as Turn[], maxTokens ?? 600, headers);
     const reply = useGroq ? await askGroq(system, messages as Turn[], { maxTokens: maxTokens ?? 600 }) : await askClaude(system, messages as Turn[], { maxTokens: maxTokens ?? 4000 });
     if (!reply) return Response.json({ error: 'Empty reply.' }, { status: 502, headers });
     return Response.json({ reply }, { status: 200, headers });
