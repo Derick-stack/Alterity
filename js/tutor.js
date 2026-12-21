@@ -90,7 +90,7 @@ export function tutorSection({ root, back }) {
   });
   const missed = state.studyMissed;
   const byClass = missed.reduce((counts, item) => ({ ...counts, [item.deck]: (counts[item.deck] || 0) + 1 }), {});
-  const review = h('button', { type: 'button', class: 'ghost', 'data-review-missed': '' }, `Review ${missed.length} missed`);
+  const review = h('button', { type: 'button', class: 'ghost', 'data-review-missed': '' }, `Retry missed (${missed.length})`);
   review.addEventListener('click', () => runTutor({ root, back, subject: '', topic: '', reviewOnly: true }));
   const clear = h('button', { type: 'button', class: 'link-btn' }, 'Clear');
   clear.addEventListener('click', async () => {
@@ -131,7 +131,7 @@ export function runTutor({ root, back, subject, topic, notes = '', reviewOnly = 
   const go = step => { session.step = step; draw(); };
   const table = (rows, heads) => h('table', { class: 'tutor-table' }, h('thead', {}, h('tr', {}, ...heads.map(head => h('th', { scope: 'col' }, head)))), h('tbody', {}, ...rows.map(row => h('tr', {}, ...row.map((cell, index) => (index ? h('td', {}, cell) : h('th', { scope: 'row' }, cell)))))));
   const stuckButton = about => {
-    const button = h('button', { type: 'button', class: 'ghost' }, 'I’m stuck');
+    const button = h('button', { type: 'button', class: 'ghost' }, 'I still don’t get it');
     button.addEventListener('click', () => showSimpler(about));
     return button;
   };

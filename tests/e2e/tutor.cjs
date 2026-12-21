@@ -22,6 +22,7 @@ async function setup(browser, { signedIn = true, locked = false } = {}) {
   await ctx.addInitScript(({ me, signedIn, locked }) => {
     if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, studyNotebooks: ['General', 'Chem'], studyNotes: [{ id: 'n1', title: 'Moles', notebook: 'Chem', body: 'Mole: 6.022 x 10^23 particles\nMolar mass: grams per mole', createdAt: 1, updatedAt: 1 }], appPrefs: { noAI: locked }, accountSync: signedIn ? { migratedUserId: me.id } : {} }));
     localStorage.setItem('alterity-ai-cards-ok', '1');
+    localStorage.setItem('alterity-folds', JSON.stringify({ 'home-more': 'open' }));
     if (signedIn && !localStorage.getItem('sb-tkibyqkudkttsuruasyd-auth-token')) localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: me }));
   }, { me: ME, signedIn, locked });
   await ctx.route('**/auth/v1/user**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ME) }));
@@ -29,7 +30,7 @@ async function setup(browser, { signedIn = true, locked = false } = {}) {
   await ctx.route('**/functions/v1/nadir-coach', route => {
     const body = JSON.parse(route.request().postData() || '{}');
     calls.push(body);
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(REPLIES[body.step] || { error: 'x' }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body.messages ? { reply: body.mode === 'tutor' ? 'Tutor reply' : 'Coach reply' } : REPLIES[body.step] || { error: 'x' }) });
   });
   const page = await ctx.newPage();
   const errors = []; page.on('pageerror', e => errors.push(e.message));
@@ -59,7 +60,7 @@ async function pick(page, right) {
   ok(calls[0].task === 'tutor' && calls[0].step === 'lesson' && calls[0].subject === 'Chem' && /Molar mass/.test(calls[0].notes || ''), 'sends class, topic and (when ticked) that class’s notes', JSON.stringify(calls[0]));
   await page.click('button:has-text("Teach me")');
   ok(/why/i.test(await page.locator('.tutor-session').innerText()) && /Answer: 1 mol/.test(await page.locator('.tutor-example').innerText()), '2. teach: steps with the why, plus a worked example');
-  await page.click('button:has-text("I’m stuck")');
+  await page.click('button:has-text("I still don’t get it")');
   await page.waitForSelector('.tutor-analogy');
   const links = await page.locator('.tutor-stuck a').evaluateAll(list => list.map(a => a.href));
   ok(/dozen eggs/.test(await page.locator('.tutor-analogy').innerText()) && links.length === 2 && links.every(href => /youtube\.com\/results\?search_query=|khanacademy\.org\/search\?/.test(href)), 'stuck: simpler way, analogy, and only search links (no made-up videos)', JSON.stringify(links));
@@ -117,6 +118,38 @@ async function pick(page, right) {
   await page.click('#tutor button:has-text("Start session")');
   await page.waitForSelector('.tutor-session [role=alert]');
   ok(/Family controls/.test(await page.locator('.tutor-session').innerText()), 'family controls block the tutor');
+  await ctx.close();
+  // Tutor mode in the Meridian chat on Home.
+  ({ ctx, page, calls, errors } = await setup(browser));
+  await page.goto(BASE + 'index.html', { waitUntil: 'networkidle' });
+  const toggle = page.locator('[data-tutor-toggle]');
+  ok(await toggle.getAttribute('aria-pressed') === 'false', 'chat starts in coach mode');
+  await toggle.click();
+  ok(await toggle.getAttribute('aria-pressed') === 'true' && /Quiz me/.test(await page.locator('[data-nadir-chips]').innerText()), 'tutor mode on: study suggestions');
+  ok(/paste a problem/.test(await page.locator('#chatInput').getAttribute('placeholder')), 'tutor mode placeholder');
+  await page.fill('#chatInput', 'Teach me stoichiometry');
+  await page.click('.nadir-form button[type=submit]');
+  await page.waitForFunction(() => /Tutor reply/.test(document.querySelector('[data-nadir-log]').innerText));
+  const sent = calls.filter(call => call.messages).at(-1);
+  ok(sent?.mode === 'tutor' && !('context' in sent), 'tutor chat sends mode and no progress data', JSON.stringify(sent));
+  await page.reload({ waitUntil: 'networkidle' });
+  ok(await page.locator('[data-tutor-toggle]').getAttribute('aria-pressed') === 'true', 'tutor mode is remembered');
+  await page.locator('[data-tutor-toggle]').click();
+  await page.fill('#chatInput', 'Plan my day');
+  await page.click('.nadir-form button[type=submit]');
+  await page.waitForFunction(() => /Coach reply/.test(document.querySelector('[data-nadir-log]').innerText));
+  ok('context' in calls.filter(call => call.messages).at(-1) && !calls.filter(call => call.messages).at(-1).mode, 'coach mode sends progress as before');
+  const size = await page.locator('[data-tutor-toggle]').boundingBox();
+  ok(size.height >= 32, 'toggle is a usable tap target', JSON.stringify(size));
+  ok(errors.length === 0, 'no errors in chat', errors.join('|'));
+  await ctx.close();
+  ({ ctx, page, errors } = await setup(browser, { signedIn: false }));
+  await page.goto(BASE + 'index.html', { waitUntil: 'networkidle' });
+  await page.click('[data-tutor-toggle]');
+  await page.fill('#chatInput', 'Quiz me on moles');
+  await page.click('.nadir-form button[type=submit]');
+  await page.waitForFunction(() => /needs AI replies/.test(document.querySelector('[data-nadir-log]').innerText));
+  ok(true, 'guests in tutor mode are told it needs AI');
   await ctx.close();
   await browser.close();
   console.log(fails ? fails + ' FAILED' : 'ALL PASS');

@@ -18,6 +18,7 @@ const MAX_MESSAGES = 12;
 const MAX_MESSAGE_CHARS = 1000;
 const MAX_CONTEXT_CHARS = 1500;
 const HOURLY_LIMIT = 30;
+const DAILY_LIMIT = 150;
 
 const SYSTEM_PROMPT = `You are Meridian, the coach inside Alterity, a Christian app for daily discipline across four areas: Faith (prayer, scripture), Focus (mental clarity, deep work), Food (simple wholesome eating) and Fitness (movement, strength).
 
@@ -269,6 +270,19 @@ async function editNotes(text: string, action: string, headers: Record<string, s
 
 // Tutor: teach for understanding in steps (cheat sheet, teach, try it, quiz, grade, simpler).
 // The app keeps the score, the progress and the missed questions; the AI only writes each step.
+// Tutor mode in the coach chat. Chats can hold personal details, so like coach chats they go to
+// Groq or Claude, never to Gemini.
+const TUTOR_CHAT_PROMPT = `You are Meridian in tutor mode, a patient study tutor for a high-school student inside Alterity. The goal is real understanding, because tests are most of the grade.
+How you tutor:
+- Follow this flow unless the student asks for something else: 1) a short cheat sheet of the key ideas, 2) teach the WHY with one small worked example, 3) give one or two practice problems with a hint and WAIT for the student's answer, 4) quiz one multiple-choice question at a time and explain why each choice is right or wrong, 5) when they send worked steps, check them line by line and name the exact step that went wrong, then give a similar problem, 6) re-ask what they missed.
+- If they say they're stuck or still don't get it, explain it more simply or with an analogy, then suggest a search phrase for a video (for example on Khan Academy or YouTube). Never make up links.
+- For math, chemistry and physics, work the problem out yourself step by step before you judge an answer. Never call an answer right unless you checked it. If you're unsure, say so.
+- Never make up facts, quotes or sources. Point out mistakes clearly and kindly.
+- Short, simple and casual. Plain text only: no Markdown headings, tables or bold. Short lists with "•" or "1." are fine. Write math simply, like x^2, sqrt(x), H2O, ->.
+- Don't keep score; the app tracks scores. Don't ask for personal details.
+- If the student mentions self-harm or suicide, respond with care and tell them to call or text 988 in the U.S., or their local emergency number, right away.
+- Stay on school topics. If asked about something unrelated, steer back to studying.`;
+
 const TUTOR_PROMPT = `You are a patient study tutor for a high-school student. The goal is real understanding, because tests are most of the grade and points are lost when the idea isn't truly understood.
 Rules:
 - Short and simple. Lead with the answer. Friendly and casual, no filler.
@@ -400,6 +414,9 @@ async function overQuota(token: string, userId: string) {
       auth: { persistSession: false, autoRefreshToken: false },
       global: { headers: { Authorization: `Bearer ${token}` } }
     });
+    // The two-limit version caps a day as well as an hour; older databases only have the hourly one.
+    const daily = await asUser.rpc('use_ai_quota', { p_limit: HOURLY_LIMIT, p_daily: DAILY_LIMIT });
+    if (!daily.error && typeof daily.data === 'boolean') return !daily.data;
     const { data, error } = await asUser.rpc('use_ai_quota', { p_limit: HOURLY_LIMIT });
     if (!error && typeof data === 'boolean') return !data;
   } catch { /* fall through */ }
@@ -436,7 +453,7 @@ Deno.serve(async request => {
   const supabase = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_ANON_KEY') ?? '', { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: { user }, error: authError } = await supabase.auth.getUser(token);
   if (authError || !user) return Response.json({ error: 'Session is invalid or expired.' }, { status: 401, headers });
-  if (await overQuota(token, user.id)) return Response.json({ error: 'Hourly coaching limit reached.' }, { status: 429, headers });
+  if (await overQuota(token, user.id)) return Response.json({ error: 'AI limit reached. Try again later.' }, { status: 429, headers });
 
   let body;
   let weekly = false;
@@ -481,12 +498,15 @@ Deno.serve(async request => {
   const messages = cleanMessages(body?.messages);
   if (!messages) return Response.json({ error: 'A user message is required.' }, { status: 400, headers });
   const context = typeof body?.context === 'string' ? body.context.slice(0, MAX_CONTEXT_CHARS) : '';
-  const system = weekly ? WEEKLY_PROMPT : context ? `${SYSTEM_PROMPT}\n\nThe person's Alterity progress right now (their own data):\n${context}` : SYSTEM_PROMPT;
+  const tutor = !weekly && body?.mode === 'tutor';
+  // Tutor mode gets no progress data: studying doesn't need it.
+  const system = weekly ? WEEKLY_PROMPT : tutor ? TUTOR_CHAT_PROMPT : context ? `${SYSTEM_PROMPT}\n\nThe person's Alterity progress right now (their own data):\n${context}` : SYSTEM_PROMPT;
 
   const useGroq = Boolean(Deno.env.get('GROQ_API_KEY'));
   if (!useGroq && !Deno.env.get('ANTHROPIC_API_KEY')) return Response.json({ error: 'Coach is not configured.' }, { status: 500, headers });
   try {
-    const reply = useGroq ? await askGroq(system, messages as Turn[]) : await askClaude(system, messages as Turn[]);
+    const maxTokens = tutor ? 1200 : undefined;
+    const reply = useGroq ? await askGroq(system, messages as Turn[], { maxTokens: maxTokens ?? 600 }) : await askClaude(system, messages as Turn[], { maxTokens: maxTokens ?? 4000 });
     if (!reply) return Response.json({ error: 'Empty reply.' }, { status: 502, headers });
     return Response.json({ reply }, { status: 200, headers });
   } catch (error) {

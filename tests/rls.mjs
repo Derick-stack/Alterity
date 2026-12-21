@@ -131,6 +131,11 @@ const quota = [];
 for (let i = 0; i < 3; i += 1) quota.push((await as(D, `select public.use_ai_quota(2) as ok`)).rows?.[0]?.ok);
 ok(quota.join() === 'true,true,false', 'AI quota is counted in the database', quota.join());
 ok(/permission denied/.test((await as(D, `select * from public.ai_usage`)).error || ''), 'AI usage is not readable');
+const daily = [];
+for (let i = 0; i < 3; i += 1) daily.push((await as(E, `select public.use_ai_quota(30, 2) as ok`)).rows?.[0]?.ok);
+ok(daily.join() === 'true,true,false', 'AI daily cap is counted in the database', daily.join());
+await db.exec(`update public.ai_usage set hour = hour - interval '3 hours' where user_id = '${E}'`);
+ok((await as(E, `select public.use_ai_quota(30, 2) as ok`)).rows?.[0]?.ok === false, 'daily cap holds across hours');
 // leaving
 ok(/row-level security|0/.test(String((await as(A, `delete from public.group_members where user_id = $1 and group_id = $2 returning user_id`, [A, gid])).rows?.length ?? 'err')), 'leader cannot leave (ends the group instead)');
 ok((await as(C, `delete from public.group_members where user_id = $1 and group_id = $2 returning user_id`, [C, gid])).rows?.length === 1, 'C leaves');
@@ -140,4 +145,9 @@ const newCode = (await as(A, `select public.new_group_code($1) as code`, [gid]))
 ok(newCode && newCode !== joinCode && /only the group leader/i.test((await as(B, `select public.new_group_code($1)`, [gid])).error || ''), 'leader can reset the code, members cannot');
 ok((await as(A, `delete from public.groups where id = $1 returning id`, [gid])).rows?.length === 1, 'leader ends the group');
 ok((await as(B, `select * from public.shared_prayers where id = $1`, [gp])).rows?.length === 1 ? false : true, 'ending a group removes its requests');
+// Every table the API can reach must have row level security on, so a new table can't ship open.
+const open = (await db.query(`select tablename from pg_tables where schemaname = 'public' and not rowsecurity`)).rows.map(row => row.tablename);
+ok(open.length === 0, 'row level security is on for every public table', open.join(', '));
+const anonGrants = (await db.query(`select distinct table_name from information_schema.role_table_grants where grantee = 'anon' and table_schema = 'public' and privilege_type in ('INSERT','UPDATE','DELETE')`)).rows.map(row => row.table_name).filter(name => name !== 'problem_reports'); // guests may file a problem report (rate-limited)
+ok(anonGrants.length === 0, 'signed-out visitors cannot write to any table', anonGrants.join(', '));
 console.log(fails ? `${fails} FAILED` : 'ALL PASS');

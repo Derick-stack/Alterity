@@ -74,6 +74,17 @@ r = await handler(req({ task: 'tutor', step: 'practice', topic: 'Moles' })); j =
 ok(j.problems?.[0]?.hint === 'molar mass 18' && !('solution' in j.problems[0]), 'tutor practice: problems with hints, no solutions sent', JSON.stringify(j));
 r = await handler(req({ task: 'tutor', step: 'hack', topic: 'Moles' })); ok(r.status === 400, 'tutor: unknown step refused', r.status);
 r = await handler(req({ task: 'tutor', step: 'lesson', topic: '' })); ok(r.status === 400, 'tutor: topic required', r.status);
+// Tutor mode in the chat: its own prompt, no progress data, still never Gemini.
+calls.length = 0; r = await handler(req({ ...chat, mode: 'tutor', context: 'Weight: 70 kg' })); j = await r.json();
+ok(j.reply === 'Hi from Groq' && calls.every(u => u.includes('groq')) && /tutor mode/.test(lastBody.messages[0].content) && !/70 kg/.test(JSON.stringify(lastBody)), 'tutor chat: tutor prompt, no progress data, Groq only', JSON.stringify(lastBody).slice(0, 200));
+// Usage limits: the daily cap is asked for first; old databases fall back to the hourly one.
+globalThis.rpcCalls = []; globalThis.quota = { daily: false, hourly: true };
+r = await handler(req(chat)); ok(r.status === 429 && rpcCalls[0]?.args?.p_daily === 150 && rpcCalls[0]?.args?.p_limit === 30, 'daily cap reached: 429', JSON.stringify(rpcCalls));
+globalThis.rpcCalls = []; globalThis.quota = { daily: 'missing', hourly: false };
+r = await handler(req(chat)); ok(r.status === 429 && rpcCalls.length === 2 && !('p_daily' in rpcCalls[1].args), 'older database: hourly limit still enforced', JSON.stringify(rpcCalls));
+globalThis.quota = { daily: true, hourly: true };
+r = await handler(req(chat)); ok(r.status === 200, 'under both limits: answered', r.status);
+globalThis.quota = undefined;
 groq = 429; r = await handler(req(chat)); ok(r.status === 429, 'Groq limit reached: chat says busy (app uses built-in coach)', r.status);
 r = await handler(req(cards)); ok(r.status === 429, 'both limited: flashcards busy', r.status);
 groq = 200; gemini = 200; delete env.GROQ_API_KEY; env.ANTHROPIC_API_KEY = 'a'; globalThis.claudeReply = 'Hi from Claude';
