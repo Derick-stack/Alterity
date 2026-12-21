@@ -1,4 +1,5 @@
 import { isScheduled, parseHabitDate } from './habit-utils.js';
+import { normalizeMusicPrefs, normalizePlaylists } from './music-links.js';
 
 const STORAGE_KEY = 'lassitude';
 const SCHEMA_VERSION = 6;
@@ -14,7 +15,7 @@ const defaults = () => ({
   xp: 0,
   theme: 'midnight',
   light: false,
-  appPrefs: { mode: 'dark', textSize: 'default', reduceMotion: 'system', chatSound: false, chatAutoScroll: true, chatTimestamps: true, grace: false, bibleVersion: 'KJV', noAI: false, noSocial: false, familyPin: '' },
+  appPrefs: { mode: 'dark', textSize: 'default', reduceMotion: 'system', chatSound: false, chatAutoScroll: true, chatTimestamps: true, grace: false, bibleVersion: 'KJV', noAI: false, noSocial: false, music: 'on', familyPin: '' },
   profileGoals: [],
   starterHabits: [],
   workoutExperience: 'beginner',
@@ -78,6 +79,8 @@ const defaults = () => ({
   studyPrefs: { time: '16:00', confidence: false, noHints: false },
   // Study facts the tutor chat was asked to remember (shown in Study, deletable).
   studyMemory: [],
+  musicPlaylists: [],
+  musicPrefs: { pick: {}, large: false },
   weeklyNote: { week: '', text: '', source: '' }
 });
 
@@ -109,6 +112,7 @@ function migrate(value) {
     bibleVersion: ['KJV', 'WEB', 'NIV', 'ESV', 'NLT'].includes(prefs.bibleVersion) ? prefs.bibleVersion : 'KJV',
     noAI: Boolean(prefs.noAI),
     noSocial: Boolean(prefs.noSocial),
+    music: ['on', 'builtin', 'worship', 'off'].includes(prefs.music) ? prefs.music : 'on',
     familyPin: typeof prefs.familyPin === 'string' && /^[0-9a-f]{64}$/.test(prefs.familyPin) ? prefs.familyPin : ''
   };
   next.profileGoals = arrayOrEmpty(next.profileGoals);
@@ -363,6 +367,8 @@ function migrate(value) {
   next.restDay = Number.isInteger(next.restDay) && next.restDay >= 0 && next.restDay <= 6 ? next.restDay : -1;
   next.studyWeights = Object.fromEntries(Object.entries(objectOrEmpty(next.studyWeights)).filter(([name, weight]) => name && ['quiz', 'test', 'final', 'ap'].includes(weight)).slice(0, 100));
   next.studyPrefs = { time: ['07:00', '16:00', '19:00'].includes(next.studyPrefs?.time) ? next.studyPrefs.time : '16:00', confidence: next.studyPrefs?.confidence === true, noHints: next.studyPrefs?.noHints === true };
+  next.musicPlaylists = normalizePlaylists(next.musicPlaylists);
+  next.musicPrefs = normalizeMusicPrefs(next.musicPrefs);
   next.studyMemory = arrayOrEmpty(next.studyMemory).filter(item => item && typeof item.text === 'string' && item.text.trim()).slice(-20).map(item => ({
     id: typeof item.id === 'string' ? item.id.slice(0, 40) : `mem-${Math.random().toString(36).slice(2, 10)}`, text: item.text.trim().slice(0, 200), at: Number(item.at) || Date.now()
   }));

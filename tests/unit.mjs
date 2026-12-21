@@ -517,3 +517,69 @@ test('tutor: miss labels, sure-but-wrong first, rest nudge, study options', asyn
   assert.deepEqual(loaded.studyPrefs, { time: '19:00', confidence: true, noHints: false });
   assert.deepEqual([loaded.studyMissed[0].reasons, loaded.studyMissed[0].sureWrong], [{ concept: 0, careless: 3, misread: 0 }, false]);
 });
+
+test('music: share links are parsed to IDs and rebuilt from fixed templates', async () => {
+  const music = await import(new URL('js/music-links.js', root));
+  const sp = '37i9dQZF1DX4sWSpwq3LiO';
+  const good = [
+    [`https://open.spotify.com/playlist/${sp}?si=abc123`, { service: 'spotify', kind: 'playlist', ref: sp }],
+    [`https://open.spotify.com/intl-fr/album/${sp}/`, { service: 'spotify', kind: 'album', ref: sp }],
+    [`spotify:playlist:${sp}`, { service: 'spotify', kind: 'playlist', ref: sp }],
+    ['https://www.youtube.com/playlist?list=PLabcdefghij123', { service: 'youtube', kind: 'playlist', ref: 'PLabcdefghij123' }],
+    ['https://music.youtube.com/playlist?list=OLAK5uy_abcdefghijkl', { service: 'youtube', kind: 'playlist', ref: 'OLAK5uy_abcdefghijkl' }],
+    ['https://m.youtube.com/watch?v=xyz&list=PLabcdefghij123', { service: 'youtube', kind: 'playlist', ref: 'PLabcdefghij123' }],
+    ['https://music.apple.com/us/playlist/study-mix/pl.u-abc123', { service: 'apple', kind: 'playlist', ref: 'pl.u-abc123', region: 'us', slug: 'study-mix' }],
+    ['https://music.apple.com/gb/album/some-album/1440857781', { service: 'apple', kind: 'album', ref: '1440857781', region: 'gb', slug: 'some-album' }]
+  ];
+  for (const [link, expected] of good) assert.deepEqual(music.parsePlaylistLink(link), expected, link);
+  const bad = [
+    'javascript:alert(1)', `data:text/html,${sp}`, `http://open.spotify.com/playlist/${sp}`, `https://open.spotify.com.evil.com/playlist/${sp}`,
+    `https://evil.com/open.spotify.com/playlist/${sp}`, `https://user@open.spotify.com/playlist/${sp}`, `https://open.spotify.com:8443/playlist/${sp}`,
+    'https://open.spotify.com/playlist/short', `https://open.spotify.com/track/${sp}`, `https://open.spotify.com/playlist/${sp}/extra`,
+    'https://www.youtube.com/playlist?list=RDabcdefghij123', 'https://www.youtube.com/playlist?list=PL<script>abcdef', 'https://youtu.be/abc?list=PLabcdefghij123',
+    'https://www.youtube.com/embed/videoseries?list=PLabcdefghij123', 'https://soundcloud.com/a/sets/b', 'https://spoti.fi/abc', 'https://music.apple.com/us/song/x/123',
+    `https://open.spotify.com/playlist/${sp}?${'a'.repeat(500)}`, '', null, 42
+  ];
+  for (const link of bad) assert.equal(music.parsePlaylistLink(link), null, String(link).slice(0, 80));
+  assert.equal(music.embedUrl({ service: 'spotify', kind: 'playlist', ref: sp }), `https://open.spotify.com/embed/playlist/${sp}`);
+  assert.equal(music.embedUrl({ service: 'youtube', kind: 'playlist', ref: 'PLabcdefghij123' }), 'https://www.youtube-nocookie.com/embed/videoseries?list=PLabcdefghij123&rel=0');
+  assert.equal(music.embedUrl({ service: 'apple', kind: 'playlist', ref: 'pl.u-abc123', region: 'us', slug: '"><x' }), 'https://embed.music.apple.com/us/playlist/x/pl.u-abc123');
+  assert.equal(music.embedUrl({ service: 'spotify', kind: 'playlist', ref: '../../evil' }), '', 'tampered IDs build nothing');
+  assert.equal(music.openUrl({ service: 'evil', kind: 'playlist', ref: sp }), '');
+  for (const item of music.BUILT_IN) assert.ok(music.validItem(item), item.name);
+});
+
+test('music: saved playlists and preferences are cleaned on load', () => {
+  const sp = '37i9dQZF1DX4sWSpwq3LiO';
+  const item = (ref, extra = {}) => ({ id: `p-${ref.slice(0, 4)}`, service: 'spotify', kind: 'playlist', ref, name: 'Mix', for: ['focus'], ...extra });
+  store.restoreData({ musicPlaylists: [
+    item(sp, { name: `  A   very long name ${'x'.repeat(60)}`, for: ['focus', 'party', 'focus'], extra: 'dropped' }),
+    item(sp),
+    item('bad'),
+    { service: 'youtube', kind: 'playlist', ref: 'javascript:alert(1)' },
+    ...Array.from({ length: 20 }, (_, index) => item(`${String(index).padStart(2, '0')}${'A'.repeat(20)}`))
+  ], musicPrefs: { pick: { focus: 'p-37i9', evil: 'x', workout: '<img>' }, large: 'yes' }, appPrefs: { music: 'everything' } });
+  const state = store.getState();
+  assert.equal(state.musicPlaylists.length, 12, 'at most 12, duplicates and bad IDs dropped');
+  assert.equal(state.musicPlaylists[0].name.length, 40);
+  assert.deepEqual(state.musicPlaylists[0].for, ['focus']);
+  assert.equal('extra' in state.musicPlaylists[0], false);
+  assert.deepEqual(state.musicPrefs, { pick: { focus: 'p-37i9' }, large: false });
+  assert.equal(state.appPrefs.music, 'on');
+  store.restoreData({ appPrefs: { music: 'worship' } });
+  assert.equal(store.getState().appPrefs.music, 'worship');
+});
+
+test('focus sounds: pink, white and drone fill a loop with sound in range', async () => {
+  globalThis.document ??= undefined;
+  const source = readFileSync(new URL('js/pages/focus.js', root), 'utf8');
+  const body = source.slice(source.indexOf('export function fillSound'), source.indexOf('const SOUNDS'));
+  const fillSound = new Function(`${body.replace('export ', '')}; return fillSound;`)();
+  for (const type of ['pink', 'white', 'drone', 'brown']) {
+    const channel = fillSound(type, new Float32Array(8000), 4000);
+    const peak = Math.max(...channel.map(Math.abs));
+    assert.ok(peak > 0.05 && peak <= 1, `${type} peak ${peak}`);
+  }
+  const drone = fillSound('drone', new Float32Array(8000), 4000);
+  assert.ok(Math.abs(drone[0] - drone[7999]) < 0.2, 'the drone loop joins without a jump');
+});

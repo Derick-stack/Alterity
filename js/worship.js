@@ -1,6 +1,7 @@
 import { getDayKey, getState, update } from './store.js';
 import { announceWorkout } from './workout-habit.js';
 import { $, h, toast } from './ui.js';
+import { musicPlayer } from './music.js';
 
 // "Workout as worship" series: themed 7-day programs that pair a verse, a reflection and a breath
 // prayer with a guided interval workout at three levels.
@@ -143,10 +144,14 @@ export async function initWorship() {
     const close = h('button', { type: 'button', class: 'ghost worship-close', 'aria-label': 'End workout' }, 'End');
     close.addEventListener('click', () => dialog.close());
 
+    // The steps re-render into content; the music player sits beside it so a playlist keeps playing between steps.
+    const content = h('div', { class: 'worship-content' });
+    const music = getState().hiddenSections.includes('music') ? null : h('details', { class: 'worship-music' }, h('summary', {}, 'Worship music'), musicPlayer('worship'));
+    dialog.replaceChildren(...[close, content, music].filter(Boolean));
     showPrepare();
     dialog.showModal();
 
-    function frame(...children) { dialog.replaceChildren(close, ...children.filter(Boolean)); }
+    function frame(...children) { content.replaceChildren(...children.filter(Boolean)); }
 
     function showPrepare() {
       const ready = h('button', { type: 'button' }, 'I’ve prayed, let’s begin');
@@ -156,7 +161,7 @@ export async function initWorship() {
         h('h2', { id: 'worship-player-title' }, day.title),
         h('blockquote', { class: 'worship-verse' }, `“${day.verse}”`, h('cite', {}, day.reference)),
         h('p', {}, day.reflection),
-        h('p', { class: 'field-note' }, 'Take a moment to pray and offer this time to God. Play some worship music if you like. Stop if anything hurts; this is general guidance, not medical advice.'),
+        h('p', { class: 'field-note' }, 'Take a moment to pray and offer this time to God. Open Worship music below if you’d like a playlist. Stop if anything hurts; this is general guidance, not medical advice.'),
         ready);
     }
 

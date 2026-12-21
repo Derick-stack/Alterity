@@ -265,20 +265,25 @@ async function askPin(title) {
 function setupFamily() {
   const ai = $('#family-ai');
   const social = $('#family-social');
+  const music = $('#family-music');
   const pinButton = $('#family-pin');
   let unlocked = false;
   const render = () => {
     const prefs = getState().appPrefs;
     ai.checked = prefs.noAI;
     social.checked = prefs.noSocial;
+    music.value = prefs.music;
     const locked = Boolean(prefs.familyPin) && !unlocked;
     ai.disabled = locked;
     social.disabled = locked;
+    music.disabled = locked;
     pinButton.textContent = !prefs.familyPin ? 'Set a PIN' : locked ? 'Unlock' : 'Remove PIN';
     $('#family-pin-status').textContent = !prefs.familyPin ? 'Optional. Stops these switches being changed without the PIN.' : locked ? 'Locked. Enter the PIN to change these.' : 'Unlocked until you leave this page.';
   };
   ai.addEventListener('change', () => save(state => { state.appPrefs.noAI = ai.checked; }, ai.checked ? 'AI turned off' : 'AI turned on'));
   social.addEventListener('change', () => save(state => { state.appPrefs.noSocial = social.checked; }, social.checked ? 'Partners and groups turned off' : 'Partners and groups turned on'));
+  const MUSIC_SAVED = { on: 'Music: all playlists', builtin: 'Music: built-in playlists only', worship: 'Music: worship only', off: 'Music turned off' };
+  music.addEventListener('change', () => save(state => { state.appPrefs.music = music.value; }, MUSIC_SAVED[music.value] || 'Saved'));
   pinButton.addEventListener('click', async () => {
     const stored = getState().appPrefs.familyPin;
     if (!stored) {
