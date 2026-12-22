@@ -33,12 +33,15 @@ How you coach:
 - If someone mentions self-harm or suicide, respond with care and tell them to call or text 988 in the U.S., or their local emergency number, right away.
 - Stay on these topics. If asked about something unrelated, steer gently back to the person's routine.`;
 
-const FLASHCARD_PROMPT = `You turn a student's notes into study flashcards for spaced repetition.
+const FLASHCARD_PROMPT = `You turn a student's notes into study flashcards for spaced repetition. The student picked this note to memorize, so make cards for whatever it contains.
 - Use only facts stated in the notes. Never add outside information, and never correct the notes.
-- One fact per card. The front is a short, specific question; the back is the shortest complete answer.
-- Cover definitions, key terms, people, dates, lists, processes and scripture references (front: reference, back: verse text exactly as written).
-- Skip reminders, logistics, opinions and anything too vague to test.
-- Write 3 to 30 cards, fewer for short notes. Return an empty list if nothing is worth testing.`;
+- One fact per card. The front is a short, specific question that makes sense on its own (name the topic, day or section); the back is the shortest complete answer.
+- Never copy a heading or label as the front. Turn "Term: meaning" into "What is Term?" and a list under a heading into a question about that heading.
+- Cover definitions, key terms, people, dates, formulas, lists, processes and scripture references (front: reference, back: verse text exactly as written).
+- Plans, schedules and routines (a workout split, a timetable, steps to follow) are worth testing too: ask what happens on each day or step, the order, and the numbers (for example "On Monday, which muscles do you train?" or "How many sets and reps of dumbbell curls?").
+- Combine tiny facts that belong together (a day's whole list) into one card rather than splitting them into many near-identical cards.
+- Skip only filler such as "remember to bring a water bottle" or "see you Tuesday".
+- Write between 5 and 40 cards, about one for every one or two facts. Return an empty list only if the notes have no facts at all.`;
 const MAX_NOTE_CHARS = 12000;
 const WEEKLY_PROMPT = `You are Meridian, the coach inside Alterity, a Christian app for daily faith, fitness, focus and study habits. Write the person's end-of-week note from the weekly counts you are given.
 - 3 to 5 sentences, under 90 words, warm and direct, in plain text with no lists, headings or markdown.
@@ -74,7 +77,9 @@ async function geminiFetch(url: string, payload: Record<string, unknown>) {
   const send = (config: Record<string, unknown>) => fetch(url, {
     method: 'POST',
     headers: { 'x-goog-api-key': Deno.env.get('GEMINI_API_KEY') || '', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...payload, generationConfig: config })
+    body: JSON.stringify({ ...payload, generationConfig: config }),
+    // A stuck request moves on to the next service instead of leaving "Writing cards…" spinning.
+    signal: AbortSignal.timeout(30_000)
   });
   const config = payload.generationConfig as Record<string, unknown>;
   const fast = await send({ ...config, thinkingConfig: thinking() });
@@ -92,7 +97,8 @@ async function askGroq(system: string, messages: Turn[], { json = false, maxToke
       model: groqModel(), max_tokens: maxTokens, temperature: json ? 0.2 : 0.7,
       messages: [{ role: 'system', content: system }, ...messages],
       ...(json ? { response_format: { type: 'json_object' } } : {})
-    })
+    }),
+    signal: AbortSignal.timeout(30_000)
   });
   if (!response.ok) throw new ProviderError(response.status);
   const data = await response.json();
@@ -120,7 +126,7 @@ async function askClaude(system: string, messages: Turn[], { json = false, maxTo
     output_config: json ? { effort: 'low', format: { type: 'json_schema', schema } } : { effort: 'low' },
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default'
-  } as Anthropic.Beta.MessageCreateParamsNonStreaming);
+  } as Anthropic.Beta.MessageCreateParamsNonStreaming, { timeout: 45_000 });
   if (response.stop_reason === 'refusal') throw new ProviderError(422);
   return response.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
 }

@@ -97,6 +97,15 @@ function openNoteTools(body, onApply) {
   dialog.showModal();
 }
 
+const AI_CARD_ERRORS = {
+  'signed-out': 'Sign in to use AI flashcards.',
+  unavailable: 'AI flashcards aren’t set up on this site yet.',
+  locked: 'AI is turned off in Settings › Family controls.',
+  slow: 'The AI took too long. Try again in a minute; your automatic cards are unchanged.',
+  busy: 'The AI is busy right now. Try again in a minute; your automatic cards are unchanged.',
+  empty: 'The AI didn’t find facts to test in this note. Your automatic cards are unchanged.',
+  failed: 'AI couldn’t make cards right now. Your automatic cards are unchanged.'
+};
 async function aiCardsFor(text) {
   if (!supabaseConfigured) return { error: 'unavailable' };
   if (aiLocked()) return { error: 'locked' };
@@ -104,9 +113,15 @@ async function aiCardsFor(text) {
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return { error: 'signed-out' };
-    const { data, error } = await supabase.functions.invoke('nadir-coach', { body: { task: 'flashcards', text: text.slice(0, 12000) } });
-    if (error || !Array.isArray(data?.cards)) return { error: 'failed' };
-    return { cards: data.cards.filter(card => typeof card?.front === 'string' && typeof card?.back === 'string').slice(0, 40) };
+    // Give up after 75 seconds rather than leaving "Writing cards…" up forever.
+    const timeout = new Promise(resolve => { window.setTimeout(() => resolve({ timedOut: true }), 75_000); });
+    const reply = await Promise.race([supabase.functions.invoke('nadir-coach', { body: { task: 'flashcards', text: text.slice(0, 12000) } }), timeout]);
+    if (reply.timedOut) return { error: 'slow' };
+    const { data, error } = reply;
+    if (error) return { error: error.context?.status === 429 ? 'busy' : 'failed' };
+    if (!Array.isArray(data?.cards)) return { error: 'failed' };
+    const cards = data.cards.filter(card => typeof card?.front === 'string' && typeof card?.back === 'string').slice(0, 40);
+    return cards.length ? { cards } : { error: 'empty' };
   } catch {
     return { error: 'failed' };
   }
@@ -414,7 +429,7 @@ export function initNotes() {
           toast(`AI wrote ${result.cards.length} flashcards`);
           document.dispatchEvent(new CustomEvent('cards-changed'));
         } else {
-          toast(result.error === 'signed-out' ? 'Sign in to use AI flashcards.' : result.error === 'unavailable' ? 'AI flashcards aren’t set up on this site yet.' : result.error === 'locked' ? 'AI is turned off in Settings › Family controls.' : 'AI couldn’t make cards right now. Your automatic cards are unchanged.');
+          toast(AI_CARD_ERRORS[result.error] || AI_CARD_ERRORS.failed, { duration: 7000 });
         }
         renderCardPanel();
         updateMeta();

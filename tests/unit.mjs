@@ -583,3 +583,31 @@ test('focus sounds: pink, white and drone fill a loop with sound in range', asyn
   const drone = fillSound('drone', new Float32Array(8000), 4000);
   assert.ok(Math.abs(drone[0] - drone[7999]) < 0.2, 'the drone loop joins without a jump');
 });
+
+test('sync: two devices editing the same settings row are merged, not overwritten', async () => {
+  const sync = await import(new URL('js/sync.js', root));
+  const note = (id, body, updatedAt) => ({ id, title: id, body, updatedAt });
+  const base = { studyNotes: [note('a', 'old', 1), note('gone', 'x', 1)], studyNotebooks: ['General', 'Chem'], xp: 100, appPrefs: { mode: 'dark', textSize: 'default' }, studyCards: { c1: { due: 1 } } };
+  // Laptop: edited note a, deleted "gone", added a notebook. Phone: added note b, earned XP, changed text size.
+  const laptop = { ...base, studyNotes: [note('a', 'laptop edit', 5)], studyNotebooks: ['General', 'Chem', 'History'], xp: 120, appPrefs: { mode: 'dark', textSize: 'default' }, studyCards: { c1: { due: 1 }, c2: { due: 2 } } };
+  const phone = { ...base, studyNotes: [note('a', 'old', 1), note('gone', 'x', 1), note('b', 'phone note', 4)], xp: 130, appPrefs: { mode: 'dark', textSize: 'large' }, studyCards: { c1: { due: 9 } } };
+  const merged = sync.mergeSettings(base, laptop, phone);
+  assert.deepEqual(merged.studyNotes.map(item => [item.id, item.body]), [['a', 'laptop edit'], ['b', 'phone note']], 'edits and new notes from both survive; the deleted note stays deleted');
+  assert.deepEqual(merged.studyNotebooks, ['General', 'Chem', 'History']);
+  assert.equal(merged.xp, 150, 'XP earned on both devices adds up');
+  assert.deepEqual(merged.appPrefs, { mode: 'dark', textSize: 'large' });
+  assert.deepEqual(merged.studyCards, { c1: { due: 9 }, c2: { due: 2 } });
+  // Both edited the same note: the newer edit wins.
+  const both = sync.mergeSettings(base, { studyNotes: [note('a', 'here', 7)] }, { studyNotes: [note('a', 'there', 9)] });
+  assert.equal(both.studyNotes[0].body, 'there');
+  // Deleted here but edited there: the edit is kept.
+  assert.equal(sync.mergeSettings(base, { studyNotes: [] }, { studyNotes: [note('a', 'edited', 3)] }).studyNotes.length, 1);
+  // No base (first sync on an old device): nothing is dropped.
+  assert.deepEqual(sync.mergeSettings(null, { studyNotes: [note('x', '1', 1)] }, { studyNotes: [note('y', '2', 1)] }).studyNotes.map(item => item.id), ['x', 'y']);
+  assert.equal(sync.stableStringify({ b: 1, a: [1, { d: 2, c: undefined }] }), '{"a":[1,{"d":2}],"b":1}');
+  globalThis.document = { activeElement: null, querySelector: () => null };
+  assert.equal(sync.pageBusy(globalThis.document), false);
+  assert.equal(sync.pageBusy({ activeElement: { matches: () => true }, querySelector: () => null }), true, 'typing blocks an automatic reload');
+  assert.equal(sync.pageBusy({ activeElement: null, querySelector: () => ({}) }), true, 'a dialog, player or running timer blocks it too');
+  delete globalThis.document;
+});
