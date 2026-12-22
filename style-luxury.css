@@ -1670,3 +1670,47 @@ main:focus{outline:none}
 .music-for legend{font-weight:600;margin-bottom:.3rem}
 .session-music,.worship-music{margin-top:1rem;border-top:1px solid var(--line);padding-top:.6rem}
 .session-music summary,.worship-music summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--muted)}
+/* Goals, year plan and year in review. */
+.goal-form{display:grid;gap:.4rem}
+.goal-form-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:.6rem}
+.goal-form-row input{width:100%}
+.goal-list{display:grid;gap:.7rem}
+.goal-list .goal{display:block;padding:.75rem .85rem;border:1px solid var(--line);border-radius:14px}
+.goal-head{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
+.goal-head label{font-weight:600;flex:1 1 10rem}
+.goal-head label.done{text-decoration:line-through;color:var(--muted)}
+.goal-due{color:var(--muted)}
+.goal-pace{font-size:.8rem;font-weight:700;padding:.15rem .55rem;border-radius:999px;border:1px solid var(--line)}
+.goal-pace::before{margin-right:.25rem}
+.pace-ahead::before,.pace-on-track::before,.pace-done::before{content:"✓"}
+.pace-behind::before{content:"!"}
+.pace-behind{border-color:color-mix(in srgb,var(--gold) 70%,transparent)}
+.goal-meter{margin:.55rem 0 .2rem}
+.goal-progress{margin:0;color:var(--muted);font-size:.9rem}
+.goal-log{display:flex;gap:.5rem;align-items:center;margin:.5rem 0 0}
+.goal-log input{width:6.5rem}
+.goal-steps{margin-top:.5rem}
+.goal-steps summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--muted);font-weight:600}
+.goal-step-list{list-style:none;padding:0;margin:.3rem 0;display:grid;gap:.35rem}
+.goal-step-list li{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.goal-step-list label{flex:1 1 8rem}
+.goal-step-list label.done{text-decoration:line-through;color:var(--muted)}
+.goal-step-form{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.3rem}
+.goal-step-form input{flex:1 1 12rem}
+.year-pick select{min-height:44px}
+.quarter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.8rem;margin-top:.6rem}
+.quarter{border:1px solid var(--line);border-radius:16px;padding:.8rem .9rem;background:var(--card)}
+.quarter h3{margin:0 0 .5rem;font-size:1.05rem;display:flex;align-items:baseline;gap:.35rem}
+.quarter h3 small{color:var(--muted);font-weight:500}
+.quarter-badge{margin-left:auto;font-size:.75rem;font-weight:700;color:var(--ink);background:var(--gold);border-radius:999px;padding:.1rem .5rem}
+.quarter.quarter-now{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.quarter-past{opacity:.8}
+.quarter-items,.quarter-steps{list-style:none;padding:0;margin:0;display:grid;gap:.45rem}
+.quarter-steps{margin:.25rem 0 0 .2rem;gap:.2rem;font-size:.9rem;color:var(--muted)}
+.quarter-items>li.reached strong::after{content:" ✓";color:var(--gold)}
+.quarter-checkpoint,.quarter-due{color:var(--muted)}
+.review-highlights{margin:.4rem 0 .8rem;padding-left:1.1rem;display:grid;gap:.3rem}
+.review-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:.6rem;margin:0 0 1rem}
+.review-tile{border:1px solid var(--line);border-radius:14px;padding:.6rem .75rem}
+.review-tile dt{color:var(--muted);font-size:.82rem}
+.review-tile dd{margin:.15rem 0 0;font-size:1.35rem;font-weight:700}

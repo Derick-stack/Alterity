@@ -1,5 +1,6 @@
 import { isScheduled, parseHabitDate } from './habit-utils.js';
 import { normalizeMusicPrefs, normalizePlaylists } from './music-links.js';
+import { normalizeGoal } from './goals.js';
 
 const STORAGE_KEY = 'lassitude';
 const SCHEMA_VERSION = 6;
@@ -163,7 +164,7 @@ function migrate(value) {
   next.custom = arrayOrEmpty(next.custom);
   next.water = objectOrEmpty(next.water);
   next.journal = arrayOrEmpty(next.journal);
-  next.goals = arrayOrEmpty(next.goals);
+  next.goals = arrayOrEmpty(next.goals).filter(goal => goal && (goal.title || goal.t)).slice(0, 100).map(normalizeGoal);
   next.miles = arrayOrEmpty(next.miles);
   const clipText = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
   next.vision = arrayOrEmpty(next.vision).filter(item => item && typeof item === 'object').map((item, index) => ({

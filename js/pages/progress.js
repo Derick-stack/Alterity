@@ -3,8 +3,10 @@ import { isScheduled, mondayOf } from '../habit-utils.js';
 import { columnChart, lineChart } from '../charts.js';
 import { doneCount } from '../daily-three.js';
 import { $, activeDayCount, emptyState, h, saved, toast } from '../ui.js';
+import { MONTHS, reviewYears, yearReview } from '../year-review.js';
 
 export function initProgress() {
+  mountYearReview();
   $('#wPlus').addEventListener('click', () => {
     const next = Math.min(99, (getState().water[getDayKey()] || 0) + 1);
     setWater(next);
@@ -196,5 +198,46 @@ export function initProgress() {
     update(state => { state.journal.splice(index, 1); });
     toast('Reflection deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { update(state => state.journal.splice(index, 0, removed)); renderJournal(); } });
     renderJournal();
+  }
+}
+
+// ---------- Year in review ----------
+function mountYearReview() {
+  const select = $('#review-year');
+  if (!select) return;
+  const today = getDayKey();
+  // In January, last year is the one worth looking back on.
+  const years = reviewYears(getState(), today);
+  const preferred = today.slice(5, 7) === '01' && years.includes(Number(today.slice(0, 4)) - 1) ? Number(today.slice(0, 4)) - 1 : years[0];
+  select.replaceChildren(...years.map(year => h('option', { value: String(year), selected: year === preferred }, String(year))));
+  select.addEventListener('change', render);
+  render();
+  function render() {
+    const year = Number(select.value);
+    const review = yearReview(getState(), year);
+    const body = $('#review-body');
+    $('#year-review-title').textContent = `${year} in review`;
+    if (!review.activeDays && !review.goalsDone.length && !review.milestones.length) {
+      body.replaceChildren(h('p', { class: 'empty-state' }, `Nothing logged in ${year} yet. Check off a habit, log a workout or finish a focus session and it starts counting.`));
+      return;
+    }
+    const hours = minutes => (minutes >= 120 ? `${Math.round(minutes / 6) / 10} h` : `${minutes} min`);
+    const tiles = [
+      ['Days you showed up', review.activeDays], ['Longest run', `${review.longestRun} day${review.longestRun === 1 ? '' : 's'}`], ['Habit check-ins', review.habitYes],
+      ['Workouts', review.workouts], ['Sets logged', review.sets], ['Time training', hours(review.workoutMinutes)],
+      ['Focus time', hours(review.focusMinutes)], ['Study days', review.studyDays], ['Practice tests', review.tests],
+      ['Prayer time', hours(review.prayerMinutes)], ['Bible plan days', review.bibleDays], ['Gratitude notes', review.gratitude],
+      ['Journal entries', review.journal], ['Goals finished', review.goalsDone.length], ['Milestones', review.milestones.length]
+    ].filter(([, value]) => value && value !== '0 min' && value !== '0 days');
+    const chart = h('div', { 'data-chart': 'year' });
+    body.replaceChildren(...[
+      review.highlights.length ? h('ul', { class: 'review-highlights' }, review.highlights.map(text => h('li', {}, text))) : null,
+      h('dl', { class: 'review-tiles' }, tiles.map(([label, value]) => h('div', { class: 'review-tile' }, h('dt', {}, label), h('dd', {}, String(value))))),
+      chart,
+      review.goalsDone.length ? h('p', { class: 'field-note' }, `Goals finished: ${review.goalsDone.join(', ')}.`) : null,
+      review.milestones.length ? h('p', { class: 'field-note' }, `Milestones: ${review.milestones.join(', ')}.`) : null,
+      h('p', { class: 'field-note' }, 'Counted from what’s saved on this device (and your account when signed in). A day counts when you checked off a habit, trained, focused or finished your Daily Three.')
+    ].filter(Boolean));
+    columnChart(chart, review.byMonth.map((value, index) => ({ label: MONTHS[index], short: MONTHS[index].slice(0, 1), value, detail: `${MONTHS[index]}: ${value} day${value === 1 ? '' : 's'}` })), { title: 'Days you showed up, by month', unit: 'days', format: value => String(Math.round(value)) });
   }
 }

@@ -204,6 +204,81 @@ export function openPasteDialog({ upload = false } = {}) {
   if (upload) fileInput.click();
 }
 
+// ---------- Deleting study things ----------
+const STUDY_KEYS = ['studyNotebooks', 'studyNotes', 'studyCards', 'studyExams', 'studyMissed', 'studyTests', 'studyWeights', 'studyGrades'];
+const snapshotStudy = () => JSON.parse(JSON.stringify(Object.fromEntries(STUDY_KEYS.map(key => [key, getState()[key]]))));
+const restoreStudy = snapshot => update(state => { STUDY_KEYS.forEach(key => { state[key] = snapshot[key]; }); });
+
+/** What deleting a class would remove, for the confirm message. */
+export function classContents(name, state = getState()) {
+  const cards = allCards(state).filter(card => (card.deck || 'General') === name);
+  return { notes: state.studyNotes.filter(note => note.notebook === name).length, cards: cards.length, tests: state.studyTests.filter(test => test.deck === name).length };
+}
+
+/** Deletes a class with its notes, flashcards, test date, practice tests and missed questions. "General" is emptied but stays. */
+export function deleteClass(name) {
+  const snapshot = snapshotStudy();
+  const gone = new Set(allCards().filter(card => (card.deck || 'General') === name).map(card => card.id));
+  update(state => {
+    state.studyNotes = state.studyNotes.filter(note => note.notebook !== name);
+    state.studyNotebooks = state.studyNotebooks.filter(book => book !== name || book === 'General');
+    gone.forEach(id => { delete state.studyCards[id]; });
+    Object.entries(state.studyCards).forEach(([id, card]) => { if (card.manual && (card.deck || 'General') === name) delete state.studyCards[id]; });
+    delete state.studyExams[name];
+    if (state.studyWeights) delete state.studyWeights[name];
+    if (state.studyGrades) delete state.studyGrades[name];
+    state.studyMissed = state.studyMissed.filter(item => item.deck !== name);
+    state.studyTests = state.studyTests.filter(test => test.deck !== name);
+  });
+  notifyStudyChanged();
+  return () => { restoreStudy(snapshot); notifyStudyChanged(); };
+}
+
+/** Deletes one flashcard you added by hand (cards from notes are hidden from the note instead). */
+export function deleteCard(id) {
+  const snapshot = snapshotStudy();
+  update(state => { delete state.studyCards[id]; });
+  notifyStudyChanged();
+  return () => { restoreStudy(snapshot); notifyStudyChanged(); };
+}
+
+/** Takes a topic off the weak list: its saved missed questions go, test misses and card lapses for it reset. */
+export function dismissTopic(deck, topic) {
+  const snapshot = snapshotStudy();
+  const label = String(topic).trim().toLowerCase();
+  const same = text => String(text || '').trim().slice(0, 80).toLowerCase() === label;
+  const cardIds = new Set(allCards().filter(card => (card.deck || 'General') === deck && same(card.front.slice(0, 60))).map(card => card.id));
+  update(state => {
+    state.studyMissed = state.studyMissed.filter(item => !(item.deck === deck && same(item.topic || item.question.slice(0, 60))));
+    state.studyTests.forEach(test => { if (test.deck === deck) Object.keys(test.weak || {}).forEach(name => { if (same(name)) delete test.weak[name]; }); });
+    cardIds.forEach(id => { if (state.studyCards[id]) state.studyCards[id].lapses = 0; });
+  });
+  notifyStudyChanged();
+  return () => { restoreStudy(snapshot); notifyStudyChanged(); };
+}
+
+function notifyStudyChanged() {
+  document.dispatchEvent(new CustomEvent('cards-changed'));
+  document.dispatchEvent(new CustomEvent('notes-changed'));
+}
+
+/** Asks first, then deletes a class, with Undo. Calls after() once done (and again after Undo). */
+export async function confirmDeleteClass(name, after = () => {}) {
+  const { notes, cards, tests } = classContents(name);
+  const parts = [notes && `${notes} note${notes === 1 ? '' : 's'}`, cards && `${cards} flashcard${cards === 1 ? '' : 's'}`, tests && `${tests} practice test${tests === 1 ? '' : 's'}`].filter(Boolean);
+  const general = name === 'General';
+  const ok = await confirmDialog({
+    title: general ? 'Empty General?' : `Delete “${name}”?`,
+    message: `${parts.length ? `This deletes ${parts.join(', ')}, ` : 'This deletes '}its test date and missed questions${general ? '. The General class itself stays.' : ' and the class.'} You can undo for a few seconds.`,
+    confirmLabel: general ? 'Empty it' : 'Delete class', danger: true
+  });
+  if (!ok) return false;
+  const undo = deleteClass(name);
+  toast(general ? 'General emptied' : `${name} deleted`, { actionLabel: 'Undo', duration: 7000, onAction: () => { undo(); after(); } });
+  after();
+  return true;
+}
+
 export function allCards(state = getState()) {
   const fromNotes = state.studyNotes.flatMap(cardsFromNote);
   const manual = Object.entries(state.studyCards).filter(([, card]) => card.manual).map(([id, card]) => ({ id, front: card.front, back: card.back, deck: card.deck || 'General' }));
@@ -281,7 +356,13 @@ export function initNotes() {
   $('#new-note').addEventListener('click', () => { currentId = null; renderEditor(); layout.dataset.view = 'editor'; });
   $('#paste-notes').addEventListener('click', () => openPasteDialog());
   $('#upload-notes')?.addEventListener('click', () => openPasteDialog({ upload: true }));
-  document.addEventListener('notes-changed', () => { renderChips(); renderList(); if (currentId === PARKING_ID) renderEditor(); });
+  document.addEventListener('notes-changed', () => {
+    if (filter !== 'All' && !getState().studyNotebooks.includes(filter)) { filter = 'All'; unitFilter = ''; }
+    const gone = currentId && currentId !== PARKING_ID && !notes().some(note => note.id === currentId);
+    if (gone) currentId = null;
+    renderChips(); renderList();
+    if (currentId === PARKING_ID || gone) renderEditor();
+  });
   document.addEventListener('open-note', event => { currentId = event.detail; renderList(); renderEditor(); layout.dataset.view = 'editor'; });
   renderChips();
   renderList();
@@ -305,7 +386,11 @@ export function initNotes() {
       button.addEventListener('click', () => { unitFilter = name; renderChips(); renderList(); });
       return button;
     })) : null;
-    $('#notebook-chips').replaceChildren(...chips, add);
+    // The picked class can be deleted (General can only be emptied).
+    const removable = filter !== 'All';
+    const removeClass = removable ? h('button', { type: 'button', class: 'nb-chip nb-delete', 'data-delete-class': filter, 'aria-label': `${filter === 'General' ? 'Empty' : 'Delete'} class ${filter}` }, filter === 'General' ? 'Empty General' : `Delete ${filter}`) : null;
+    removeClass?.addEventListener('click', () => confirmDeleteClass(filter, () => { renderChips(); renderList(); }));
+    $('#notebook-chips').replaceChildren(...[...chips, add, removeClass].filter(Boolean));
     // Units get their own row under the (sideways-scrolling) class chips.
     let unitSlot = $('#unit-chips');
     if (!unitSlot) { unitSlot = h('div', { id: 'unit-chips' }); $('#notebook-chips').after(unitSlot); }
@@ -654,7 +739,7 @@ export function initStudy(onChange = () => {}) {
           h('div', { class: 'meter deck-meter', role: 'progressbar', 'aria-label': `${deck.name}: ${percent}% learned`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(percent) }, h('div', { style: `width:${percent}%` })),
           h('p', { class: 'deck-learned' }, `${deck.learned} of ${deck.total} learned${deck.mastered ? ` · ${deck.mastered} mastered` : ''}`),
           testLine, testDateControl(deck),
-          h('div', { class: 'deck-actions' }, study, quizButton)];
+          h('div', { class: 'deck-actions' }, study, quizButton), manageDeck(deck.name)];
         // Up to 3 classes: show everything. More (a full AP schedule): one tap-to-open row per class,
         // with the counts and countdown on the row, and this week's tests already open.
         if (deckList.length <= 3) return h('article', { class: 'deck' }, h('h3', {}, deck.name), counts, ...body);
@@ -663,6 +748,21 @@ export function initStudy(onChange = () => {}) {
           h('summary', {}, h('h3', {}, deck.name), counts, countdown), ...body);
       })) : null,
       addCardForm()].filter(Boolean));
+  }
+
+  // Manage a deck: delete cards you added by hand, or the whole class.
+  function manageDeck(name) {
+    const manual = Object.entries(getState().studyCards).filter(([, card]) => card.manual && (card.deck || 'General') === name);
+    const rows = manual.map(([id, card]) => {
+      const remove = h('button', { type: 'button', class: 'link-btn', 'data-delete-card': id, 'aria-label': `Delete card: ${card.front}` }, 'Delete');
+      remove.addEventListener('click', () => { const undo = deleteCard(id); toast('Card deleted', { actionLabel: 'Undo', duration: 6000, onAction: undo }); });
+      return h('li', {}, h('span', {}, h('strong', {}, card.front), ' ', h('small', {}, card.back.length > 80 ? `${card.back.slice(0, 77)}…` : card.back)), remove);
+    });
+    const removeClass = h('button', { type: 'button', class: 'danger small-btn', 'data-delete-deck': name }, name === 'General' ? 'Empty General' : `Delete ${name}`);
+    removeClass.addEventListener('click', () => confirmDeleteClass(name));
+    return h('details', { class: 'deck-manage' }, h('summary', {}, 'Manage'),
+      ...[rows.length ? h('p', { class: 'field-note' }, 'Cards you added:') : null, rows.length ? h('ul', { class: 'deck-manage-cards' }, rows) : null,
+        h('p', { class: 'field-note' }, 'Cards made from notes go when you delete or edit the note, or hide them in the note’s flashcard panel.'), removeClass].filter(Boolean));
   }
 
   // Set or clear a deck's test date; scheduling and the daily target adapt to it.
