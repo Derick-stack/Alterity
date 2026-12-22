@@ -22,7 +22,7 @@ const later = new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 10);
   ok(/Test in 5 days/.test(await macro.innerText()), 'class row shows the test countdown without opening it');
   ok(await macro.evaluate(el => el.open === true), 'class with a test this week starts open');
   const world = p.locator('.deck', { hasText: 'AP World' });
-  await world.locator('summary').click();
+  await world.locator('summary').first().click();
   ok(await world.locator('input[type=date]').isVisible() && await world.locator('button', { hasText: /Study|Practice/ }).first().isVisible(), 'opening a class shows its date and study buttons');
   await p.locator('#fpanel-study .start-btn').click(); await p.waitForTimeout(200);
   const firstDeck = (await p.locator('#fpanel-study').innerText()).split('\n').map(line => line.trim()).filter(Boolean)[2] || '';

@@ -35,7 +35,7 @@ async function setup(browser, { seed = SEED } = {}) {
     const card = page.locator('[data-music="home"]');
     await card.waitFor();
     const chips = await card.locator('[data-playlist]').allTextContents();
-    ok(['Calm piano', 'Lofi beats', 'Workout', 'Worship'].every(name => chips.some(chip => chip.includes(name))), 'home lists the four renamed built-in playlists', chips.join('|'));
+    ok(['Calm piano', 'Chill', 'Study mix', 'Study mix 2', 'Workout', 'Worship'].every(name => chips.some(chip => chip.includes(name))), 'home lists the built-in playlists', chips.join('|'));
     ok(await card.locator('iframe').count() === 0 && hits.length === 0, 'nothing loads from a music service before a tap');
     ok(await card.locator('[role=group][aria-labelledby]').count() === 1, 'the chips are a labelled group');
     await card.locator('[data-playlist="b-piano"]').click();
@@ -110,12 +110,12 @@ async function setup(browser, { seed = SEED } = {}) {
     ok(/Suggested: Deep work/.test(await fold.locator('.music-note').textContent()), 'Focus suggests the best match');
     const sounds = await page.locator('#sound-pills label').allTextContents();
     ok(['Pink noise', 'White noise', 'Soft drone'].every(name => sounds.some(text => text.includes(name))), 'new built-in sounds are offered', sounds.join('|'));
-    await fold.locator('[data-playlist="b-lofi"]').click();
+    await fold.locator('[data-playlist="b-chill"]').click();
     await fold.locator('iframe').waitFor();
-    ok(await page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')).musicPrefs.pick.focus) === 'b-lofi', 'the last pick on Focus is remembered');
+    ok(await page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')).musicPrefs.pick.focus) === 'b-chill', 'the last pick on Focus is remembered');
     await page.reload();
     await page.locator('details.music-fold > summary').click();
-    ok(/Suggested: Lofi beats/.test(await page.locator('details.music-fold .music-note').textContent()), 'and suggested next time');
+    ok(/Suggested: Chill/.test(await page.locator('details.music-fold .music-note').textContent()), 'and suggested next time');
 
     await page.goto(BASE + 'workouts.html');
     await page.locator('[data-music="workout"]').waitFor({ state: 'attached' }).catch(() => {});
@@ -178,7 +178,7 @@ async function setup(browser, { seed = SEED } = {}) {
     await page.goto(BASE + 'index.html');
     await page.locator('[data-music="home"]').waitFor();
     await ctx.setOffline(true);
-    await page.locator('[data-playlist="b-lofi"]').click();
+    await page.locator('[data-playlist="b-chill"]').click();
     ok(await page.locator('[data-music-offline]').count() === 1 && await page.locator('[data-music="home"] iframe').count() === 0 && hits.length === 0, 'offline shows a message instead of a broken player');
     await ctx.setOffline(false);
     await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('lassitude')); s.hiddenSections = ['music']; localStorage.setItem('lassitude', JSON.stringify(s)); });

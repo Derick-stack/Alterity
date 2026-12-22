@@ -114,7 +114,7 @@ const key = (o = 0) => { const d = new Date(); d.setDate(d.getDate() - o); retur
   ok(/50 kg/.test(await p.textContent('[data-chart="lift"] .chart-value')), 'lift end label shows latest', await p.textContent('[data-chart="lift"] .chart-value'));
   await p.locator('[data-chart="lift"] .chart-mark').first().focus();
   ok(/40 kg/.test(await p.textContent('[data-chart="lift"] .chart-tip')), 'keyboard focus shows tooltip');
-  ok((await p.locator('.chart-table').count()) === 3, 'every chart has a table view');
+  ok((await p.locator('.chart-table').count()) === (await p.locator('[data-chart]').count()), 'every chart has a table view');
   ok(errs.length === 0, 'no errors on progress', errs.join('|'));
   await ctx.close();
 

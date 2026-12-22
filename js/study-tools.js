@@ -9,7 +9,7 @@ import { confirmDialog, h, toast } from './ui.js';
 import { aiError, askCoach, classNotes, isDueNow, runTutor, sureWrongFirst, unitsOf } from './tutor.js';
 import { forgetFact } from './tutor-context.js';
 import { videoSearch } from './mastery.js';
-import { allCards } from './study.js';
+import { allCards, dismissTopic } from './study.js';
 
 const DAY = 864e5;
 const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
@@ -361,8 +361,10 @@ function weakFold(state, root, back, decks) {
   const list = topics.length ? h('ul', { class: 'weak-list' }, ...topics.map(item => {
     const tutor = h('button', { type: 'button', class: 'small' }, 'Tutor me');
     tutor.addEventListener('click', () => runTutor({ root, back, subject: item.deck, topic: item.topic, notes: classNotes(item.deck, item.topic) }));
+    const dismiss = h('button', { type: 'button', class: 'x', 'data-dismiss-topic': item.topic, 'aria-label': `Remove ${item.topic} from weak topics` }, '×');
+    dismiss.addEventListener('click', () => { const undo = dismissTopic(item.deck, item.topic); toast(`${item.topic} removed from weak topics`, { actionLabel: 'Undo', duration: 6000, onAction: undo }); });
     return h('li', {}, h('div', {}, h('strong', {}, item.topic), h('small', {}, `${item.deck} · missed ${item.misses}×`)),
-      h('div', { class: 'unit-actions' }, tutor, h('a', { class: 'btn ghost small', href: videoSearch(item.topic, item.deck), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Video search: ${item.topic}` }, '▶')));
+      h('div', { class: 'unit-actions' }, tutor, h('a', { class: 'btn ghost small', href: videoSearch(item.topic, item.deck), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Video search: ${item.topic}` }, '▶'), dismiss));
   })) : h('p', {}, 'Nothing weak yet. Topics you miss in the tutor, mastery tests and flashcards show up here.');
   // The six classes with the least learned, weakest first.
   const weakest = [...decks].sort((a, b) => a.learned / (a.total || 1) - b.learned / (b.total || 1)).slice(0, 6);

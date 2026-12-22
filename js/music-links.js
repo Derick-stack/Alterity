@@ -9,8 +9,10 @@ export const SERVICES = { spotify: 'Spotify', youtube: 'YouTube', apple: 'Apple 
 /** Built-in playlists (Spotify). Named by sound, so "Study" choices don't overlap. */
 export const BUILT_IN = [
   { id: 'b-piano', service: 'spotify', kind: 'playlist', ref: '37i9dQZF1DX4sWSpwq3LiO', name: 'Calm piano', for: ['focus', 'rest'], builtIn: true, note: 'No lyrics' },
-  { id: 'b-lofi', service: 'spotify', kind: 'playlist', ref: '37i9dQZF1DX8Uebhn9wzrS', name: 'Lofi beats', for: ['focus'], builtIn: true, note: 'No lyrics' },
-  { id: 'b-workout', service: 'spotify', kind: 'playlist', ref: '37i9dQZF1DX76Wlfdnj7AP', name: 'Workout', for: ['workout'], builtIn: true, note: 'Upbeat, may have lyrics' },
+  { id: 'b-chill', service: 'spotify', kind: 'playlist', ref: '6PWIR0OLsmkqvQtadsLW87', name: 'Chill', for: ['focus', 'rest'], builtIn: true, note: 'Has lyrics' },
+  { id: 'b-study', service: 'spotify', kind: 'playlist', ref: '79Wv4yQ5vXS58RJqQUZP3b', name: 'Study mix', for: ['focus'], builtIn: true, note: 'Has lyrics' },
+  { id: 'b-study-2', service: 'spotify', kind: 'playlist', ref: '36IPhRzixWA0sxvvumIZiu', name: 'Study mix 2', for: ['focus'], builtIn: true, note: 'Has lyrics' },
+  { id: 'b-workout', service: 'spotify', kind: 'playlist', ref: '0EfRmgN2SQENiI8U0PwWmK', name: 'Workout', for: ['workout'], builtIn: true, note: 'Upbeat, may have lyrics' },
   { id: 'b-worship', service: 'spotify', kind: 'playlist', ref: '37i9dQZF1DXcfZ6moR6J0P', name: 'Worship', for: ['worship', 'workout', 'rest'], builtIn: true, note: 'Worship songs' }
 ];
 

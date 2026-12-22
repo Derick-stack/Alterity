@@ -640,3 +640,74 @@ test('workout import: keeps the exact exercises, never swaps in a different one'
   assert.deepEqual([store2.workoutPrefs.setRest, store2.workoutPrefs.exerciseRest], [75, 600]);
   assert.deepEqual([normalized({}).workoutPrefs.setRest, normalized({}).workoutPrefs.exerciseRest], [90, 120]);
 });
+
+const goals = await import(new URL('js/goals.js', root));
+const review = await import(new URL('js/year-review.js', root));
+
+test('goals: measurable progress, pace and old goals', () => {
+  const old = normalized({ goals: [{ title: 'Run a 5k', done: false, dueDate: '2027-06-01' }] }).goals[0];
+  assert.equal(old.target, 0, 'old checkbox goals stay checkbox goals');
+  assert.equal(old.id, 'goal-0-Run a 5k', 'the fallback id matches the sync key');
+  assert.equal(goals.percentOf(old), 0);
+  const books = goals.normalizeGoal({ id: 'g1', title: 'Read 24 books', target: 24, unit: 'books', date: '2027-01-01', dueDate: '2027-12-31', log: [{ date: '2027-01-20', amount: 2 }, { date: '2027-03-01', amount: 4 }, { date: 'bad', amount: 9 }] });
+  assert.equal(books.log.length, 2, 'bad log entries are dropped');
+  assert.equal(goals.progressOf(books), 6);
+  assert.equal(goals.percentOf(books), 25);
+  assert.equal(goals.paceOf(books, '2027-03-31').status, 'on-track', '6 books by end of March is on pace for 24');
+  assert.equal(goals.paceOf(books, '2027-07-01').status, 'behind');
+  assert.match(goals.paceOf(books, '2027-07-01').label, /Behind by [\d.]+ books/);
+  assert.equal(goals.paceOf(books, '2027-02-01').status, 'ahead');
+  assert.equal(goals.paceOf({ ...books, log: [{ date: '2027-05-01', amount: 24 }] }, '2027-05-02').status, 'done');
+  assert.equal(goals.percentOf({ ...books, log: [{ date: '2027-05-01', amount: 30 }] }), 100, 'capped at 100%');
+  const steps = goals.normalizeGoal({ title: 'Apply to colleges', steps: [{ text: 'List schools', done: true, quarter: 1 }, { text: 'Essays', quarter: 9 }, { text: '' }] });
+  assert.equal(steps.steps.length, 2);
+  assert.equal(steps.steps[1].quarter, 0, 'an invalid quarter means any time');
+  assert.equal(goals.percentOf(steps), 50, 'checkbox goals use their steps');
+});
+
+test('goals: quarter plan', () => {
+  assert.deepEqual([goals.quarterOf('2027-01-05'), goals.quarterOf('2027-06-30'), goals.quarterOf('2027-12-31')], [1, 2, 4]);
+  assert.equal(goals.quarterEnd(2027, 1), '2027-03-31');
+  assert.equal(goals.planYear('2026-12-22'), 2027, 'in December you plan next year');
+  assert.equal(goals.planYear('2027-03-01'), 2027);
+  const books = goals.normalizeGoal({ id: 'g1', title: 'Read 24 books', target: 24, unit: 'books', date: '2027-01-01', dueDate: '2027-12-31', log: [{ date: '2027-02-01', amount: 7 }], steps: [{ text: 'Get a library card', quarter: 1 }] });
+  const plan = goals.quarterPlan(books, 2027);
+  assert.deepEqual(plan.map(Math.round), [6, 12, 18, 24], 'spread evenly across the year');
+  const year = goals.yearPlan([books, goals.normalizeGoal({ title: 'Old', done: true, date: '2025-01-01' })], 2027, '2027-05-10');
+  assert.deepEqual(year.map(quarter => quarter.when), ['past', 'now', 'ahead', 'ahead']);
+  assert.equal(year[0].items.length, 1, 'finished goals from other years are left out');
+  assert.equal(year[0].items[0].reached, true, '7 by March beats the 6 checkpoint');
+  assert.equal(year[0].items[0].steps[0].text, 'Get a library card');
+  assert.equal(year[3].items[0].dueHere, true);
+  const early = goals.normalizeGoal({ title: '100 workouts', target: 100, date: '2026-06-01', dueDate: '2027-06-30' });
+  const spread = goals.yearPlan([early], 2027, '2027-01-02');
+  assert.deepEqual(spread.map(quarter => quarter.items.length), [1, 1, 0, 0], 'a goal due in Q2 is not listed in Q3 or Q4');
+  assert.ok(Number.isInteger(spread[0].items[0].checkpoint), 'whole-number goals get whole-number checkpoints');
+  assert.match(goals.paceOf({ ...early, log: [{ date: '2026-12-01', amount: 20 }] }, '2026-12-22').label, /^Behind by \d+ $|^Behind by \d+$/);
+  const custom = goals.normalizeGoal({ title: 'Save', target: 1000, plan: [100, 300, 600, 1000] });
+  assert.deepEqual(goals.quarterPlan(custom, 2027), [100, 300, 600, 1000], 'a custom plan wins');
+});
+
+test('year in review counts one year only', () => {
+  const state = normalized({
+    habitLogs: { '2026-03-01': { h1: { status: 'yes' } }, '2026-03-02': { h1: { status: 'yes' }, h2: { status: 'yes' } }, '2026-03-03': { h1: { status: 'no' } }, '2025-12-31': { h1: { status: 'yes' } } },
+    workoutSessions: [{ id: 'w1', title: 'Push', date: '2026-03-03', startedAt: 0, finishedAt: 45 * 60000, exercises: [{ sets: [{}, {}, {}] }] }],
+    focusSessions: [{ id: 'f1', type: 'focus', date: '2026-05-01', focusMinutes: 25 }, { id: 'f2', type: 'break', date: '2026-05-01', focusMinutes: 5 }],
+    prayer: { '2026-04-01': 10, '2025-01-01': 50 },
+    goals: [{ id: 'g', title: 'Read 12 books', done: true, doneAt: '2026-11-01' }],
+    gratitude: [{ id: 'x', date: '2026-02-02', text: 'Family' }]
+  });
+  const result = review.yearReview(state, 2026);
+  assert.equal(result.activeDays, 4, 'three habit/workout days in March plus a focus day in May');
+  assert.equal(result.longestRun, 3);
+  assert.equal(result.bestMonth, 'March');
+  assert.equal(result.habitYes, 3);
+  assert.deepEqual([result.workouts, result.workoutMinutes, result.sets], [1, 45, 3]);
+  assert.deepEqual([result.focusSessions, result.focusMinutes], [1, 25], 'breaks do not count');
+  assert.equal(result.prayerMinutes, 10);
+  assert.deepEqual(result.goalsDone, ['Read 12 books']);
+  assert.equal(result.gratitude, 1);
+  assert.ok(result.highlights.some(text => /3 days in a row/.test(text)));
+  assert.equal(review.yearReview(state, 2025).activeDays, 1);
+  assert.deepEqual(review.reviewYears(state, '2026-12-22').slice(0, 2), [2026, 2025]);
+});
