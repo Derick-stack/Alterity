@@ -6,6 +6,7 @@ let syncing = false;
 let syncTimer = 0;
 let unsubscribe = null;
 let lastSyncSignature = '';
+let stopRefresh = null;
 
 async function getClient() {
   if (!supabaseConfigured) return null;
@@ -67,6 +68,7 @@ async function startAutoSync(userId, client, toast) {
   unsubscribe = null;
   const { subscribe } = await import('./store.js');
   lastSyncSignature = syncSignature(getState());
+  startRefresh(userId, client, toast);
   unsubscribe = subscribe(state => {
     if (syncing || state.accountSync.migratedUserId !== userId || syncSignature(state) === lastSyncSignature) return;
     queueSync(userId, client, toast);
@@ -77,6 +79,80 @@ export function stopAutoSync() {
   unsubscribe?.();
   unsubscribe = null;
   window.clearTimeout(syncTimer);
+  stopRefresh?.();
+  stopRefresh = null;
+}
+
+// ---------- Picking up the other device's changes ----------
+// A phone that resumes the app from the background, or a laptop tab left open, never reloads, so check
+// the cloud when the page comes back into view, when the connection returns, and every 2 minutes while
+// it's on screen. Local changes are sent (and merged) first, so nothing typed here is lost.
+let refreshing = false;
+let lastRefresh = 0;
+const REFRESH_EVERY = 120_000;
+
+/** True while reloading the page would interrupt something: typing, a dialog, music, a running timer or workout. */
+export function pageBusy(doc = document) {
+  const active = doc.activeElement;
+  if (active && (active.matches?.('input, textarea, select, [contenteditable="true"]'))) return true;
+  return Boolean(doc.querySelector('dialog[open], iframe, #timer-card[data-running], #active-workout:not([hidden])'));
+}
+
+function showRemoteChanges(toast, resumed) {
+  if (resumed && !pageBusy()) { window.location.reload(); return; }
+  toast('Updated with changes from your other device.', { actionLabel: 'Refresh', duration: 8000, onAction: () => window.location.reload() });
+}
+
+export async function refreshFromCloud(userId, client, toast, { resumed = false } = {}) {
+  if (syncing || refreshing || !navigator.onLine) return { ok: false, reason: 'busy' };
+  refreshing = true;
+  lastRefresh = Date.now();
+  try {
+    window.clearTimeout(syncTimer);
+    if (syncSignature(getState()) !== lastSyncSignature) {
+      const snapshot = getState();
+      const signature = syncSignature(snapshot);
+      const sent = await uploadState(client, userId, snapshot, true);
+      if (!sent.ok) return sent;
+      lastSyncSignature = signature;
+      update(state => { state.accountSync = { ...state.accountSync, lastSyncedAt: new Date().toISOString(), snapshotHash: signature, syncedKeys: rowKeys(userId, snapshot) }; });
+    }
+    const before = syncSignature(getState());
+    const downloaded = await downloadState(client);
+    if (!downloaded.ok || !downloaded.data) return downloaded;
+    // Something changed here while downloading: send that first, then check again next time.
+    if (syncSignature(getState()) !== before) { queueSync(userId, client, toast); return { ok: false, reason: 'changed' }; }
+    mergeCloudState(downloaded.data, userId);
+    lastSyncSignature = syncSignature(getState());
+    const changed = lastSyncSignature !== before;
+    if (changed) showRemoteChanges(toast, resumed);
+    return { ok: true, changed };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : 'Refresh failed' };
+  } finally {
+    refreshing = false;
+  }
+}
+
+function startRefresh(userId, client, toast) {
+  stopRefresh?.();
+  lastRefresh = Date.now();
+  const onVisible = () => {
+    if (document.visibilityState === 'visible' && Date.now() - lastRefresh > 5_000) void refreshFromCloud(userId, client, toast, { resumed: true });
+  };
+  const onOnline = () => { void refreshFromCloud(userId, client, toast, { resumed: true }); };
+  const timer = window.setInterval(() => {
+    if (document.visibilityState === 'visible' && Date.now() - lastRefresh >= REFRESH_EVERY) void refreshFromCloud(userId, client, toast);
+  }, 15_000);
+  document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('pageshow', onVisible);
+  window.addEventListener('online', onOnline);
+  stopRefresh = () => {
+    window.clearInterval(timer);
+    document.removeEventListener('visibilitychange', onVisible);
+    window.removeEventListener('pageshow', onVisible);
+    window.removeEventListener('online', onOnline);
+  };
 }
 
 function syncSignature(state) {
@@ -194,10 +270,114 @@ function withAccountSettings(state, cloud) {
   return merged;
 }
 
+
+// ---------- Merging the settings row ----------
+// Notes, flashcards and preferences travel in one settings row. Before writing it, read the cloud copy:
+// if another device changed it since this one last synced, combine the two instead of overwriting.
+// "base" is what this device last synced (accountSync.snapshotHash holds that state as JSON).
+export function stableStringify(value) {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  if (value && typeof value === 'object') return `{${Object.keys(value).filter(key => value[key] !== undefined).sort().map(key => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`;
+  return JSON.stringify(value ?? null);
+}
+const same = (a, b) => stableStringify(a) === stableStringify(b);
+const isPlain = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const hasIds = list => list.length > 0 && list.every(item => isPlain(item) && typeof item.id === 'string');
+
+function mergeList(base, local, cloud) {
+  if (hasIds([...local, ...cloud])) {
+    const baseById = new Map((Array.isArray(base) ? base : []).filter(isPlain).map(item => [item.id, item]));
+    const cloudById = new Map(cloud.map(item => [item.id, item]));
+    const localIds = new Set(local.map(item => item.id));
+    const out = [];
+    for (const item of local) {
+      const old = baseById.get(item.id);
+      if (!cloudById.has(item.id)) {
+        // Missing from the cloud: another device deleted it, unless it is new here or changed here since.
+        if (!old || !same(old, item)) out.push(item);
+        continue;
+      }
+      const other = cloudById.get(item.id);
+      const changedHere = !old || !same(old, item);
+      const changedThere = !old || !same(old, other);
+      if (changedHere && changedThere && Number(item.updatedAt) !== Number(other.updatedAt) && Number.isFinite(Number(item.updatedAt)) && Number.isFinite(Number(other.updatedAt))) {
+        out.push(Number(other.updatedAt) > Number(item.updatedAt) ? other : item);
+      } else out.push(mergeValue(old, item, other));
+    }
+    for (const item of cloud) {
+      if (localIds.has(item.id)) continue;
+      const old = baseById.get(item.id);
+      // Only in the cloud: new from another device, unless it was deleted here (and not changed there).
+      if (!old || !same(old, item)) out.push(item);
+    }
+    return out;
+  }
+  const baseKeys = new Set((Array.isArray(base) ? base : []).map(stableStringify));
+  const localKeys = new Set(local.map(stableStringify));
+  const cloudKeys = new Set(cloud.map(stableStringify));
+  const keep = (item, otherSide) => !baseKeys.has(stableStringify(item)) || otherSide.has(stableStringify(item));
+  const out = local.filter(item => keep(item, cloudKeys));
+  cloud.forEach(item => { const key = stableStringify(item); if (!localKeys.has(key) && keep(item, localKeys)) out.push(item); });
+  return out;
+}
+
+/** Three-way merge: what changed on only one side wins; both sides changed merges inside lists and objects. */
+export function mergeValue(base, local, cloud, key = '') {
+  if (cloud === undefined) return local;
+  if (local === undefined) return cloud;
+  if (same(local, cloud)) return local;
+  if (base !== undefined && same(local, base)) return cloud;
+  if (base !== undefined && same(cloud, base)) return local;
+  if (key === 'xp' && [base, local, cloud].every(value => Number.isFinite(Number(value)))) return Math.max(0, Number(local) + Number(cloud) - Number(base));
+  if (Array.isArray(local) && Array.isArray(cloud)) return mergeList(base, local, cloud);
+  if (isPlain(local) && isPlain(cloud)) {
+    const old = isPlain(base) ? base : {};
+    const out = {};
+    new Set([...Object.keys(local), ...Object.keys(cloud)]).forEach(name => {
+      const inLocal = name in local;
+      const inCloud = name in cloud;
+      // Deleted on one side and untouched on the other: stays deleted.
+      if (!inLocal && name in old && same(cloud[name], old[name])) return;
+      if (!inCloud && name in old && same(local[name], old[name])) return;
+      const value = mergeValue(old[name], local[name], cloud[name]);
+      if (value !== undefined) out[name] = value;
+    });
+    return out;
+  }
+  return local;
+}
+
+/** Combines this device's settings with the cloud's, given what this device last synced. */
+export function mergeSettings(base, local, cloud) {
+  const out = {};
+  new Set([...Object.keys(local || {}), ...Object.keys(cloud || {})]).forEach(key => {
+    const value = mergeValue(base?.[key], local?.[key], cloud?.[key], key);
+    if (value !== undefined) out[key] = value;
+  });
+  return out;
+}
+
+function syncedBase(state) {
+  try { return state.accountSync?.snapshotHash ? JSON.parse(state.accountSync.snapshotHash) : null; } catch { return null; }
+}
+
 async function uploadState(client, userId, state, prune = false) {
   syncing = true;
   try {
     const rows = buildRows(userId, state);
+    if (prune) {
+      const { data: cloudRows, error: readError } = await client.from('settings').select('data').eq('user_id', userId);
+      if (readError) return { ok: false, message: readError.message };
+      const cloud = cloudRows?.[0]?.data;
+      const base = syncedBase(state);
+      const baseSettings = base ? buildRows(userId, { ...state, ...base }).settings[0].data : null;
+      if (cloud && !same(cloud, baseSettings ?? {}) && !same(cloud, rows.settings[0].data)) {
+        const merged = mergeSettings(baseSettings, rows.settings[0].data, cloud);
+        rows.settings[0].data = merged;
+        // Show the combined result here too (the store re-checks every field as it loads).
+        update(draft => { Object.keys(merged).forEach(key => { if (key in draft && key !== 'accountSync') draft[key] = merged[key]; }); });
+      }
+    }
     for (const [table, data] of Object.entries(rows)) {
       const { error } = await upsertRows(client, table, data, conflictKeys[table]);
       if (error) return { ok: false, message: error.message };

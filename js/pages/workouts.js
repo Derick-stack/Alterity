@@ -245,28 +245,29 @@ export function initWorkouts() {
     draft.exercises.forEach((item, index) => {
       const exercise = library.find(entry => entry.id === item.id);
       const row = h('li', { class: 'routine-exercise', draggable: true });
-      const title = h('div', { class: 'routine-exercise-title' }, h('strong', {}, exercise?.name || item.name || item.id), h('small', {}, `${item.section ? `${item.section} · ` : ''}${exercise ? `${exercise.muscle} · ${exercise.equipment}` : 'Your own exercise'}`));
+      const title = h('div', { class: 'routine-exercise-title' }, h('strong', {}, item.name || exercise?.name || item.id), h('small', {}, `${item.section ? `${item.section} · ` : ''}${exercise ? `${exercise.muscle} · ${exercise.equipment}` : 'Your own exercise'}`));
       const controls = h('div', { class: 'routine-exercise-controls' });
       for (const [key, label, type, min, max] of [['sets', 'Sets', 'number', 1, 20], ['reps', 'Target', 'number', 1, 300], ['weight', `Weight (${weightUnit()})`, 'number', 0, 2000], ['rest', 'Rest seconds', 'number', 0, 900]]) {
         const isWeight = key === 'weight';
-        const input = h('input', { type, min, max, step: isWeight ? '0.5' : '1', value: isWeight ? toDisplayWeight(item.weight) : item[key], 'aria-label': `${label} for ${exercise?.name || item.name || item.id}` });
+        const input = h('input', { type, min, max, step: isWeight ? '0.5' : '1', value: isWeight ? toDisplayWeight(item.weight) : item[key], 'aria-label': `${label} for ${item.name || exercise?.name || item.id}` });
         input.addEventListener('change', () => {
           const value = Math.max(Number(min), Number(input.value) || 0);
           item[key] = isWeight ? fromDisplayWeight(value) : value;
           input.value = String(isWeight ? toDisplayWeight(item.weight) : item[key]);
           $('#routine-status').textContent = 'Unsaved changes.';
         });
-        controls.append(h('label', {}, h('span', {}, label), input));
+        // Rep exercises use the rest set during the workout (1:30 between sets by default); only timed intervals keep their own.
+        controls.append(key === 'rest' ? h('label', { 'data-rest-field': '', hidden: item.unit !== 'seconds' }, h('span', {}, 'Rest seconds'), input) : h('label', {}, h('span', {}, label), input));
       }
-      const unit = h('select', { 'aria-label': `Target unit for ${exercise?.name || item.name || item.id}` }, [h('option', { value: 'reps', selected: (item.unit || 'reps') === 'reps' }, 'Reps'), h('option', { value: 'seconds', selected: item.unit === 'seconds' }, 'Seconds')]);
-      unit.addEventListener('change', () => { item.unit = unit.value; $('#routine-status').textContent = 'Unsaved changes.'; });
+      const unit = h('select', { 'aria-label': `Target unit for ${item.name || exercise?.name || item.id}` }, [h('option', { value: 'reps', selected: (item.unit || 'reps') === 'reps' }, 'Reps'), h('option', { value: 'seconds', selected: item.unit === 'seconds' }, 'Seconds')]);
+      unit.addEventListener('change', () => { item.unit = unit.value; controls.querySelector('[data-rest-field]').hidden = unit.value !== 'seconds'; $('#routine-status').textContent = 'Unsaved changes.'; });
       controls.append(h('label', {}, h('span', {}, 'Target unit'), unit));
-      const note = h('input', { type: 'text', maxlength: '120', value: item.notes, placeholder: 'Optional notes', 'aria-label': `Notes for ${exercise?.name || item.name || item.id}` });
+      const note = h('input', { type: 'text', maxlength: '120', value: item.notes, placeholder: 'Optional notes', 'aria-label': `Notes for ${item.name || exercise?.name || item.id}` });
       note.addEventListener('input', () => { item.notes = note.value; $('#routine-status').textContent = 'Unsaved changes.'; });
       controls.append(h('label', { class: 'exercise-note' }, h('span', {}, 'Notes'), note));
-      const moveUp = h('button', { type: 'button', class: 'ghost', disabled: index === 0, 'aria-label': `Move ${exercise?.name || item.name || item.id} up` }, 'Move up');
-      const moveDown = h('button', { type: 'button', class: 'ghost', disabled: index === draft.exercises.length - 1, 'aria-label': `Move ${exercise?.name || item.name || item.id} down` }, 'Move down');
-      const remove = h('button', { type: 'button', class: 'x', 'aria-label': `Remove ${exercise?.name || item.name || item.id}` }, '×');
+      const moveUp = h('button', { type: 'button', class: 'ghost', disabled: index === 0, 'aria-label': `Move ${item.name || exercise?.name || item.id} up` }, 'Move up');
+      const moveDown = h('button', { type: 'button', class: 'ghost', disabled: index === draft.exercises.length - 1, 'aria-label': `Move ${item.name || exercise?.name || item.id} down` }, 'Move down');
+      const remove = h('button', { type: 'button', class: 'x', 'aria-label': `Remove ${item.name || exercise?.name || item.id}` }, '×');
       moveUp.addEventListener('click', () => moveExercise(index, index - 1));
       moveDown.addEventListener('click', () => moveExercise(index, index + 1));
       remove.addEventListener('click', () => { draft.exercises.splice(index, 1); renderRoutineExercises(); });
@@ -372,14 +373,22 @@ export function initWorkouts() {
     stage.replaceChildren();
     const previousText = prior?.sets?.length ? `Last time (${previous.date}): ${prior.sets.map(formatSet).join(', ')}` : 'No previous sets logged for this exercise.';
     const cues = formCues(exercise || { id: entry.id, name: entry.name });
-    stage.append(...[h('p', { class: 'eyebrow' }, `${entry.section ? `${entry.section} · ` : ''}Exercise ${activeRun.index + 1} of ${activeRun.exercises.length}`), h('h3', {}, exercise?.name || entry.name || entry.id), h('p', {}, exercise?.instructions || ''),
+    stage.append(...[h('p', { class: 'eyebrow' }, `${entry.section ? `${entry.section} · ` : ''}Exercise ${activeRun.index + 1} of ${activeRun.exercises.length}`), h('h3', {}, entry.name || exercise?.name || entry.id), h('p', {}, exercise?.instructions || ''),
       cues.length ? h('details', { class: 'form-cue-box', open: activeRun.index === 0 && !entry.sets.length }, h('summary', {}, 'Form cues'), h('ul', { class: 'form-cues' }, cues.map(cue => h('li', {}, cue)))) : null,
       h('p', { class: 'previous-set' }, previousText), h('p', {}, `Set ${entry.sets.length + 1} of ${entry.plannedSets} · Target ${entry.reps} ${entry.unit === 'seconds' ? 'seconds' : 'reps'}`)].filter(Boolean));
     const sound = h('input', { type: 'checkbox', checked: getState().workoutPrefs.sound });
     const vibration = h('input', { type: 'checkbox', checked: getState().workoutPrefs.vibration });
     sound.addEventListener('change', () => update(state => { state.workoutPrefs.sound = sound.checked; }));
     vibration.addEventListener('change', () => update(state => { state.workoutPrefs.vibration = vibration.checked; }));
-    stage.append(h('div', { class: 'session-options' }, h('label', { class: 'choice' }, sound, h('span', {}, 'Rest sound')), h('label', { class: 'choice' }, vibration, h('span', {}, 'Vibrate'))));
+    const restChoice = (key, label, options) => {
+      const select = h('select', { 'data-rest-pref': key, 'aria-label': label }, options.map(value => h('option', { value: String(value), selected: getState().workoutPrefs[key] === value }, value ? formatClock(value).replace(/^0/, '') : 'None')));
+      if (!options.includes(getState().workoutPrefs[key])) select.prepend(h('option', { value: String(getState().workoutPrefs[key]), selected: true }, formatClock(getState().workoutPrefs[key]).replace(/^0/, '')));
+      select.addEventListener('change', () => update(state => { state.workoutPrefs[key] = Number(select.value); }));
+      return h('label', { class: 'rest-choice' }, h('span', {}, label), select);
+    };
+    stage.append(h('div', { class: 'session-options' }, h('label', { class: 'choice' }, sound, h('span', {}, 'Rest sound')), h('label', { class: 'choice' }, vibration, h('span', {}, 'Vibrate')),
+      restChoice('setRest', 'Rest between sets', [0, 30, 45, 60, 75, 90, 120, 150, 180]),
+      restChoice('exerciseRest', 'Rest between exercises', [0, 60, 90, 120, 150, 180, 240])));
     if (entry.sets.length < entry.plannedSets) {
       const form = h('form', { class: 'set-log-form' });
       // Start from what was done in the same set last time, so progress is one small change away.
@@ -393,7 +402,11 @@ export function initWorkouts() {
         const weightValue = fromDisplayWeight(weight.value);
         if (repsValue < 1 || !Number.isFinite(weightValue) || weightValue < 0) return;
         entry.sets.push({ reps: repsValue, weight: weightValue, unit: entry.unit || 'reps', completedAt: Date.now() });
-        if (entry.sets.length < entry.plannedSets) startRest(entry.rest);
+        const prefs = getState().workoutPrefs;
+        const last = activeRun.index === activeRun.exercises.length - 1;
+        if (entry.sets.length < entry.plannedSets) startRest(entry.unit === 'seconds' ? entry.rest : prefs.setRest);
+        // Last set done: rest before the next exercise, then move on to it.
+        else if (!last && prefs.exerciseRest > 0) startRest(prefs.exerciseRest, { next: activeRun.exercises[activeRun.index + 1] });
         else renderSessionStage();
       });
       stage.append(form);
@@ -407,18 +420,21 @@ export function initWorkouts() {
     }
   }
 
-  function startRest(seconds) {
+  function startRest(seconds, { next = null } = {}) {
     window.clearInterval(restTimer);
     const stage = $('#session-stage');
+    if (!seconds) { if (next) activeRun.index += 1; renderSessionStage(); return; }
     let time = h('div', { class: 'time', role: 'timer', 'aria-live': 'polite' }, formatClock(seconds));
-    const skip = h('button', { type: 'button', class: 'ghost' }, 'Skip rest');
-    const stopRest = () => { window.clearInterval(restTimer); restTimer = null; playRestCue(); renderSessionStage(); };
+    const skip = h('button', { type: 'button', class: 'ghost', 'data-skip-rest': '' }, next ? 'Start next exercise' : 'Skip rest');
+    const stopRest = () => { window.clearInterval(restTimer); restTimer = null; playRestCue(); if (next) activeRun.index += 1; renderSessionStage(); };
     skip.addEventListener('click', stopRest);
-    stage.replaceChildren(h('h3', {}, 'Rest'), time, h('p', {}, 'Take a comfortable recovery break.'), skip);
+    const nextName = next ? next.name || library.find(item => item.id === next.id)?.name || next.id : '';
+    stage.replaceChildren(h('h3', {}, next ? 'Rest before the next exercise' : 'Rest between sets'), time,
+      h('p', { 'data-rest-next': '' }, next ? `Up next: ${nextName}.` : 'Take a comfortable recovery break.'), skip);
     restEndsAt = Date.now() + seconds * 1000;
     restTimer = window.setInterval(() => {
       const left = Math.max(0, Math.ceil((restEndsAt - Date.now()) / 1000));
-      time.textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+      time.textContent = formatClock(left);
       if (!left) stopRest();
     }, 250);
     if (getState().workoutPrefs.vibration && navigator.vibrate) navigator.vibrate(40);
@@ -459,7 +475,7 @@ export function initWorkouts() {
     if (!activeRun) return;
     window.clearInterval(restTimer);
     const finishedAt = Date.now();
-    const exerciseEntries = activeRun.exercises.filter(item => item.sets.length).map(item => ({ id: item.id, name: library.find(exercise => exercise.id === item.id)?.name || item.name || item.id, muscle: library.find(exercise => exercise.id === item.id)?.muscle || 'Other', unit: item.unit || 'reps', sets: item.sets }));
+    const exerciseEntries = activeRun.exercises.filter(item => item.sets.length).map(item => ({ id: item.id, name: item.name || library.find(exercise => exercise.id === item.id)?.name || item.id, muscle: library.find(exercise => exercise.id === item.id)?.muscle || 'Other', unit: item.unit || 'reps', sets: item.sets }));
     const volume = exerciseEntries.reduce((sum, exercise) => sum + exercise.sets.reduce((subtotal, set) => subtotal + set.reps * set.weight, 0), 0);
     const prs = exerciseEntries.filter(exercise => {
       const previous = bestSet(getState().workoutSessions.flatMap(session => session.exercises || []).filter(item => item.id === exercise.id).flatMap(item => item.sets || []));

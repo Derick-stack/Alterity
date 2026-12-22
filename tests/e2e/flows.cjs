@@ -29,7 +29,7 @@ const ok = (label, cond, extra = '') => console.log(`${cond ? 'PASS' : 'FAIL'} $
   ok('Workouts: no stray null', !/\bnull\b/.test(stageText));
   // log every set of every exercise quickly
   for (let guard = 0; guard < 40; guard++) {
-    if (await page.isVisible('text=Skip rest')) { await page.click('text=Skip rest'); continue; }
+    if (await page.isVisible('[data-skip-rest]')) { await page.click('[data-skip-rest]'); continue; }
     if (await page.isVisible('.set-log-form button')) { await page.click('.set-log-form button'); await page.waitForTimeout(60); continue; }
     if (await page.isVisible('text=Finish workout')) { await page.click('text=Finish workout'); break; }
     if (await page.isVisible('text=Next exercise')) { await page.click('text=Next exercise'); continue; }
