@@ -32,7 +32,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
   const form = $('#coach-form');
   let history = loadHistory();
 
-  const name = item => getLibrary().find(entry => entry.id === item.id)?.name || item.name || item.id;
+  const name = item => item.name || getLibrary().find(entry => entry.id === item.id)?.name || item.id;
   const activeRoutines = () => getState().workoutRoutines.filter(routine => routine.active !== false && routine.exercises.length);
   const prescription = item => `${item.sets} × ${item.repRange || item.reps}${item.unit === 'seconds' ? ' sec' : ''}`;
   const restLabel = seconds => seconds >= 60 ? `${Math.round(seconds / 30) / 2} min` : `${seconds} sec`;

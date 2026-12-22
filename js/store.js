@@ -9,6 +9,9 @@ export const DAILY_AREAS = ['faith', 'fitness', 'focus', 'study'];
 export const HIDEABLE = ['music', 'calendar', 'future', 'challenge', 'motivation', 'partners', 'groups'];
 export const THEMES = ['midnight', 'emerald', 'royal', 'ocean', 'sunset', 'rose', 'violet'];
 
+// Rest timer lengths in seconds: whole numbers from 0 (no rest) to 10 minutes.
+const restSeconds = (value, fallback) => { const number = Number.parseInt(value, 10); return Number.isFinite(number) ? Math.max(0, Math.min(600, number)) : fallback; };
+
 const defaults = () => ({
   schemaVersion: SCHEMA_VERSION,
   name: '',
@@ -40,7 +43,7 @@ const defaults = () => ({
   workoutRoutines: [],
   workoutSessions: [],
   workoutPosts: [],
-  workoutPrefs: { sound: false, vibration: false, equipment: 'bodyweight', unit: 'kg', warmUp: true, autoHabit: true },
+  workoutPrefs: { sound: false, vibration: false, equipment: 'bodyweight', unit: 'kg', warmUp: true, autoHabit: true, setRest: 90, exerciseRest: 120 },
   devotionalRead: {},
   prayer: {},
   faithPlan: { planId: '', startDate: '', completedDays: [] },
@@ -259,7 +262,7 @@ function migrate(value) {
     };
   });
   const workoutPrefs = { ...defaults().workoutPrefs, ...objectOrEmpty(next.workoutPrefs) };
-  next.workoutPrefs = { sound: Boolean(workoutPrefs.sound), vibration: Boolean(workoutPrefs.vibration), equipment: ['gym', 'dumbbells', 'bodyweight'].includes(workoutPrefs.equipment) ? workoutPrefs.equipment : 'bodyweight', unit: workoutPrefs.unit === 'lb' ? 'lb' : 'kg', warmUp: workoutPrefs.warmUp !== false, autoHabit: workoutPrefs.autoHabit !== false };
+  next.workoutPrefs = { sound: Boolean(workoutPrefs.sound), vibration: Boolean(workoutPrefs.vibration), equipment: ['gym', 'dumbbells', 'bodyweight'].includes(workoutPrefs.equipment) ? workoutPrefs.equipment : 'bodyweight', unit: workoutPrefs.unit === 'lb' ? 'lb' : 'kg', warmUp: workoutPrefs.warmUp !== false, autoHabit: workoutPrefs.autoHabit !== false, setRest: restSeconds(workoutPrefs.setRest, 90), exerciseRest: restSeconds(workoutPrefs.exerciseRest, 120) };
   next.devotionalRead = objectOrEmpty(next.devotionalRead);
   next.prayer = objectOrEmpty(next.prayer);
   next.faithPlan = { ...defaults().faithPlan, ...objectOrEmpty(next.faithPlan), completedDays: arrayOrEmpty(next.faithPlan?.completedDays) };

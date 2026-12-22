@@ -17,7 +17,7 @@ const DAY_PATTERN = /^(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday
 const DAY_INDEX = { sun: 0, mon: 1, tue: 2, tues: 2, wed: 3, thu: 4, thur: 4, thurs: 4, fri: 5, sat: 6 };
 const REST_WORDS = /\b(rest|off|recovery|recover|no training|day off)\b/i;
 const SYNONYMS = [
-  [/\bdb\b/g, 'dumbbell'], [/\bbb\b/g, 'barbell'], [/\bkb\b/g, 'kettlebell'], [/\bohp\b/g, 'overhead press'],
+  [/\bone[ -]arm(?:ed)?\b/g, 'single arm'], [/\bone[ -]leg(?:ged)?\b/g, 'single leg'], [/\bdb\b/g, 'dumbbell'], [/\bbb\b/g, 'barbell'], [/\bkb\b/g, 'kettlebell'], [/\bohp\b/g, 'overhead press'],
   [/\brdls?\b/g, 'romanian deadlift'], [/\bpull[ -]?ups?\b/g, 'pull-up'], [/\bchin[ -]?ups?\b/g, 'chin-up'], [/\bpush[ -]?ups?\b/g, 'push-up'],
   [/\bskull ?crushers?\b/g, 'lying triceps extension'], [/\bflyes\b/g, 'fly'], [/\bflies\b/g, 'fly'], [/\btricep\b/g, 'triceps'],
   [/\bbench\b(?! dip)(?!.*press)/g, 'bench press'], [/\blat pull ?downs?\b/g, 'lat pulldown'], [/\bpulldowns?\b/g, 'pulldown'],
@@ -34,20 +34,35 @@ const normalize = name => {
   return text.replace(/-/g, ' ').split(/\s+/).filter(Boolean).map(word => word.length <= 3 ? word : /(?:sses|ches|shes|xes)$/.test(word) ? word.slice(0, -2) : word.endsWith('ies') ? `${word.slice(0, -3)}y` : /[^s]s$/.test(word) ? word.slice(0, -1) : word);
 };
 
-/** Finds the closest library exercise for a free-typed name, or null. */
-export function matchExercise(name, library) {
+// Words that change which exercise it is. A pasted "Dumbbell reverse fly" is not a "Dumbbell chest fly",
+// and "Dumbbell bent-over rows" is not a barbell row, so with strict matching every one of these words in
+// the pasted name must also be in the library name (and the library may add only harmless ones).
+const EQUIPMENT_WORDS = { dumbbell: 'Dumbbell', barbell: 'Barbell', kettlebell: 'Kettlebell', cable: 'Cable', machine: 'Machine', band: 'Band', smith: 'Machine' };
+const MODIFIERS = new Set(['reverse', 'rear', 'front', 'lateral', 'incline', 'decline', 'chest', 'overhead', 'hammer', 'close', 'wide', 'narrow', 'diamond', 'side', 'romanian', 'bulgarian', 'goblet', 'sumo', 'single', 'sliding', 'hanging', 'bent', 'floor', 'split', 'jump', 'jumping', 'towel', 'russian', 'bicycle', 'mountain', 'spider', 'preacher', 'concentration', 'zottman', 'pike', 'archer', 'decline', 'clap', 'nordic', 'glute', 'hip', 'calf', 'leg', 'arm', 'deficit', 'pause', 'tempo', 'isometric', ...Object.keys(EQUIPMENT_WORDS)]);
+const HARMLESS_EXTRAS = new Set(['bent', 'over', 'seated', 'standing', 'lying', 'supine', 'prone', 'half', 'kneeling', 'alternating', 'forearm', 'bodyweight', 'basic', 'classic', 'dumbbell', 'triceps', 'biceps']);
+
+/** Finds the closest library exercise for a free-typed name, or null. With strict, it never swaps in a different exercise. */
+export function matchExercise(name, library, { strict = false } = {}) {
   const words = normalize(name);
   if (!words.length) return null;
   let best = null;
   let bestScore = 0;
+  const named = words.filter(word => EQUIPMENT_WORDS[word]).map(word => EQUIPMENT_WORDS[word]);
   library.forEach(exercise => {
     const target = normalize(exercise.name);
     const shared = words.filter(word => target.includes(word)).length;
     if (!shared) return;
+    if (strict) {
+      if (words.some(word => MODIFIERS.has(word) && !target.includes(word))) return;
+      if (target.some(word => MODIFIERS.has(word) && !words.includes(word) && !HARMLESS_EXTRAS.has(word))) return;
+      if (named.length && !named.includes(exercise.equipment)) return;
+      // Every main word of the pasted name has to be there ("Sliding leg curls" ≠ "Lying hamstring curl").
+      if (words.filter(word => !HARMLESS_EXTRAS.has(word)).some(word => !target.includes(word))) return;
+    }
     const score = shared / (new Set([...words, ...target]).size) + (target.join(' ') === words.join(' ') ? 1 : 0) + (exercise.equipment === 'Bodyweight' || exercise.equipment === 'Barbell' ? 0.01 : 0);
     if (score > bestScore) { bestScore = score; best = exercise; }
   });
-  return bestScore >= 0.45 ? best : null;
+  return bestScore >= (strict ? 0.34 : 0.45) ? best : null;
 }
 
 function parsePrescription(text) {
@@ -62,7 +77,8 @@ function parsePrescription(text) {
     const reps = text.match(/(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\s*(reps?|rep|s|sec|seconds|min|minutes)\b/i);
     if (reps) {
       result.sets = 1;
-      result.reps = Number(reps[1]);
+      result.reps = reps[2] ? Math.round((Number(reps[1]) + Number(reps[2])) / 2) : Number(reps[1]);
+      if (reps[2] && !/^(s|sec|seconds|min|minutes)$/i.test(reps[3])) result.repRange = `${reps[1]}–${reps[2]}`;
       if (/^(s|sec|seconds)$/i.test(reps[3])) result.unit = 'seconds';
       if (/^min/i.test(reps[3])) { result.unit = 'seconds'; result.reps *= 60; }
     }
@@ -87,14 +103,16 @@ const stripPrescription = line => line
   .replace(/\d{1,2}\s*sets?\s*(?:of|x)?\s*\d{1,3}(?:\s*[-–]\s*\d{1,3})?\s*(?:reps?|s|sec|secs|seconds|min|mins|minutes)?/gi, ' ')
   .replace(/\d{1,3}(?:\s*[-–]\s*\d{1,3})?\s*(?:reps?|s|sec|secs|seconds|m|min|mins|minutes)\b/gi, ' ')
   .replace(/\brest\b.*$/i, ' ')
+  .replace(/\/\s*(?:leg|side|arm)\b/gi, ' ')
   .replace(/\b(?:each|per)\s+(?:leg|side|arm)\b/gi, ' ')
+  .replace(/\beach\s*$/i, ' ')
   .replace(/(?:^|\s)[-–:—,]+(?=\s|$)|[-–:—,]+$/g, ' ')
   .replace(/\s+/g, ' ')
   .trim();
 const LIST_MARKER = /^\s*(?:[-*•▪◦]|\d+[.)]|[a-z][.)])\s+/i;
 
 // Section headings inside one day: "Abs", "**Core**", "Triceps:", "Superset A", "Finisher", "Warm-up".
-const SECTION_HEADING = /^(?:abs?|abdominals?|core|chest|pecs?|back|lats?|biceps?|triceps?|arms?|shoulders?|delts?|traps?|legs?|quads?|quadriceps|hamstrings?|glutes?|calves|calf|forearms?|cardio|conditioning|hiit|mobility|stretch(?:ing)?|warm[ -]?ups?|cool[ -]?downs?|finishers?|accessor(?:y|ies)|supersets?|circuits?|giant sets?|main lifts?|strength|power|upper(?: body)?|lower(?: body)?|full body|push|pull)(?:\s+(?:work|section|finisher|block|circuit|superset|[a-z0-9]))*$/i;
+const SECTION_HEADING = /^(?:abs?|abdominals?|obliques?|core|chest|pecs?|back|lats?|biceps?|triceps?|arms?|shoulders?|delts?|traps?|legs?|quads?|quadriceps|hamstrings?|glutes?|calves|calf|forearms?|cardio|conditioning|hiit|mobility|stretch(?:ing)?|warm[ -]?ups?|cool[ -]?downs?|finishers?|accessor(?:y|ies)|supersets?|circuits?|giant sets?|main lifts?|strength|power|upper(?: body)?|lower(?: body)?|full body|push|pull)(?:\s+(?:work|section|finisher|block|circuit|superset|[a-z0-9]))*$/i;
 const cleanHeading = text => text.replace(/[*_]/g, '').replace(/[:\-–—]+\s*$/, '').trim();
 const titleCase = text => text.replace(/\b([a-z])/g, char => char.toUpperCase());
 
@@ -120,7 +138,8 @@ export function parseRoutineText(text, library) {
     const dayMatch = content.match(DAY_PATTERN);
     const hasPrescription = /\d\s*[x×*]\s*\d|\d+\s*(?:sets?|reps?)\b|\d+\s*(?:s|sec|secs|seconds|min|mins|minutes)\b/i.test(content);
     const heading = cleanHeading(content);
-    if (current?.fromDay && !dayMatch && !hasPrescription && SECTION_HEADING.test(heading)) {
+    const isSection = SECTION_HEADING.test(heading) || (/[\/&+]/.test(heading) && heading.split(/\s*[\/&+]\s*/).every(part => SECTION_HEADING.test(part)));
+    if (current?.fromDay && !dayMatch && !hasPrescription && isSection) {
       section = titleCase(heading.toLowerCase());
       if (!current.sections.includes(section)) current.sections.push(section);
       continue;
@@ -143,6 +162,9 @@ export function parseRoutineText(text, library) {
     }
     // Before any day or heading, only keep lines that clearly are exercises (skips titles like "my gym plan").
     if (!current && !hasPrescription && !matchExercise(stripPrescription(content), library)) continue;
+    // Coaching notes inside a day ("Keep this one lighter.", "Don't turn cardio into a contest 👍") aren't exercises.
+    const sentence = /[.!?]$/.test(content) || /\p{Extended_Pictographic}/u.test(content) || content.split(/\s+/).length > 7;
+    if (!hasPrescription && sentence) continue;
     if (!current) startBlock('My workout');
     current.lines.push({ text: content, section });
   }
@@ -152,20 +174,21 @@ export function parseRoutineText(text, library) {
       const name = stripPrescription(line);
       if (!name || name.length < 3 || /^(warm ?up|cool ?down|notes?|stretch(ing)?)$/i.test(name) || /^\d/.test(name)) return null;
       const prescription = parsePrescription(line);
-      let match = matchExercise(name, library);
+      let match = matchExercise(name, library, { strict: true });
       // A load means it isn't the bodyweight version ("Squats 5x5 @ 100kg" → barbell squat).
-      if (match?.equipment === 'Bodyweight' && prescription.weight) match = matchExercise(`barbell ${name}`, library) || matchExercise(`dumbbell ${name}`, library) || match;
+      if (match?.equipment === 'Bodyweight' && prescription.weight) match = matchExercise(`barbell ${name}`, library, { strict: true }) || matchExercise(`dumbbell ${name}`, library, { strict: true }) || match;
       if (!match) unmatched.push(name);
       const isTimed = prescription.unit === 'seconds' || (match && /plank|hold|walk|bike|rower|elliptical|jump rope|wall sit/i.test(match.name) && !prescription.reps);
       return {
         id: match ? match.id : `custom-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`,
-        name: match ? match.name : name.replace(/^\w/, char => char.toUpperCase()),
+        // Always the name as the person wrote it; the library match only adds instructions and muscles.
+        name: name.replace(/^optional:\s*(.+)$/i, '$1 (optional)').replace(/^\w/, char => char.toUpperCase()),
         sets: prescription.sets || 3,
         reps: prescription.reps || (isTimed ? 30 : 10),
         repRange: prescription.repRange || '',
         unit: isTimed ? 'seconds' : 'reps',
         weight: prescription.weight || 0,
-        rest: prescription.rest ?? (isTimed ? 30 : (prescription.reps || 10) <= 6 ? 150 : (prescription.reps || 10) <= 10 ? 90 : 60),
+        rest: prescription.rest ?? (isTimed ? 30 : 90),
         notes: '',
         section: lineSection || ''
       };

@@ -611,3 +611,32 @@ test('sync: two devices editing the same settings row are merged, not overwritte
   assert.equal(sync.pageBusy({ activeElement: null, querySelector: () => ({}) }), true, 'a dialog, player or running timer blocks it too');
   delete globalThis.document;
 });
+
+test('workout import: keeps the exact exercises, never swaps in a different one', () => {
+  const plan = [
+    'MONDAY — BACK + BICEPS + ABS', '', 'Back', '', 'One-arm dumbbell rows — 4×10–15 each arm', 'Dumbbell bent-over rows — 3×10–15', 'Dumbbell reverse fly — 3×12–15',
+    '', 'Abs', 'Plank — 3×45–60 sec', '', 'WEDNESDAY — CORE + CARDIO', 'Cardio', '15–25 min brisk walking, jogging, cycling, or a sport',
+    'You don’t need to turn cardio into an exhaustion contest. 👍', '', 'THURSDAY — SHOULDERS + ARMS', 'Alternating dumbbell curls — 3×10–15 each',
+    'FRIDAY — LEGS + CORE', 'Hamstrings', 'Sliding leg curls — 3×10–15', 'Dumbbell glute bridges — 3×12–20',
+    'SATURDAY — FULL BODY + MOBILITY', 'Keep this one lighter.', 'Obliques/core', 'Side plank — 2×45 sec each side', 'Mobility', 'Hip-flexor stretch — 30 sec/side', 'Optional: 15–20 min easy walking/sports',
+    'SUNDAY — REST 💤', 'Rest completely or do an easy walk/stretch.'
+  ].join('\n');
+  const { routines, restDays } = parseRoutineText(plan, library);
+  const all = routines.flatMap(routine => routine.exercises);
+  const byName = name => all.find(item => item.name === name);
+  const linked = name => library.find(item => item.id === byName(name)?.id)?.name || '(own)';
+  assert.deepEqual(all.map(item => item.name), ['One-arm dumbbell rows', 'Dumbbell bent-over rows', 'Dumbbell reverse fly', 'Plank', 'Brisk walking, jogging, cycling, or a sport', 'Alternating dumbbell curls', 'Sliding leg curls', 'Dumbbell glute bridges', 'Side plank', 'Hip-flexor stretch', 'Easy walking/sports (optional)'], 'names exactly as written; notes are not exercises');
+  assert.equal(linked('Dumbbell bent-over rows'), '(own)', 'not turned into a barbell row');
+  assert.equal(linked('Dumbbell reverse fly'), '(own)', 'not turned into a chest fly');
+  assert.equal(linked('Sliding leg curls'), '(own)', 'not turned into a lying hamstring curl');
+  assert.equal(linked('One-arm dumbbell rows'), 'Single-arm dumbbell row', 'a true match still links for instructions');
+  assert.deepEqual([byName('One-arm dumbbell rows').sets, byName('One-arm dumbbell rows').repRange], [4, '10–15']);
+  assert.deepEqual([byName('Plank').unit, byName('Plank').reps], ['seconds', 53]);
+  assert.equal(byName('Brisk walking, jogging, cycling, or a sport').reps, 1200, '15–25 min → 20 minutes');
+  assert.equal(byName('Side plank').section, 'Obliques/Core');
+  assert.equal(byName('Dumbbell reverse fly').rest, 90, 'rest between sets defaults to 1:30');
+  assert.deepEqual(restDays, [0]);
+  const store2 = normalized({ workoutPrefs: { setRest: '75', exerciseRest: 9999 } });
+  assert.deepEqual([store2.workoutPrefs.setRest, store2.workoutPrefs.exerciseRest], [75, 600]);
+  assert.deepEqual([normalized({}).workoutPrefs.setRest, normalized({}).workoutPrefs.exerciseRest], [90, 120]);
+});
