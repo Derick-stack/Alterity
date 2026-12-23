@@ -711,3 +711,113 @@ test('year in review counts one year only', () => {
   assert.equal(review.yearReview(state, 2025).activeDays, 1);
   assert.deepEqual(review.reviewYears(state, '2026-12-22').slice(0, 2), [2026, 2025]);
 });
+
+test('Meridian commands: understood on the device, proposed for review', async () => {
+  const { parseCommand, parseDay, parseTime } = await import(new URL('js/commands.js', root));
+  const now = new Date(2027, 2, 10, 9, 0); // Wednesday 10 March 2027
+  assert.equal(parseDay('tomorrow', now), '2027-03-11');
+  assert.equal(parseDay('on friday', now), '2027-03-12');
+  assert.equal(parseDay('wednesday', now), '2027-03-17', 'a weekday name means the next one, not today');
+  assert.equal(parseTime('at 4pm'), '16:00');
+  assert.equal(parseTime('at 4'), '16:00', 'bare small hours are afternoon');
+  assert.equal(parseTime('7:30 am'), '07:30');
+  assert.equal(parseTime('for tomorrow'), '');
+
+  const study = parseCommand('Create a physics study session for tomorrow at 4pm', now);
+  assert.equal(study.kind, 'event');
+  assert.match(study.summary, /Physics study/);
+  const before = store.getState().calendarEvents.length;
+  assert.equal(store.getState().calendarEvents.length, before, 'nothing is added before you confirm');
+  study.apply();
+  const added = store.getState().calendarEvents[0];
+  assert.deepEqual([added.title, added.date, added.time], ['Physics study', '2027-03-11', '16:00']);
+
+  const goal = parseCommand('Add learning electrical circuits to my goals', now);
+  assert.equal(goal.kind, 'goal');
+  goal.apply();
+  assert.ok(store.getState().goals.some(item => item.title === 'Learning electrical circuits' && !item.done));
+  const shown = parseCommand('Show me the projects I haven’t finished', now);
+  assert.equal(shown.kind, 'show');
+  assert.match(shown.text, /Learning electrical circuits/);
+  assert.equal(parseCommand('Add a habit: read 10 pages', now).kind, 'habit');
+  assert.equal(parseCommand('How do circuits work?', now), null, 'questions go to Meridian, not commands');
+  assert.equal(parseCommand('I want to add more protein to my diet', now), null);
+});
+
+test('Meridian context: respects what it may see, never sends faith journals', async () => {
+  const { mentorContext, describeContext, buildContext } = await import(new URL('js/nadir.js', root));
+  store.update(state => {
+    state.onboarding.startedAt = Date.now() - 40 * 864e5;
+    state.journal = [{ text: 'secret prayer about my family' }];
+    state.appPrefs.aiStyle = 'short';
+    state.studyMemory = [{ id: 'm1', text: 'Wants to study electrical engineering', at: 1 }];
+  });
+  const text = describeContext(buildContext());
+  assert.match(text, /Day 4\d with Alterity \(help them reflect/);
+  assert.match(text, /Learning electrical circuits/);
+  assert.match(text, /Wants to study electrical engineering/);
+  assert.match(text, /Reply style: Keep replies short/);
+  assert.doesNotMatch(text, /secret prayer/);
+  store.update(state => { state.appPrefs.aiAccess = { ...state.appPrefs.aiAccess, goals: false, progress: false }; state.appPrefs.aiMemory = false; });
+  const limited = describeContext(buildContext());
+  assert.doesNotMatch(limited, /Learning electrical circuits|Habits done today|electrical engineering/);
+  assert.equal(mentorContext().openGoals.length, 0);
+  store.update(state => { state.appPrefs.aiAccess = { goals: true, progress: true, study: true, workouts: true, calendar: true }; state.appPrefs.aiMemory = true; });
+});
+
+test('personal search looks inside notes, goals, cards and reflections', async () => {
+  const { searchIndex, searchMatches, searchSnippet } = await import(new URL('js/dock.js', root));
+  const state = {
+    habitDefinitions: [], goals: [{ title: 'Build a robot', steps: [{ title: 'Learn Ohm’s law' }] }],
+    studyNotes: [{ title: 'Week 3', notebook: 'Physics', body: 'Kirchhoff current law: the current into a junction equals the current out.' }],
+    studyCards: { c1: { manual: true, deck: 'Physics', front: 'What is resistance?', back: 'Opposition to current, in ohms' }, n1: { reps: 2 } },
+    glossary: [{ term: 'Impedance', definition: 'Resistance to alternating current', deck: 'Physics' }],
+    journal: [{ date: '2027-01-02', text: 'Grateful for patience with my brother' }],
+    vision: [], appPrefs: {}
+  };
+  const index = searchIndex(state, [['index.html', 'Today']]);
+  const found = query => searchMatches(index, query).map(item => `${item.kind}:${item.label}`);
+  assert.ok(found('kirchhoff').includes('Note:Week 3'), 'a note is found by what is written in it');
+  assert.ok(found('ohm').includes('Goal:Build a robot'), 'a goal is found by its steps');
+  assert.ok(found('resistance').some(text => text.startsWith('Card')), 'flashcards are searchable');
+  assert.ok(found('patience').some(text => text.startsWith('Reflection')), 'reflections are searchable on this device');
+  assert.ok(found('alternating').includes('Glossary · Physics:Impedance'), 'glossary terms are found by definition');
+  assert.ok(!found('n1').length, 'card ids are never listed');
+  assert.equal(found('robot').filter(text => text === 'Goal:Build a robot').length, 1, 'no duplicates');
+  const note = index.find(item => item.kind === 'Note' && item.text);
+  assert.match(searchSnippet(note, 'junction'), /junction/);
+  const hidden = searchIndex({ ...state, appPrefs: { privateMode: true } }, []);
+  assert.equal(searchMatches(hidden, 'patience').length, 0, 'private mode keeps reflections out of search');
+});
+
+test('premium details: greeting, memories, smart reminders, readable export', async () => {
+  const extras = await import(new URL('js/extras.js', root));
+  const { readableExport } = await import(new URL('js/export-text.js', root));
+  const now = new Date(2027, 2, 10, 20, 30);
+  const base = { dailyPicks: [], profileGoals: [], studyExams: {}, devotionalRead: {}, workoutLogs: [], focusSessions: [], habitLogs: {}, habitDefinitions: [], goals: [], miles: [], appPrefs: { smartReminders: { habits: true, tests: true, goals: true, time: '20:00' }, homeOrder: [], homePinned: [] } };
+  assert.match(extras.greetingLine({ ...base, dailyPicks: ['study'], studyExams: { Physics: '2027-03-13' } }, now), /Physics test in 3 days/);
+  assert.match(extras.greetingLine({ ...base, profileGoals: ['faith'] }, new Date(2027, 2, 10, 8)), /Start with today’s devotional/);
+  assert.equal(extras.greetingLine(base, now), '');
+
+  const memories = extras.milestoneMemories({ ...base, goals: [{ title: 'Run a 5K', done: true, doneAt: '2027-02-08' }], workoutLogs: [{ title: 'Push day', date: '2026-03-10' }] }, now);
+  assert.deepEqual(memories.map(memory => memory.lead), ['A year ago today', 'A month ago today']);
+  assert.match(memories[1].text, /Run a 5K/);
+
+  const busy = { ...base, habitDefinitions: [{ id: 'h1', title: 'Read', archived: false, schedule: { type: 'daily' } }], studyExams: { Chem: '2027-03-11' }, goals: [{ id: 'g1', title: 'Essay', done: false, dueDate: '2027-03-11', steps: [{ done: false }, { done: true }] }] };
+  const nudges = extras.smartNudges(busy, now).map(nudge => nudge.title);
+  assert.deepEqual(nudges, ['“Read” is still open today', 'Chem test tomorrow', '“Essay” is due tomorrow']);
+  assert.equal(extras.smartNudges(busy, new Date(2027, 2, 10, 10)).length, 1, 'only the goal before evening and 3 pm');
+  assert.equal(extras.smartNudges({ ...busy, appPrefs: { smartReminders: { habits: false, tests: false, goals: false, time: '20:00' } } }, now).length, 0, 'each can be turned off');
+
+  const layout = extras.homeLayout({ appPrefs: { homeOrder: ['devotional', 'today'], homePinned: ['devotional'] } });
+  assert.deepEqual(layout.slice(0, 3).map(card => `${card.id}:${card.shown}`), ['devotional:true', 'today:true', 'habits:true']);
+  assert.equal(layout.find(card => card.id === 'music').shown, false);
+
+  const state = { ...base, name: '', studyNotes: [{ title: 'Ohm', notebook: 'Physics', body: 'V = IR' }], glossary: [{ term: 'Ohm', definition: 'Unit of resistance', deck: 'Physics' }], goals: [{ title: 'Build a radio', done: false, steps: [{ title: 'Buy parts', done: true }] }], journal: [{ date: '2027-01-01', text: 'private thought' }], vision: [], studyCards: {}, gratitude: [], prayerEntries: [] };
+  const text = readableExport(state, { now });
+  assert.match(text, /## Notes[\s\S]*V = IR/);
+  assert.match(text, /\*\*Ohm\*\* \(Physics\): Unit of resistance/);
+  assert.match(text, /- \[x\] Buy parts/);
+  assert.doesNotMatch(text, /private thought/, 'reflections only when asked');
+  assert.match(readableExport(state, { now, reflections: true }), /private thought/);
+});

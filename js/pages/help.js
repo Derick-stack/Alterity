@@ -55,7 +55,7 @@ const TOUR_TEXT = {
   'habit-list': 'Your habits. Tap Yes, No or Skip, or swipe a habit right for Yes and left for Skip.',
   'habit-heatmap': 'Twelve weeks of one habit, darker for the days you did it.',
   pomodoro: 'Start a focus session. Your tree grows while you stay; leave the app and it can wither.',
-  'focus-garden': 'Every finished session plants a tree here.',
+  'focus-garden': 'Your focus skill tree. Each branch lights up as you finish sessions, add hours, do deep work and keep showing up. Tap a dot to see what it takes.',
   'focus-tasks': 'What you are working on. Each focus session is counted against a task.',
   devotional: 'Today’s verse and a short reflection.',
   'reading-plan': 'Pick a Bible reading plan and mark each day’s reading as you finish it.',

@@ -19,7 +19,9 @@
   ],
   "shortcuts": [
     { "name": "Habits", "url": "./habits.html" },
-    { "name": "Workouts", "url": "./workouts.html" },
-    { "name": "Focus timer", "url": "./focus.html" }
+    { "name": "Study", "url": "./focus.html#study" },
+    { "name": "Focus timer", "short_name": "Focus", "url": "./focus.html#timer" },
+    { "name": "Ask Meridian", "short_name": "Meridian", "url": "./index.html#nadir" },
+    { "name": "Workouts", "url": "./workouts.html" }
   ]
 }

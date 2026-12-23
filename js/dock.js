@@ -4,7 +4,7 @@
 // header; and a swipe right anywhere to go back. Desktop keeps the header nav (search opens with "/").
 import { tick } from './haptics.js';
 import { h, icon, applyTheme } from './ui.js';
-import { getState, update } from './store.js';
+import { getState, subscribe, update } from './store.js';
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce';
 const page = href => href.split('#')[0];
@@ -41,22 +41,62 @@ export function searchIndex(state, pages) {
   add((state.habitDefinitions || []).filter(habit => !habit.archived), 'Habit', 'habits.html');
   add(state.workoutRoutines, 'Workout', 'workouts.html#routine-builder');
   add(state.studyNotes, 'Note', 'focus.html#notes');
-  Object.keys(state.studyCards || {}).forEach(deck => items.push({ label: deck, url: 'focus.html#study', kind: 'Flashcards' }));
   add(state.goals, 'Goal', 'future.html');
   add(state.calendarEvents, 'Event', 'calendar.html', event => `${event.title || ''}${event.date ? ` · ${event.date}` : ''}`);
   add(state.prayerRequests, 'Prayer', 'faith.html#prayer-request-form');
+  // Personal search: what's inside your things, not just their names. Matching words in a note's body,
+  // a goal's steps or a reflection find it too, and a short snippet shows where.
+  const body = (list, kind, url, title, text) => (list || []).forEach(item => {
+    const label = String(title(item) || '').trim();
+    const inside = String(text(item) || '').replace(/\s+/g, ' ').trim();
+    if (label && inside) items.push({ label, url, kind, text: inside.slice(0, 4000) });
+  });
+  body(state.studyNotes, 'Note', 'focus.html#notes', note => note.title || 'Untitled note', note => `${note.notebook || ''} ${note.body || note.text || ''}`);
+  body(state.goals, 'Goal', 'future.html', goal => goal.title, goal => (goal.steps || []).map(step => step.title || step.text || '').join(' · '));
+  add(state.vision, 'Vision', 'future.html#vision');
+  body(state.vision, 'Vision', 'future.html#vision', item => item.title, item => [item.why, item.trade, ...(item.steps || []).map(step => step.title || step.text || '')].filter(Boolean).join(' · '));
+  add(state.studyTests, 'Practice test', 'focus.html#study', test => test.title || test.deck);
+  add(state.scriptureCards, 'Scripture', 'faith.html#scripture-cards', card => `${card.reference || ''}${card.text ? ` · ${String(card.text).slice(0, 60)}` : ''}`);
+  // Cards you made yourself (cards made from notes are found through the note).
+  Object.values(state.studyCards || {}).filter(card => card?.manual).slice(0, 400).forEach(card => {
+    const front = String(card.front || '').trim();
+    if (front) items.push({ label: front.slice(0, 90), url: 'focus.html#study', kind: `Card · ${card.deck || 'General'}`, text: String(card.back || '').slice(0, 300) });
+  });
+  new Set([...(state.studyNotebooks || []), ...Object.values(state.studyCards || {}).filter(card => card?.manual).map(card => card.deck || 'General')]).forEach(name => items.push({ label: name, url: 'focus.html#study', kind: 'Class' }));
+  (state.glossary || []).forEach(entry => items.push({ label: entry.term, url: 'focus.html#glossary', kind: `Glossary${entry.deck ? ` · ${entry.deck}` : ''}`, text: entry.definition }));
+  add(state.studyMemory, 'Meridian remembers', 'settings.html#meridian-mentor', fact => fact.text);
+  // Reflections are private: they only show in search on this device, and Private mode hides them.
+  if (!state.appPrefs?.privateMode) {
+    body(state.journal, 'Reflection', 'faith.html', entry => `${entry.type === 'devotional' ? 'Devotional reflection' : 'Reflection'} · ${entry.date || ''}`, entry => entry.text);
+    body(state.gratitude, 'Gratitude', 'faith.html', entry => `Gratitude · ${entry.date || ''}`, entry => entry.text);
+    body(state.prayerEntries, 'Prayer', 'faith.html', entry => `Prayer · ${entry.date || ''}`, entry => entry.text || entry.note);
+  }
   return items;
+}
+
+/** A short piece of the text around the first matching word, for search results. */
+export function searchSnippet(item, query) {
+  if (!item.text) return '';
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const lower = item.text.toLowerCase();
+  const at = Math.min(...words.map(word => lower.indexOf(word)).filter(index => index >= 0));
+  if (!Number.isFinite(at)) return '';
+  const start = Math.max(0, at - 30);
+  return `${start ? '…' : ''}${item.text.slice(start, start + 90).trim()}${start + 90 < item.text.length ? '…' : ''}`;
 }
 
 export function searchMatches(items, query, limit = 30) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return items.filter(item => item.kind === 'Page' || item.kind === 'Action').slice(0, limit);
   const scored = items.map(item => {
-    const text = `${item.label} ${item.kind} ${item.keywords || ''}`.toLowerCase();
+    const named = `${item.label} ${item.kind} ${item.keywords || ''}`.toLowerCase();
+    const text = item.text ? `${named} ${item.text.toLowerCase()}` : named;
     if (!words.every(word => text.includes(word))) return null;
-    return { item, score: (item.label.toLowerCase().startsWith(words[0]) ? 0 : 1) + (item.kind === 'Page' ? 0 : 0.5) };
+    // Name matches rank above matches found only inside the text.
+    return { item, score: (item.label.toLowerCase().startsWith(words[0]) ? 0 : 1) + (item.kind === 'Page' ? 0 : 0.5) + (words.every(word => named.includes(word)) ? 0 : 2) };
   }).filter(Boolean);
-  return scored.sort((a, b) => a.score - b.score).slice(0, limit).map(entry => entry.item);
+  const seen = new Set();
+  return scored.sort((a, b) => a.score - b.score).filter(({ item }) => { const id = `${item.kind}|${item.label}|${item.url}`; if (seen.has(id)) return false; seen.add(id); return true; }).slice(0, limit).map(entry => entry.item);
 }
 
 export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
@@ -171,7 +211,7 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   });
 
   // 6 Search at the bottom: the box sits under your thumb, results above it.
-  const input = h('input', { type: 'search', id: 'site-search-input', placeholder: 'Search pages, habits, notes…', autocomplete: 'off', enterkeyhint: 'go', 'aria-label': 'Search Alterity', 'aria-controls': 'site-search-results' });
+  const input = h('input', { type: 'search', id: 'site-search-input', placeholder: 'Search goals, notes, reflections, cards…', autocomplete: 'off', enterkeyhint: 'go', 'aria-label': 'Search Alterity', 'aria-controls': 'site-search-results' });
   const results = h('ul', { id: 'site-search-results', class: 'search-results', 'aria-live': 'polite' });
   const closeSearch = h('button', { type: 'button', class: 'ghost search-close' }, 'Close');
   const form = h('form', { class: 'search-form', role: 'search' }, input, closeSearch);
@@ -190,7 +230,7 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
     const found = [...recents, ...searchMatches(index, input.value).filter(item => !recents.some(old => old.url === item.url && old.label === item.label))];
     results.replaceChildren(...(found.length ? found.map(item => h('li', {}, item.run
       ? h('button', { type: 'button', class: 'search-action', 'data-run': item.run }, h('span', {}, item.label), h('small', {}, item.kind))
-      : h('a', { href: item.url }, h('span', {}, item.label), h('small', {}, item.kind))))
+      : h('a', { href: item.url }, h('span', {}, item.label), ...[searchSnippet(item, input.value) && h('em', { class: 'search-snippet' }, searchSnippet(item, input.value))].filter(Boolean), h('small', {}, item.kind))))
       : [h('li', { class: 'search-empty' }, `Nothing matches “${input.value.trim()}”.`)]));
   };
   const openSearch = () => {
@@ -262,7 +302,8 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
     h('div', { class: 'drawer-inner' },
       h('p', { class: 'drawer-title' }, 'Alterity'),
       pages.map(([url, label, symbol], index) => h('a', { href: url, style: `--i:${index}`, ...(url === current ? { 'aria-current': 'page' } : {}) }, icon(symbol), h('span', {}, label))),
-      h('button', { type: 'button', class: 'ghost drawer-search', style: `--i:${pages.length}` }, icon('search'), h('span', {}, 'Search'))));
+      h('button', { type: 'button', class: 'ghost drawer-search', style: `--i:${pages.length}` }, icon('search'), h('span', {}, 'Search')),
+      h('button', { type: 'button', class: 'ghost drawer-search drawer-private', style: `--i:${pages.length + 1}`, 'aria-pressed': String(Boolean(getState().appPrefs.privateMode)) }, h('span', { 'aria-hidden': 'true' }, '◐'), h('span', {}, 'Private mode'))));
   const scrim = h('div', { class: 'drawer-scrim', 'aria-hidden': 'true' });
   document.body.append(scrim, drawer);
   bar?.prepend(drawerButton);
@@ -281,8 +322,81 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   drawerButton.addEventListener('click', () => setDrawer(!root.classList.contains('drawer-open')));
   scrim.addEventListener('click', () => setDrawer(false));
   drawer.querySelector('.drawer-search').addEventListener('click', () => { setDrawer(false); openSearch(); });
+  const privateButton = drawer.querySelector('.drawer-private');
+  privateButton.addEventListener('click', () => {
+    const on = !getState().appPrefs.privateMode;
+    privateButton.setAttribute('aria-pressed', String(on));
+    void import('./extras.js').then(module => module.setPrivateMode(on));
+  });
+  subscribe(() => privateButton.setAttribute('aria-pressed', String(Boolean(getState().appPrefs.privateMode))));
   drawer.addEventListener('click', event => { if (event.target.closest('a')) setDrawer(false); });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && root.classList.contains('drawer-open')) setDrawer(false); });
+
+  // Slide in the menu: drag a finger up or down and a highlight follows it (with a tick per item);
+  // let go to open that page. Swipe left and the menu follows your finger closed.
+  const inner = drawer.querySelector('.drawer-inner');
+  const pick = h('span', { class: 'drawer-pick', 'aria-hidden': 'true' });
+  inner.prepend(pick);
+  const choices = () => [...inner.querySelectorAll('a,.drawer-search')];
+  const showPick = item => {
+    if (!item) { pick.style.opacity = '0'; return; }
+    pick.style.opacity = '1';
+    pick.style.height = `${item.offsetHeight}px`;
+    pick.style.width = `${item.offsetWidth}px`;
+    pick.style.transform = `translate(${item.offsetLeft}px, ${item.offsetTop}px)`;
+  };
+  const itemAtY = y => choices().find(item => { const box = item.getBoundingClientRect(); return y >= box.top && y <= box.bottom; });
+  let slide = null;
+  drawer.addEventListener('touchstart', event => {
+    if (event.touches.length !== 1) { slide = null; return; }
+    const touch = event.touches[0];
+    const fits = drawer.scrollHeight <= drawer.clientHeight + 4;
+    slide = { x: touch.clientX, y: touch.clientY, t: Date.now(), fits, mode: null, over: null, dx: 0 };
+    // When the list is longer than the screen, a short hold first means "pick", so plain swipes still scroll.
+    if (!fits) slide.hold = setTimeout(() => { if (slide && !slide.mode) { slide.mode = 'pick'; slide.over = itemAtY(slide.y); showPick(slide.over); tick(); } }, 180);
+  }, { passive: true });
+  drawer.addEventListener('touchmove', event => {
+    if (!slide) return;
+    const touch = event.touches[0];
+    const dx = touch.clientX - slide.x;
+    const dy = touch.clientY - slide.y;
+    if (!slide.mode) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      clearTimeout(slide.hold);
+      if (dx < -8 && Math.abs(dx) > Math.abs(dy)) slide.mode = 'close';
+      else if (slide.fits && Math.abs(dy) >= Math.abs(dx)) { slide.mode = 'pick'; slide.over = null; }
+      else { slide = null; return; }
+    }
+    if (event.cancelable) event.preventDefault();
+    if (slide.mode === 'close') {
+      slide.dx = Math.min(0, dx);
+      drawer.dataset.dragging = 'true';
+      drawer.style.transform = `translateX(${slide.dx}px)`;
+      root.style.setProperty('--drawer-pull', `${slide.dx}px`);
+      return;
+    }
+    const over = itemAtY(touch.clientY);
+    if (over !== slide.over) { slide.over = over; showPick(over); if (over) tick(); }
+  }, { passive: false });
+  const endSlide = () => {
+    if (!slide) return;
+    clearTimeout(slide.hold);
+    const { mode, over, dx, t } = slide;
+    slide = null;
+    if (mode === 'close') {
+      delete drawer.dataset.dragging;
+      drawer.style.transform = '';
+      root.style.removeProperty('--drawer-pull');
+      if (dx < -70 || (dx < -30 && -dx / Math.max(1, Date.now() - t) > 0.5)) setDrawer(false);
+    } else if (mode === 'pick') {
+      showPick(null);
+      if (over) over.click();
+    }
+  };
+  drawer.addEventListener('touchend', endSlide);
+  drawer.addEventListener('touchcancel', () => { if (slide?.mode === 'close') { delete drawer.dataset.dragging; drawer.style.transform = ''; root.style.removeProperty('--drawer-pull'); } slide = null; showPick(null); });
+  // A tapped item can keep focus (and a ring) when you come back to the page; drop it when the menu closes.
+  drawer.addEventListener('transitionend', () => { if (!root.classList.contains('drawer-open')) drawer.querySelector(':focus')?.blur(); });
 
   // 10 Swipe back anywhere: a right swipe from anywhere on the page (not just the edge) goes back.
   const hint = h('div', { class: 'back-hint', 'aria-hidden': 'true' }, h('span', {}, '‹'), h('small', {}));

@@ -2087,3 +2087,102 @@ html.touring .dock,html.touring .plus-menu{visibility:hidden}
 .page-jump.glide>span:not(.glide-pill){display:none}
 .page-jump.glide a{flex:none;scroll-snap-align:center}
 .auth-controls .btn,.auth-controls a.auth-link{display:inline-flex;align-items:center;justify-content:center}
+/* Slide-to-pick highlight in the side menu, and the page following the menu while you drag it closed. */
+.side-drawer .drawer-inner{position:relative}
+.drawer-pick{position:absolute;z-index:0;top:0;left:0;border-radius:14px;background:var(--glow);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gold2) 40%,transparent);opacity:0;pointer-events:none;transition:transform .28s var(--spring),height .2s,opacity .18s}
+.side-drawer a,.side-drawer .drawer-search{position:relative;z-index:1}
+.side-drawer{touch-action:pan-y}
+@media(max-width:700px){
+	html.drawer-open :is(#site-header,main,body>footer,.dock){transform:translateX(calc(min(78vw,300px) + var(--drawer-pull,0px)))}
+	.side-drawer[data-dragging=true]~*,html:has(.side-drawer[data-dragging=true]) :is(#site-header,main,body>footer,.dock){transition:none}
+	.side-drawer .drawer-search{border:0!important;background:transparent;box-shadow:none}
+	.side-drawer a:focus:not(:focus-visible),.side-drawer .drawer-search:focus:not(:focus-visible){outline:none}
+}
+/* ---- Skill trees (Focus and Study) ---- */
+.skill-tree{display:grid;gap:.6rem;justify-items:center}
+.skill-count{margin:0;color:var(--muted);font-size:.92rem}
+.skill-count strong{color:var(--gold2);font-variant-numeric:tabular-nums}
+.skill-map{width:min(100%,420px);height:auto;overflow:visible;-webkit-tap-highlight-color:transparent}
+.skill-link{fill:none;stroke:var(--line);stroke-width:2;stroke-linecap:round}
+.skill-link.is-done{stroke:var(--gold);stroke-width:2.5;filter:drop-shadow(0 0 4px var(--glow))}
+.skill-link.is-next{stroke:color-mix(in srgb,var(--gold) 45%,var(--line));stroke-dasharray:4 5}
+.skill-node{cursor:pointer;outline:none}
+.skill-dot{fill:var(--bg1);stroke:var(--line);stroke-width:2;transition:transform .3s var(--spring,ease),fill .3s}
+.skill-node.is-done .skill-dot{fill:var(--gold2);stroke:var(--gold);}
+.skill-node.is-next .skill-dot{fill:color-mix(in srgb,var(--gold) 18%,var(--bg1));stroke:var(--gold)}
+.skill-node.is-locked .skill-dot{opacity:.55}
+.skill-ring{fill:none;stroke:var(--gold2);stroke-width:3;stroke-linecap:round;transform:rotate(-90deg)}
+.skill-node.is-picked .skill-dot{transform:scale(1.35)}
+.skill-node:focus-visible .skill-dot{stroke:var(--text);stroke-width:3}
+.skill-branch-label{fill:var(--muted);font:600 11px/1 system-ui,sans-serif;letter-spacing:.02em;pointer-events:none}
+.skill-node.is-done .skill-branch-label{fill:var(--gold2)}
+.skill-hub-ring{fill:color-mix(in srgb,var(--gold) 14%,var(--bg1));stroke:var(--gold);stroke-width:2}
+.skill-hub-text{fill:var(--gold2);font:700 22px/1 var(--font-display,system-ui)}
+.skill-detail{display:grid;gap:.15rem;width:100%;max-width:24rem;min-height:3.2rem;padding:.6rem .8rem;border:1px solid var(--line);border-radius:14px;text-align:center}
+.skill-detail span{color:var(--muted);font-size:.92rem}
+.skill-classes{display:flex;flex-wrap:wrap;gap:.4rem;margin:.4rem 0 .6rem}
+.skill-classes .chip{margin:0;padding:.35rem .8rem;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--text);box-shadow:none;font-weight:600}
+.skill-classes .chip[aria-selected=true]{border-color:var(--gold);color:var(--gold2);background:var(--glow)}
+.skill-classes small{color:var(--muted);font-weight:500}
+@media(prefers-reduced-motion:no-preference){
+	html:not([data-motion=reduce]) .skill-node{animation:skill-in .5s var(--spring,ease) backwards;animation-delay:calc(var(--i,0) * 35ms)}
+	html:not([data-motion=reduce]) .skill-node.is-next .skill-ring{animation:skill-pulse 2.4s ease-in-out infinite}
+}
+@keyframes skill-in{from{opacity:0}}
+@keyframes skill-pulse{50%{stroke-opacity:.45}}
+/* Meridian: a command to review before it happens, and the 👎 correction box. */
+.nadir-proposal{margin-top:.6rem;padding:.7rem .8rem;border:1px solid color-mix(in srgb,var(--gold) 55%,var(--line));border-radius:16px;background:color-mix(in srgb,var(--gold) 8%,transparent)}
+.nadir-proposal .eyebrow{margin:0 0 .25rem}
+.nadir-proposal p{margin:0 0 .5rem}
+.nadir-proposal-result{margin:.5rem 0 0;color:var(--muted);font-size:.92rem}
+.nadir-correct{display:flex;gap:.4rem;margin-top:.5rem}
+.nadir-correct input{flex:1;min-width:0;margin:0}
+#ai-memories{display:grid;gap:.3rem;margin:.4rem 0 0;padding:0;list-style:none}
+#ai-memories li{display:flex;justify-content:space-between;gap:.75rem;align-items:center}
+/* Personal search: a snippet of where the words were found. */
+.search-results a:has(.search-snippet){display:grid;grid-template-columns:1fr auto;column-gap:1rem;row-gap:.1rem}
+.search-results a:has(.search-snippet) small{grid-row:1;grid-column:2}
+.search-snippet{grid-column:1/-1;font-style:normal;font-weight:400;font-size:.85rem;color:var(--muted);line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+/* Private mode: personal writing is blurred until tapped. */
+html.private-mode :is([data-nadir-log],#prayer-entry-list,#prayer-request-list,#gratitude-list,#reading-reflection,#devotional-note,#note-list,.note-editor,.future-letters,#future-letter,.shared-prayers,.memory-list):not([data-private-peek]){filter:blur(9px) saturate(.6);cursor:pointer;user-select:none;transition:filter var(--t-med,.25s)}
+html.private-mode :is([data-nadir-log],#note-list,.note-editor,#gratitude-list,#prayer-entry-list):not([data-private-peek])>*{pointer-events:none}
+html.private-mode #site-header::after{content:'◐ Private';position:absolute;right:.75rem;bottom:-1.4rem;font-size:.72rem;color:var(--muted);letter-spacing:.04em}
+.drawer-private[aria-pressed=true]{color:var(--gold)}
+@media (forced-colors:active){html.private-mode :is([data-nadir-log],#note-list,.note-editor,#gratitude-list,#prayer-entry-list,#prayer-request-list):not([data-private-peek]){filter:none;opacity:0}}
+/* Home: greeting line, memories, pinned cards. */
+.greet-line{margin:.35rem 0 0;color:var(--muted);font-size:1rem;max-width:36rem}
+.memory-card{border-color:color-mix(in srgb,var(--gold) 45%,var(--line));background:linear-gradient(135deg,color-mix(in srgb,var(--gold) 10%,transparent),transparent 70%)}
+.memory-card p{margin:.2rem 0}
+.memory-card .eyebrow{color:var(--gold)}
+/* Settings: home order, profiles. */
+.home-order{display:grid;gap:.35rem;margin:.5rem 0 0;padding:0;list-style:none;counter-reset:home}
+.home-order li{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:.6rem;padding:.4rem .6rem;border:1px solid var(--line);border-radius:12px}
+.home-order-moves{display:flex;gap:.25rem}
+.home-order-moves button{min-width:40px;min-height:40px;padding:0}
+.profile-list{display:grid;gap:.35rem;margin:.4rem 0;padding:0;list-style:none}
+.profile-list li{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap}
+.inline-check{display:inline-flex;align-items:center;gap:.35rem;font-size:.9rem}
+/* Glossary */
+.glossary-form{display:grid;gap:.5rem;margin:.6rem 0}
+.glossary-row{display:flex;gap:.5rem;flex-wrap:wrap}
+.glossary-row select{flex:1;min-width:8rem}
+.glossary-list{display:grid;grid-template-columns:minmax(7rem,auto) 1fr;gap:.45rem 1rem;margin:.6rem 0 0}
+.glossary-list dt{font-weight:700}
+.glossary-list dt small{display:block;font-weight:400;color:var(--muted);font-size:.78rem}
+.glossary-list dd{margin:0}
+.glossary-tools{display:flex;gap:.75rem;margin-top:.15rem;font-size:.85rem}
+@media (max-width:520px){.glossary-list{grid-template-columns:1fr}.glossary-list dd{margin-bottom:.4rem}}
+.memory-card{margin-bottom:1rem}
+.hero-copy:has(#greet-line:not([hidden])) [data-three-line]{display:none}
+/* Study skill tree folds; the closed bar shows progress for the current class. */
+.study-skills{position:relative}
+.study-skills>summary{display:grid;gap:.15rem;cursor:pointer;list-style:none;padding-right:2rem}
+.study-skills>summary::-webkit-details-marker{display:none}
+.study-skills>summary h2{margin:0}
+.study-skills>summary::after{content:'›';position:absolute;right:1.1rem;top:1.2rem;font-size:1.4rem;color:var(--muted);transition:transform var(--t-med,.25s)}
+.study-skills[open]>summary::after{transform:rotate(90deg)}
+.study-skills>summary h2{font-size:1.15rem}
+.skill-summary-line{display:block;color:var(--muted);font-size:.85rem;font-weight:500;letter-spacing:0;margin-top:.1rem}
+.skill-bar{display:block;height:6px;margin-top:.35rem;border-radius:99px;background:color-mix(in srgb,var(--text) 10%,transparent);overflow:hidden}
+.skill-bar>span{display:block;height:100%;border-radius:inherit;background:var(--gold);transition:width var(--t-slow,.5s) var(--spring,ease)}
+@media (max-width:700px){.study-skills .skill-classes{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:.2rem}.study-skills .skill-classes .chip{flex:none}}

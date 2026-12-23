@@ -59,6 +59,17 @@
 <div class="setting-group" id="sections">
 <h3>Sections you use</h3><p class="setting-hint">Turn off what you never use to keep the app lighter. Nothing is deleted; turn it back on any time.</p><div id="section-options"></div>
 </div>
+<div class="setting-group" id="home-layout">
+<h3>Your home screen</h3>
+<p class="setting-hint">Choose what you see first on Today. Cards marked “On top” show above “More for today”.</p>
+<ol class="home-order" id="home-order"></ol>
+</div>
+<div class="setting-group" id="profiles">
+<h3>Profiles</h3>
+<p class="setting-hint">Keep separate spaces on this device, for example School and Personal. Each has its own habits, notes and settings. Profiles are for guest mode: a signed-in account syncs one profile.</p>
+<ul class="profile-list" id="profile-list"></ul>
+<form class="setting-row" id="profile-form"><div class="setting-text"><label for="profile-name">New profile</label></div><div class="setting-buttons"><input type="text" id="profile-name" maxlength="30" placeholder="e.g. School" autocomplete="off"><button type="submit" class="ghost">Add</button></div></form>
+</div>
 <div class="setting-group">
 <h3>Your profile</h3>
 <div class="setting-row"><div class="setting-text"><label for="name">Display name</label><p>Shown in greetings and by Meridian.</p></div><input type="text" id="name" maxlength="40" autocomplete="nickname" placeholder="Your first name"></div>
@@ -84,6 +95,12 @@
 <h3>Accent color</h3>
 <div class="swatches" role="radiogroup" aria-label="Accent color" id="theme-options"></div>
 </div>
+<div class="setting-group" id="sounds-privacy">
+<h3>Sounds and privacy</h3>
+<div class="setting-row"><div class="setting-text"><label for="sound-theme">App sounds</label><p>The sound of chat messages and (if on) check-offs.</p></div><div class="setting-buttons"><select id="sound-theme"><option value="soft">Soft chime</option><option value="bell">Bell</option><option value="wood">Wood tap</option><option value="off">Off</option></select><button type="button" class="ghost" id="sound-preview">Play</button></div></div>
+<div class="setting-row"><div class="setting-text"><label for="check-sounds">Sound on check-offs</label><p>A short sound when you finish a habit or goal.</p></div><input type="checkbox" role="switch" class="switch" id="check-sounds"></div>
+<div class="setting-row"><div class="setting-text"><label for="private-mode">Private mode</label><p>Blurs your journal, prayers, notes and Meridian chat (tap one to peek), and keeps reflections out of search. Handy when someone can see your screen. Also in the menu, or press Shift+P on a computer.</p></div><input type="checkbox" role="switch" class="switch" id="private-mode"></div>
+</div>
 <div class="setting-group">
 <h3>Display</h3>
 <div class="setting-row"><div class="setting-text"><span class="setting-label" id="text-size-label">Text size</span><p>Larger text across every page.</p></div><div class="segmented segmented-sm" role="radiogroup" aria-labelledby="text-size-label" id="text-options"></div></div>
@@ -96,6 +113,13 @@
 
 <section class="settings-panel" role="tabpanel" id="panel-notifications" aria-labelledby="tab-notifications" hidden>
 <h2>Notifications</h2>
+<div class="setting-group" id="smart-reminders">
+<h3>Smart reminders</h3>
+<p class="setting-hint">Nudges based on what’s actually going on, at most once a day each. They show while Alterity is open (as a notification if it’s in the background and you allowed notifications).</p>
+<div class="setting-row"><div class="setting-text"><label for="smart-habits">Habits still open in the evening</label><p>After <input type="time" id="smart-time" aria-label="Evening reminder time"></p></div><input type="checkbox" role="switch" class="switch" id="smart-habits"></div>
+<div class="setting-row"><div class="setting-text"><label for="smart-tests">The day before a test</label><p>From 3 pm the day before a class test date.</p></div><input type="checkbox" role="switch" class="switch" id="smart-tests"></div>
+<div class="setting-row"><div class="setting-text"><label for="smart-goals">Goals due in the next 2 days</label><p>With how many steps are left.</p></div><input type="checkbox" role="switch" class="switch" id="smart-goals"></div>
+</div>
 <form class="setting-group" id="reminderForm">
 <h3>Daily reminder</h3>
 <div class="setting-row"><div class="setting-text"><label for="reminder-enabled">Daily check-in reminder</label><p>A browser notification to pray, move and focus.</p></div><input type="checkbox" role="switch" class="switch" id="reminder-enabled"></div>
@@ -129,6 +153,21 @@
 <div class="setting-row"><div class="setting-text"><label for="chat-scroll">Auto-scroll to new messages</label></div><input type="checkbox" role="switch" class="switch" id="chat-scroll"></div>
 <div class="setting-row"><div class="setting-text"><label for="chat-time">Show timestamps</label></div><input type="checkbox" role="switch" class="switch" id="chat-time"></div>
 </div>
+<div class="setting-group" id="meridian-mentor">
+<h3>How Meridian knows you</h3>
+<div class="setting-row"><div class="setting-text"><label for="ai-style">Reply style</label><p>How Meridian talks to you. You can also just tell it in the chat.</p></div><select id="ai-style"><option value="balanced">Balanced</option><option value="short">Short and to the point</option><option value="detailed">Detailed</option><option value="simple">Simple words</option></select></div>
+<div class="setting-row"><div class="setting-text"><label for="ai-memory">Let Meridian remember</label><p>When you mention something lasting (a goal, a project, how you like to learn), Meridian saves it, shows you, and offers Undo. Never faith, health or contact details.</p></div><input type="checkbox" role="switch" class="switch" id="ai-memory"></div>
+<fieldset class="setting-row setting-stack"><legend class="setting-text"><span class="setting-label">What Meridian can see</span><p>Sent with each AI chat message so its answers fit you. Your faith journal, prayers and reflections are never sent.</p></legend>
+<div class="choice-grid" id="ai-access">
+<label class="choice"><input type="checkbox" value="goals"> Goals and projects</label>
+<label class="choice"><input type="checkbox" value="progress"> Today’s habits, workouts, focus and water</label>
+<label class="choice"><input type="checkbox" value="study"> Study classes and test dates</label>
+<label class="choice"><input type="checkbox" value="workouts"> Workout history</label>
+<label class="choice"><input type="checkbox" value="calendar"> Upcoming calendar events</label>
+</div></fieldset>
+<div class="setting-row setting-stack"><div class="setting-text"><span class="setting-label">What Meridian remembers</span><p>Tap Forget to remove anything.</p></div><ul class="memory-list" id="ai-memories"></ul></div>
+<div class="setting-row"><div class="setting-text"><span class="setting-label">Your corrections</span><p id="ai-corrections">When you tap 👎 and say what was wrong, Meridian takes it into account next time (it still checks facts).</p></div><button type="button" class="ghost" id="ai-corrections-clear">Clear</button></div>
+</div>
 <div class="setting-group">
 <h3>Conversation history</h3>
 <div class="setting-row"><div class="setting-text"><span class="setting-label">Saved on this device</span><p id="chat-count"></p></div><div class="setting-buttons"><button type="button" class="ghost" id="chat-export">Export transcript</button><button type="button" class="ghost danger-text" id="chat-clear">Clear history</button></div></div>
@@ -145,7 +184,7 @@
 <div class="setting-group">
 <h3>Your data</h3>
 <p class="setting-hint" id="storage-status"></p>
-<div class="setting-row" id="install-row" hidden><div class="setting-text"><span class="setting-label">Install as an app</span><p id="install-help">Open Alterity from your home screen or dock, full screen, and use it offline.</p></div><button type="button" class="ghost" id="install-app" hidden>Install</button></div><div class="setting-row"><div class="setting-text"><span class="setting-label">Export a backup</span><p>Download everything as a JSON file.</p></div><button type="button" class="ghost" id="export">Export data</button></div>
+<div class="setting-row" id="install-row" hidden><div class="setting-text"><span class="setting-label">Install as an app</span><p id="install-help">Open Alterity from your home screen or dock, full screen, and use it offline.</p></div><button type="button" class="ghost" id="install-app" hidden>Install</button></div><div class="setting-row"><div class="setting-text"><span class="setting-label">Export a backup</span><p>Download everything as a JSON file.</p></div><button type="button" class="ghost" id="export">Export data</button></div><div class="setting-row"><div class="setting-text"><span class="setting-label">Export to read or print</span><p>Your notes, glossary, goals and projects, vision, and a progress summary as one readable text file (Markdown). Reflections are included only if you tick the box.</p><label class="inline-check"><input type="checkbox" id="export-reflections"> Include reflections and prayers</label></div><button type="button" class="ghost" id="export-readable">Export notes &amp; progress</button></div>
 <div class="setting-row"><div class="setting-text"><label for="import-file">Restore a backup</label><p>Replaces this browser’s data with a Alterity export.</p></div><input type="file" id="import-file" accept="application/json,.json" class="file-input"></div>
 </div>
 <div class="setting-group">

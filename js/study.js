@@ -1,3 +1,4 @@
+import { renderSkillTree, studyClasses, studyTree, skillSummary } from './skill-tree.js';
 import { supabaseConfigured } from './config.js';
 import { extractCards } from './card-maker.js';
 import { aiLocked, getState, logStudyReview, update } from './store.js';
@@ -770,7 +771,8 @@ export function initStudy(onChange = () => {}) {
           cards.length ? h('p', { class: 'study-tip' }, 'Best for grades: short daily reviews plus a practice test before the exam. Testing yourself beats rereading.') : null),
         h('div', { class: 'study-hero-actions' }, start, cards.length || getState().studyMissed.length || getState().studyTests.length ? dailyTenButton({ root, back: renderOverview }) : null, quiz, practice, cards.length ? pasteButton('ghost') : null)),
       tutorSection({ root, back: renderOverview }),
-      studyToolsSection({ root, back: renderOverview, decks: deckList, dueCards: due }),
+      studyToolsSection({ root, back: renderOverview, decks: deckList, dueCards: due, glossary: glossarySection() }),
+      skillTreeSection(cards),
       masterySection({ root, back: renderOverview, cards: () => allCards() }),
       cards.length ? null : h('section', { class: 'card study-how' },
         h('h3', {}, 'Make cards from your notes'),
@@ -1025,3 +1027,101 @@ export function initStudy(onChange = () => {}) {
     else if (session.revealed && session.practice && (event.code === 'Space' || event.key === 'Enter')) { event.preventDefault(); grade('good'); }
   }
 }
+
+// Your progress in each class as a skill tree (notes, flashcards, memory, tests). Pick a class to see its tree.
+let treeClass = '';
+function skillTreeSection(cards) {
+  const state = getState();
+  const classes = studyClasses(state, cards);
+  if (!classes.length) return null;
+  // Open on the class you've done the most in.
+  const doneIn = name => Number(skillSummary(studyTree(state, cards, name)).split(' ')[0]);
+  if (!classes.includes(treeClass)) treeClass = [...classes].sort((a, b) => doneIn(b) - doneIn(a))[0];
+  const slot = h('div', { class: 'skill-slot' });
+  const chips = h('div', { class: 'skill-classes', role: 'tablist', 'aria-label': 'Classes' });
+  const draw = () => {
+    chips.querySelectorAll('button').forEach(button => button.setAttribute('aria-selected', String(button.dataset.class === treeClass)));
+    slot.replaceChildren(renderSkillTree(studyTree(state, cards, treeClass), { id: 'study-tree' }));
+  };
+  classes.forEach(name => {
+    const button = h('button', { type: 'button', role: 'tab', class: 'chip', 'data-class': name }, name, h('small', {}, ` ${skillSummary(studyTree(state, cards, name))}`));
+    button.addEventListener('click', () => { treeClass = name; draw(); });
+    chips.append(button);
+  });
+  // Folded by default so the Study tab stays short, but the closed bar still shows your progress.
+  // It stays open once you open it.
+  const summaryText = h('small', { class: 'skill-summary-line' });
+  const bar = h('span', { class: 'skill-bar', 'aria-hidden': 'true' }, h('span'));
+  const drawSummary = () => {
+    const tree = studyTree(state, cards, treeClass);
+    const [done, , total] = skillSummary(tree).split(' ').map(Number);
+    summaryText.textContent = `${treeClass} · ${done} of ${total} steps${classes.length > 1 ? ` · ${classes.length} classes` : ''}`;
+    bar.firstChild.style.width = `${total ? Math.round(done / total * 100) : 0}%`;
+  };
+  const baseDraw = draw;
+  const redraw = () => { baseDraw(); drawSummary(); };
+  chips.querySelectorAll('button').forEach(button => button.addEventListener('click', drawSummary));
+  redraw();
+  const fold = h('details', { class: 'card study-skills', id: 'study-skills', open: localStorage.getItem('alterity-skills-open') === '1' || location.hash === '#study-skills' },
+    h('summary', {}, h('h2', { id: 'skills-title' }, 'Skill tree ', summaryText), bar),
+    h('p', { class: 'field-note' }, 'Each class grows its own tree. Notes and flashcards open the first branches; memory and tests open as you go.'),
+    chips, slot);
+  fold.addEventListener('toggle', () => { try { localStorage.setItem('alterity-skills-open', fold.open ? '1' : '0'); } catch { /* full */ } });
+  return fold;
+}
+
+// Your own glossary: the words you're learning, with your definitions, by class. Searchable from the
+// search bar, and any term can become a flashcard.
+let glossaryFilter = '';
+function glossarySection() {
+  const state = getState();
+  const classes = studyClasses(state, allCards());
+  const term = h('input', { type: 'text', id: 'glossary-term', maxlength: '80', placeholder: 'Term, e.g. Impedance', 'aria-label': 'Term', autocomplete: 'off' });
+  const definition = h('textarea', { id: 'glossary-definition', rows: '2', maxlength: '600', placeholder: 'What it means, in your own words', 'aria-label': 'Definition' });
+  const deck = h('select', { 'aria-label': 'Class' }, h('option', { value: '' }, 'No class'), ...classes.map(name => h('option', { value: name }, name)));
+  const add = h('button', { type: 'submit' }, 'Add term');
+  const form = h('form', { class: 'glossary-form' }, term, definition, h('div', { class: 'glossary-row' }, deck, add));
+  const list = h('dl', { class: 'glossary-list' });
+  const search = h('input', { type: 'search', placeholder: 'Filter your glossary', 'aria-label': 'Filter glossary', value: glossaryFilter });
+  const render = () => {
+    const words = glossaryFilter.toLowerCase().split(/\s+/).filter(Boolean);
+    const entries = [...getState().glossary].sort((a, b) => a.term.localeCompare(b.term)).filter(entry => words.every(word => `${entry.term} ${entry.definition} ${entry.deck}`.toLowerCase().includes(word)));
+    list.replaceChildren(...(entries.length ? entries.flatMap(entry => {
+      const card = h('button', { type: 'button', class: 'link-btn', 'data-glossary-card': '' }, 'Make a flashcard');
+      card.addEventListener('click', () => {
+        update(draft => { draft.studyCards[uid('c')] = { manual: true, front: `What does “${entry.term}” mean?`, back: entry.definition || entry.term, deck: entry.deck || 'General' }; });
+        card.replaceWith(h('span', { class: 'field-note' }, '✓ Card added'));
+      });
+      const remove = h('button', { type: 'button', class: 'link-btn', 'aria-label': `Delete ${entry.term}` }, 'Delete');
+      remove.addEventListener('click', () => {
+        const before = getState().glossary;
+        update(draft => { draft.glossary = draft.glossary.filter(item => item.id !== entry.id); });
+        toast(`Deleted “${entry.term}”`, { actionLabel: 'Undo', onAction: () => { update(draft => { draft.glossary = before; }); render(); } });
+        render();
+      });
+      return [h('dt', {}, entry.term, entry.deck ? h('small', {}, entry.deck) : ''), h('dd', {}, entry.definition || h('em', {}, 'No definition yet'), h('span', { class: 'glossary-tools' }, card, remove))];
+    }) : [h('p', { class: 'field-note' }, getState().glossary.length ? 'No terms match.' : 'Add the words you keep meeting in class. Your own definitions stick better than copied ones.')]));
+  };
+  search.addEventListener('input', () => { glossaryFilter = search.value; render(); });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const name = term.value.trim();
+    if (!name) { term.focus(); return; }
+    if (getState().glossary.some(entry => entry.term.toLowerCase() === name.toLowerCase() && entry.deck === deck.value)) { toast(`“${name}” is already in your glossary`); return; }
+    update(draft => { draft.glossary = [...draft.glossary, { id: uid('term'), term: name, definition: definition.value.trim(), deck: deck.value, at: Date.now() }]; });
+    term.value = ''; definition.value = '';
+    saved(`Added “${name}”`);
+    render();
+    term.focus();
+  });
+  render();
+  // Folded so the Study tab stays short; it opens straight away from a search result or #glossary.
+  const count = getState().glossary.length;
+  // One of the Study tools folds, so the Study tab stays short.
+  const fold = h('details', { class: 'tool-fold glossary', id: 'glossary', open: glossaryOpen || location.hash === '#glossary' },
+    h('summary', {}, h('span', { class: 'tool-title', id: 'glossary-title' }, 'My glossary'), h('span', { class: 'tool-sum' }, count ? `${count} term${count === 1 ? '' : 's'}` : 'words you’re learning')),
+    form, count > 6 ? search : null, list);
+  fold.addEventListener('toggle', () => { glossaryOpen = fold.open; });
+  return fold;
+}
+let glossaryOpen = false;

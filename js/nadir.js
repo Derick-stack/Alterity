@@ -1,10 +1,12 @@
 import { mayHaveSession, SUPABASE_ANON_KEY, SUPABASE_URL, supabaseConfigured } from './config.js';
-import { aiLocked, getDayKey, getState, markDevotionalRead, setWater } from './store.js';
+import { aiLocked, getDayKey, getState, markDevotionalRead, setWater, update } from './store.js';
 import { habitChain, isScheduled, parseHabitDate } from './habit-utils.js';
 import { $, h, toast } from './ui.js';
 import { richText } from './rich-text.js';
 import { resolveCalc } from './calc.js';
 import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
+import { parseCommand } from './commands.js';
+import { playCue } from './sounds.js';
 
 // Meridian works offline from the visitor's own Alterity data. When accounts are configured and the
 // visitor is signed in, it asks the `nadir-coach` Edge Function (Groq, or Claude) instead and falls back to
@@ -80,13 +82,68 @@ export function buildContext(state = getState(), now = new Date()) {
     focusSessionsThisWeek: focus.filter(session => weekKeys.has(session.date)).length,
     devotionalToday: Boolean(state.devotionalRead[today]),
     waterToday: Number(state.water[today]) || 0,
-    xp: state.xp
+    xp: state.xp,
+    ...mentorContext(state, now)
+  };
+}
+
+// What Meridian may know beyond today's numbers, limited by Settings › Meridian › "What Meridian can see".
+// Faith journals, prayers and reflections are never included.
+export function mentorContext(state = getState(), now = new Date()) {
+  const access = state.appPrefs.aiAccess || {};
+  const started = Number(state.onboarding?.startedAt) || 0;
+  const daysWithApp = started > 1 ? Math.max(1, Math.floor((now - started) / 864e5) + 1) : 0;
+  const today = getDayKey(now);
+  const goals = access.goals === false ? [] : (state.goals || []).filter(goal => !goal.done).slice(0, 6).map(goal => `${goal.title}${goal.dueDate ? ` (due ${goal.dueDate})` : ''}${goal.steps?.length ? ` ${goal.steps.filter(step => step.done).length}/${goal.steps.length} steps` : ''}`);
+  const finished = access.goals === false ? [] : (state.goals || []).filter(goal => goal.done).slice(-4).map(goal => goal.title);
+  const classes = access.study === false ? [] : Object.entries(state.studyExams || {}).filter(([, date]) => date >= today).sort((a, b) => a[1].localeCompare(b[1])).slice(0, 4).map(([name, date]) => `${name} test ${date}`);
+  const upcoming = access.calendar === false ? [] : (state.calendarEvents || []).filter(event => event.date >= today).sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)).slice(0, 4).map(event => `${event.title} ${event.date}${event.time ? ` ${event.time}` : ''}`);
+  // Which parts of the app they actually use (counts only), so Meridian can tell what helps them.
+  const used = [
+    (state.focusSessions || []).length && `${(state.focusSessions || []).filter(item => item.type === 'focus').length} focus sessions`,
+    access.workouts !== false && (state.workoutLogs || []).length && `${state.workoutLogs.length} workouts logged`,
+    access.study !== false && (state.studyNotes || []).length && `${state.studyNotes.length} study notes`,
+    access.study !== false && (state.studyTests || []).length && `${state.studyTests.length} practice tests`,
+    (state.habitDefinitions || []).filter(habit => !habit.archived).length && `${state.habitDefinitions.filter(habit => !habit.archived).length} habits`,
+    access.goals !== false && (state.goals || []).length && `${state.goals.length} goals`
+  ].filter(Boolean);
+  return {
+    daysWithApp,
+    dailyPicks: state.dailyPicks || [],
+    style: state.appPrefs.aiStyle || 'balanced',
+    openGoals: goals,
+    finishedGoals: finished,
+    tests: classes,
+    upcoming,
+    used,
+    progressShared: access.progress !== false,
+    memory: state.appPrefs.aiMemory === false ? [] : (state.studyMemory || []).map(fact => fact.text).slice(-12),
+    corrections: (state.meridianCorrections || []).map(item => item.text).slice(-5)
   };
 }
 
 // Plain-language summary sent to the AI coach. Kept short and free of anything but the visitor's own progress.
+const STYLE_NOTE = { short: 'Keep replies short (2-4 sentences).', detailed: 'The user likes detailed, thorough explanations.', simple: 'Use simple, everyday words and short sentences.', balanced: '' };
 export function describeContext(context) {
-  const lines = [
+  const progress = context.progressShared !== false;
+  const stage = !context.daysWithApp ? '' : context.daysWithApp < 7 ? `Day ${context.daysWithApp} with Alterity (new: learn their interests, goals and how they like answers)`
+    : context.daysWithApp < 30 ? `Day ${context.daysWithApp} with Alterity (first month: notice which features and approaches help them)`
+    : context.daysWithApp < 90 ? `Day ${context.daysWithApp} with Alterity (help them reflect on progress and adjust plans)`
+    : `Day ${context.daysWithApp} with Alterity (connect past projects and finished goals to new ambitions)`;
+  const mentor = [
+    stage,
+    context.dailyPicks?.length && `Areas they chose to focus on: ${context.dailyPicks.join(', ')}`,
+    STYLE_NOTE[context.style] && `Reply style: ${STYLE_NOTE[context.style]}`,
+    context.openGoals?.length && `Open goals: ${context.openGoals.join('; ')}`,
+    context.finishedGoals?.length && `Finished goals: ${context.finishedGoals.join('; ')}`,
+    context.tests?.length && `Upcoming tests: ${context.tests.join('; ')}`,
+    context.upcoming?.length && `Next on their calendar: ${context.upcoming.join('; ')}`,
+    context.used?.length && `What they use in the app: ${context.used.join(', ')}`,
+    context.memory?.length && `Things they asked you to remember: ${context.memory.join(' | ')}`,
+    context.corrections?.length && `Their corrections to your past answers (take them seriously, but check facts rather than assuming they are right): ${context.corrections.join(' | ')}`
+  ];
+  if (!progress) return [context.name && `Name: ${context.name}`, `Local time: ${String(context.hour).padStart(2, '0')}:00`, ...mentor].filter(Boolean).join('\n');
+  const lines = [...mentor,
     context.name && `Name: ${context.name}`,
     `Local time: ${String(context.hour).padStart(2, '0')}:00`,
     context.goals.length && `Priorities: ${context.goals.join(', ')}`,
@@ -297,25 +354,10 @@ export function chatTranscript() {
 
 const formatTime = at => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-let chimeContext = null;
+// Chat sounds follow Settings › Appearance › App sounds.
 function chime(outgoing) {
   if (!getState().appPrefs.chatSound) return;
-  try {
-    chimeContext ??= new AudioContext();
-    const now = chimeContext.currentTime;
-    const gain = chimeContext.createGain();
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-    gain.connect(chimeContext.destination);
-    (outgoing ? [660] : [784, 1046]).forEach((frequency, index) => {
-      const oscillator = chimeContext.createOscillator();
-      oscillator.type = 'sine';
-      oscillator.frequency.value = frequency;
-      oscillator.connect(gain);
-      oscillator.start(now + index * 0.08);
-      oscillator.stop(now + 0.35);
-    });
-  } catch { /* Sound is optional. */ }
+  playCue(outgoing ? 'send' : 'receive');
 }
 
 export function mountNadir(root) {
@@ -349,6 +391,24 @@ export function mountNadir(root) {
       });
       bubble.append(row);
     }
+    if (item.proposal) {
+      // A command Meridian understood: nothing changes until you confirm.
+      const status = item.proposal.status;
+      const card = h('div', { class: 'nadir-proposal', 'data-proposal': status || 'pending' }, h('p', { class: 'eyebrow' }, 'Review before it happens'), h('p', {}, item.proposal.summary));
+      if (!status) {
+        const pending = proposals.get(item.proposal.id);
+        if (!pending) card.append(h('p', { class: 'field-note' }, 'This request expired. Ask again to redo it.'));
+        else {
+          const yes = h('button', { type: 'button', class: 'nadir-action', 'data-confirm': '' }, item.proposal.confirm);
+          const no = h('button', { type: 'button', class: 'nadir-action ghost', 'data-cancel': '' }, 'Cancel');
+          const finish = (done, message) => { item.proposal.status = done ? 'done' : 'cancelled'; item.proposal.result = message; proposals.delete(item.proposal.id); saveHistory(history); card.replaceWith(h('p', { class: 'nadir-proposal-result' }, message)); };
+          yes.addEventListener('click', () => { const message = pending.apply(); toast(message); finish(true, message); });
+          no.addEventListener('click', () => finish(false, 'Cancelled. Nothing was changed.'));
+          card.append(h('div', { class: 'nadir-actions' }, yes, no, pending.href ? h('a', { class: 'nadir-action ghost', href: pending.href }, 'Open') : null));
+        }
+        bubble.append(card);
+      } else bubble.append(h('p', { class: 'nadir-proposal-result' }, item.proposal.result || (status === 'done' ? 'Done.' : 'Cancelled.')));
+    }
     if (item.remembered) {
       const undo = h('button', { type: 'button', class: 'link-btn', 'data-forget': '' }, 'Undo');
       undo.addEventListener('click', () => { forgetFact(item.remembered); delete item.remembered; saveHistory(history); note.textContent = 'Forgotten.'; undo.remove(); });
@@ -366,7 +426,17 @@ export function mountNadir(root) {
         saveHistory(history);
         bad.textContent = '👎 Saved';
         bad.disabled = true;
-        toast('Thanks. This answer was saved so it can be fixed.');
+        // Ask what was wrong: Meridian sees your last few corrections, but checks them rather than taking them as fact.
+        const fix = h('input', { type: 'text', maxlength: '300', placeholder: 'What was wrong? (optional)', 'aria-label': 'What was wrong with this answer?' });
+        const keep = h('button', { type: 'button', class: 'nadir-action' }, 'Tell Meridian');
+        const form = h('div', { class: 'nadir-correct' }, fix, keep);
+        keep.addEventListener('click', () => {
+          const said = fix.value.trim();
+          if (said) update(state => { state.meridianCorrections = [...state.meridianCorrections, { text: `About "${question.slice(0, 80)}": ${said}`, at: Date.now() }].slice(-10); });
+          form.replaceWith(h('p', { class: 'field-note' }, said ? 'Thanks. Meridian will take that into account.' : 'Thanks.'));
+        });
+        bubble.append(form);
+        fix.focus();
       });
       bubble.append(h('div', { class: 'nadir-tools' }, bad));
     }
@@ -379,6 +449,7 @@ export function mountNadir(root) {
   const actionsById = Object.fromEntries(Object.entries(actions).filter(([, action]) => action.run).map(([id, action]) => [id, action]));
   const serialize = list => list.map(action => action.href ? { label: action.label, href: action.href } : action.ask ? { label: action.label, ask: action.ask } : { label: action.label, id: Object.keys(actionsById).find(id => actionsById[id] === action) });
 
+  const proposals = new Map();
   const add = (role, text, itemActions = [], extra = {}) => {
     const item = { role, text, actions: serialize(itemActions), at: Date.now(), ...extra };
     history.push(item);
@@ -392,6 +463,20 @@ export function mountNadir(root) {
     send.disabled = true;
     add('user', text.trim());
     chime(true);
+    // Commands ("add X to my goals", "create a physics study session tomorrow") are understood here
+    // and shown for review; Meridian never changes anything without your tap.
+    const command = tutorChatOn() ? null : parseCommand(text);
+    if (command) {
+      if (command.kind === 'show') add('assistant', command.text, command.links || []);
+      else {
+        const id = `p-${Date.now()}`;
+        proposals.set(id, command);
+        add('assistant', 'Here’s what I’d do. Check it, then confirm.', [], { proposal: { id, summary: command.summary, confirm: command.confirm } });
+      }
+      busy = false;
+      send.disabled = false;
+      return;
+    }
     const typing = h('div', { class: 'ai-typing-indicator', role: 'status', 'aria-label': 'Meridian is typing' }, h('span', { class: 'dot' }), h('span', { class: 'dot' }), h('span', { class: 'dot' }));
     log.append(typing);
     scrollToEnd();
@@ -410,11 +495,11 @@ export function mountNadir(root) {
     typing.remove();
     const extra = answer ? { ai: true, ...(tutor ? { tutor: true } : {}) } : {};
     let reply = resolveCalc(result.text);
-    if (answer && tutor) {
-      // "REMEMBER: …" lines become saved study facts, shown with an Undo.
+    if (answer) {
+      // "REMEMBER: …" lines become saved facts (if memory is on in Settings), shown with an Undo.
       const { text: clean, facts } = splitRemember(reply);
       reply = clean || reply;
-      const id = facts.length ? rememberFact(facts[0]) : null;
+      const id = facts.length && getState().appPrefs.aiMemory !== false ? rememberFact(facts[0]) : null;
       if (id) extra.remembered = id;
     }
     add('assistant', reply, result.actions, extra);
