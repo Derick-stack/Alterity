@@ -1858,3 +1858,140 @@ body>footer{padding-bottom:max(1rem,env(safe-area-inset-bottom,0px))}
 @keyframes vt-out{to{opacity:0;transform:translateY(-6px)}}
 @keyframes vt-in{from{opacity:0;transform:translateY(10px)}}
 :root[data-motion=reduce]::view-transition-old(*),:root[data-motion=reduce]::view-transition-new(*),:root[data-motion=reduce]::view-transition-group(*){animation:none}
+
+/* ---- Buttons and micro-interactions ---- */
+/* Spinner, then check (and a shake on failure). */
+button[data-state]{position:relative;transition:color .15s}
+button[data-state=busy],button[data-state=done]{color:transparent!important;pointer-events:none}
+button[data-state=busy]::after,button[data-state=done]::after{content:"";position:absolute;left:50%;top:50%;color:var(--text)}
+button[data-state=busy]::after{width:1.05rem;height:1.05rem;margin:-.525rem 0 0 -.525rem;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+button[data-state=done]::after{content:"✓";width:auto;height:auto;transform:translate(-50%,-50%);font:800 1.15rem/1 system-ui,sans-serif;animation:check-in .35s cubic-bezier(.3,1.5,.5,1) both}
+button.primary[data-state]::after,button:not(.ghost):not(.link-btn)[data-state]::after{color:#13203a}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes check-in{from{transform:translate(-50%,-50%) scale(.3);opacity:0}to{transform:translate(-50%,-50%) scale(1);opacity:1}}
+/* Shake on error */
+.is-shaking{animation:shake .42s cubic-bezier(.36,.07,.19,.97) both}
+@keyframes shake{10%,90%{translate:-1px 0}20%,80%{translate:3px 0}30%,50%,70%{translate:-6px 0}40%,60%{translate:6px 0}}
+/* Heart pop and particle bursts */
+.is-popping{animation:heart-pop .45s cubic-bezier(.3,1.6,.5,1)}
+@keyframes heart-pop{0%{scale:1}30%{scale:.82}65%{scale:1.18}100%{scale:1}}
+.burst-layer{position:fixed;z-index:90;width:0;height:0;pointer-events:none}
+.burst-bit{position:absolute;left:0;top:0;translate:-50% -50%;color:var(--gold2);font:700 .95rem/1 system-ui,sans-serif;animation:burst .75s cubic-bezier(.15,.8,.3,1) both}
+.burst-bit:nth-child(3n){color:#e2687a}.burst-bit:nth-child(3n+1){color:var(--gold)}
+@keyframes burst{0%{transform:translate(0,0) scale(.4) rotate(0);opacity:1}70%{opacity:1}100%{transform:translate(var(--dx),var(--dy)) scale(1) rotate(var(--r));opacity:0}}
+/* Hold to confirm: the button fills while you hold it and drains if you let go early. */
+.hold-btn{position:relative;overflow:hidden;isolation:isolate;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.hold-btn::before{content:"";position:absolute;inset:0;z-index:-1;background:color-mix(in srgb,#e0573f 55%,transparent);transform-origin:left;transform:scaleX(var(--hold,0))}
+/* Slide to confirm */
+.slide-confirm{position:relative;height:56px;margin:1rem 0 .5rem;border:1px solid var(--line);border-radius:999px;background:linear-gradient(90deg,color-mix(in srgb,#e0573f 50%,transparent) var(--slide,0%),var(--card) var(--slide,0%));overflow:hidden}
+.slide-confirm.is-returning{transition:background .25s ease-out}
+.slide-label{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-weight:700;pointer-events:none;opacity:calc(1 - var(--slide,0%) / 60%)}
+.slide-range{position:absolute;inset:0;width:100%;height:100%;margin:0;appearance:none;-webkit-appearance:none;background:transparent;cursor:grab}
+.slide-range::-webkit-slider-thumb{-webkit-appearance:none;width:48px;height:48px;border-radius:50%;background:var(--gold);box-shadow:0 4px 14px rgba(0,0,0,.35);border:0}
+.slide-range::-moz-range-thumb{width:48px;height:48px;border-radius:50%;background:var(--gold);border:0}
+.slide-confirm.is-returning .slide-range::-webkit-slider-thumb{transition:all .25s}
+/* "Copied" */
+button[data-copied=true]{color:var(--good,#4caf7a)!important;border-color:currentColor}
+/* Disabled buttons that say why */
+[aria-disabled=true]{opacity:.55;cursor:not-allowed}
+.why-tip{position:fixed;z-index:95;max-width:min(18rem,calc(100vw - 1rem));padding:.5rem .75rem;border-radius:12px;background:var(--text);color:var(--bg1);font:600 .85rem/1.35 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35);animation:rise-in .18s ease-out both;pointer-events:none}
+/* Bouncy switch: the knob overshoots and squashes as it travels. */
+input.switch::after{transition:transform .42s cubic-bezier(.34,1.75,.5,1),width .18s ease}
+input.switch:active::after{width:28px}
+input.switch:checked:active::after{transform:translateX(16px)}
+input.switch{transition:background .25s ease,border-color .25s ease}
+/* Liquid glass: layered blur, saturation and a soft specular edge on the floating controls. */
+:is(.tabbar,.dock-search,.plus-fab,.header-search,.select-toolbar,.bulk-bar){background:linear-gradient(180deg,color-mix(in srgb,#fff 14%,transparent),color-mix(in srgb,#fff 3%,transparent) 45%,color-mix(in srgb,#000 6%,transparent)),var(--glass);backdrop-filter:blur(22px) saturate(1.8) brightness(1.08);-webkit-backdrop-filter:blur(22px) saturate(1.8) brightness(1.08);border:1px solid color-mix(in srgb,#fff 22%,transparent);box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 35%,transparent),inset 0 -1px 0 color-mix(in srgb,#000 18%,transparent),0 12px 34px rgba(0,0,0,.35)}
+[data-mode=light] :is(.tabbar,.dock-search,.plus-fab,.header-search,.select-toolbar,.bulk-bar){border-color:color-mix(in srgb,#fff 70%,transparent);box-shadow:inset 0 1px 0 #fff,0 12px 30px rgba(19,32,58,.18)}
+:is(.dock-search,.plus-fab):active{scale:.94;transition:scale .12s}
+/* Plus menu: the + turns into × and the options fan out above it. */
+.plus-menu{position:fixed;z-index:41;right:max(1rem,env(safe-area-inset-right,0px));bottom:calc(5.6rem + env(safe-area-inset-bottom,0px));display:grid;justify-items:end;gap:.5rem}
+@media(min-width:701px){.plus-menu{bottom:1.5rem}}
+.plus-fab{display:grid;place-items:center;width:56px;height:56px;margin:0;padding:0;border-radius:50%;corner-shape:round;color:var(--text);font:300 2rem/1 system-ui,sans-serif}
+.plus-fab span{display:block;transition:rotate .3s cubic-bezier(.3,1.5,.5,1)}
+.plus-fab:hover{transform:none}
+.plus-fab[aria-expanded=true] span{rotate:45deg}
+.plus-options{display:grid;justify-items:end;gap:.45rem;margin:0;padding:0;list-style:none}
+.plus-options a{display:inline-flex;align-items:center;gap:.5rem;min-height:44px;padding:.5rem .9rem;border:1px solid var(--glass-line);border-radius:999px;background:var(--glass);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);color:var(--text);font-weight:600;text-decoration:none;box-shadow:0 8px 24px rgba(0,0,0,.3);opacity:0;translate:0 12px;scale:.9;transition:opacity .2s,translate .3s cubic-bezier(.3,1.4,.5,1),scale .3s cubic-bezier(.3,1.4,.5,1);transition-delay:calc((var(--n) - var(--i)) * 30ms)}
+.plus-menu[data-open=true] .plus-options a{opacity:1;translate:0 0;scale:1;transition-delay:calc(var(--i) * 35ms)}
+.plus-menu:not([data-open=true]) .plus-options{pointer-events:none}
+.plus-menu:not([data-open=true]) .plus-options a{visibility:hidden;transition:opacity .15s,translate .2s,scale .2s,visibility 0s .2s}
+body.focus-mode-on .plus-menu{display:none}
+/* Swipe-to-action rows */
+.swipe-row{position:relative;translate:var(--swipe,0px) 0;transition:translate .28s cubic-bezier(.2,.8,.2,1)}
+.swipe-row[data-swiping=true]{transition:none}
+.swipe-reveal{position:absolute;top:0;bottom:0;display:grid;align-items:center;width:140px;padding:0 1rem;font-weight:700;color:var(--muted);pointer-events:none}
+.swipe-reveal[data-side=right]{right:100%;justify-items:end;color:#4caf7a}
+.swipe-reveal[data-side=left]{left:100%;justify-items:start;color:var(--gold2)}
+.swipe-reveal[data-ready=true]{scale:1.08}
+/* Floating toolbar for selected text */
+.select-toolbar{position:sticky;top:4.5rem;z-index:5;display:flex;gap:.25rem;width:max-content;margin:0 0 .4rem auto;padding:.3rem;border-radius:14px;animation:rise-in .16s ease-out both}
+.select-toolbar[hidden]{display:none}
+.select-toolbar button{min-width:40px;min-height:40px;margin:0;padding:0 .5rem;border:0;border-radius:10px;background:transparent;box-shadow:none;color:var(--text);font-weight:800}
+.select-toolbar button:hover{background:var(--glow);transform:none}
+/* Live input feedback */
+.char-count{display:block;min-height:1em;margin-top:.2rem;text-align:right;color:var(--muted);font-size:.78rem;font-variant-numeric:tabular-nums}
+.char-count[data-near=true]{color:#e0a43f}
+input[aria-invalid=true],textarea[aria-invalid=true]{border-color:#e0573f!important;box-shadow:0 0 0 3px color-mix(in srgb,#e0573f 25%,transparent)}
+input[data-valid=true][type=email]{border-color:#4caf7a;background-image:linear-gradient(transparent,transparent);box-shadow:0 0 0 3px color-mix(in srgb,#4caf7a 18%,transparent)}
+/* Skeleton → content, empty states, and numbers that change */
+.content-in{animation:rise-in .35s cubic-bezier(.2,.8,.2,1) both}
+.empty,.empty-state,.empty-action{animation:empty-in .4s cubic-bezier(.2,.8,.2,1) both}
+@keyframes empty-in{from{opacity:0;scale:.96;translate:0 6px}to{opacity:1;scale:1;translate:0 0}}
+.is-changed{animation:changed .7s ease-out}
+@keyframes changed{0%{scale:1}25%{scale:1.22;color:var(--gold2);text-shadow:0 0 14px var(--glow)}100%{scale:1}}
+/* Connected progress: steps joined by a line that fills up to where you are. */
+.stepper{display:flex;align-items:flex-start;margin:.5rem 0 1rem;padding:0;list-style:none;counter-reset:step}
+.stepper li{position:relative;flex:1;display:grid;justify-items:center;gap:.35rem;color:var(--muted);font-size:.78rem;font-weight:600;text-align:center}
+.stepper li::before{counter-increment:step;content:counter(step);position:relative;z-index:1;display:grid;place-items:center;width:1.9rem;height:1.9rem;border:2px solid var(--line);border-radius:50%;background:var(--bg1);font-weight:800;transition:background .35s,border-color .35s,color .35s}
+.stepper li:not(:last-child)::after{content:"";position:absolute;top:.95rem;left:calc(50% + 1rem);right:calc(-50% + 1rem);height:2px;background:linear-gradient(90deg,var(--gold) var(--fill,0%),var(--line) var(--fill,0%));transition:--fill .4s}
+.stepper li[data-step=done]::before{content:"✓";background:var(--gold);border-color:var(--gold);color:#13203a}
+.stepper li[data-step=done]:not(:last-child)::after{--fill:100%}
+.stepper li[data-step=current]{color:var(--text)}
+.stepper li[data-step=current]::before{border-color:var(--gold);color:var(--gold2);box-shadow:0 0 0 4px var(--glow)}
+@property --fill{syntax:'<percentage>';inherits:false;initial-value:0%}
+/* Multi-selection stacking: chosen notes lift into a small stack in the bulk bar. */
+.note-item[aria-pressed=true]{outline:2px solid var(--gold);outline-offset:-2px;background:var(--glow)}
+.bulk-bar{position:relative;z-index:1;display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.5rem 0 .75rem;padding:.6rem .75rem;border-radius:18px;animation:rise-in .2s ease-out both}
+.bulk-stack{position:relative;width:2.4rem;height:2rem;flex:none}
+.bulk-stack span{position:absolute;inset:0;border:1px solid var(--glass-line);border-radius:8px;background:var(--card);transition:rotate .3s cubic-bezier(.3,1.5,.5,1),translate .3s cubic-bezier(.3,1.5,.5,1)}
+.bulk-stack span:nth-child(2){rotate:-8deg;translate:-3px 1px}
+.bulk-stack span:nth-child(3){rotate:7deg;translate:3px 1px}
+.bulk-stack b{position:absolute;inset:0;z-index:1;display:grid;place-items:center;font-size:.85rem;color:var(--gold2)}
+.bulk-stack.is-bumped span:nth-child(2){rotate:-14deg}.bulk-stack.is-bumped span:nth-child(3){rotate:13deg}
+.bulk-bar button,.bulk-bar select{margin:0}
+/* Theme switching: the new theme spreads out in a circle from where you tapped. */
+html.theme-reveal::view-transition-old(root){animation:none}
+html.theme-reveal::view-transition-new(root){animation:theme-reveal .55s cubic-bezier(.4,0,.2,1) both}
+@keyframes theme-reveal{from{clip-path:circle(0 at var(--reveal-x,50%) var(--reveal-y,50%))}to{clip-path:circle(var(--reveal-r,150vmax) at var(--reveal-x,50%) var(--reveal-y,50%))}}
+/* Grows to screen */
+::view-transition-group(grow-source){animation-duration:.42s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+@media(prefers-reduced-motion:reduce){.is-shaking,.is-popping,.is-changed,.content-in,.empty,.empty-state,.empty-action,.burst-bit,.why-tip,.select-toolbar,.bulk-bar{animation:none!important}.swipe-row,.plus-options a,input.switch::after,.plus-fab{transition:none!important}}
+[data-motion=reduce] :is(.is-shaking,.is-popping,.is-changed,.content-in,.empty,.empty-state,.empty-action,.burst-bit,.why-tip,.select-toolbar,.bulk-bar){animation:none!important}
+[data-motion=reduce] :is(.swipe-row,.plus-options a,input.switch::after,.plus-fab){transition:none!important}
+@keyframes fill-line{from{--fill:0%}to{--fill:100%}}
+.stepper li.just-done:not(:last-child)::after{animation:fill-line .5s .1s cubic-bezier(.2,.8,.2,1) both}
+/* ---- The guide (start.html) ---- */
+.guide{scroll-margin-top:5rem}
+.guide-toc{display:flex;flex-wrap:wrap;gap:.4rem;margin:.75rem 0 1.25rem}
+.guide-toc a{display:inline-flex;align-items:center;min-height:40px;padding:.35rem .8rem;border:1px solid var(--line);border-radius:999px;color:var(--text);font-size:.9rem;font-weight:600;text-decoration:none}
+.guide-toc a:hover{border-color:var(--gold);color:var(--gold2)}
+.guide-part{padding-top:1.25rem;margin-top:1.25rem;border-top:1px solid var(--line);scroll-margin-top:5rem}
+.guide-part h3{margin-top:0}
+.guide-steps{margin:0;padding:0;list-style:none;counter-reset:g}
+.guide-steps li{position:relative;padding:0 0 .9rem 2.6rem;counter-increment:g}
+.guide-steps li::before{content:counter(g);position:absolute;left:0;top:-.1rem;display:grid;place-items:center;width:1.9rem;height:1.9rem;border-radius:50%;background:var(--glow);color:var(--gold2);font-weight:800}
+.guide-steps li:not(:last-child)::after{content:"";position:absolute;left:.92rem;top:2rem;bottom:.2rem;width:2px;background:var(--line)}
+.guide-day{display:grid;gap:.6rem;margin:0;padding:0;list-style:none}
+.guide-day li{padding:.7rem .9rem;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.guide-day b{display:block;color:var(--gold2);font-size:.8rem;letter-spacing:.06em;text-transform:uppercase}
+.guide-pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:.5rem;margin:0;padding:0;list-style:none}
+.guide-pages li{padding:.6rem .8rem;border:1px solid var(--line);border-radius:12px}
+.guide-pages a{font-weight:700}
+.guide-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:1rem}
+.guide-dot{display:inline-block;width:.7rem;height:.7rem;margin-right:.35rem;border-radius:50%;vertical-align:-.05rem}
+.guide details{margin:.4rem 0;padding:.6rem .8rem;border:1px solid var(--line);border-radius:12px}
+.guide summary{cursor:pointer;font-weight:700}
+/* The + menu's box never blocks taps; only the + itself and the open options take them. */
+.plus-menu{pointer-events:none}
+.plus-fab,.plus-menu[data-open=true] .plus-options{pointer-events:auto}

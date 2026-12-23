@@ -1,6 +1,7 @@
 import { clearData, exportData, getState, update } from '../store.js';
 import { supabaseConfigured } from '../config.js';
 import { $, confirmDialog, h, toast } from '../ui.js';
+import { progressButton } from '../interactions.js';
 
 export async function initAccount() {
   if (!supabaseConfigured) {
@@ -40,7 +41,7 @@ export async function initAccount() {
       $('#account-status').textContent = error ? error.message : 'Password updated.';
       if (!error) toast('Password updated.');
     });
-    $('#sync-now').addEventListener('click', syncNow);
+    $('#sync-now').addEventListener('click', () => progressButton($('#sync-now'), syncNow));
     // What this device last did: synced when, or what went wrong.
     const syncLine = ({ state, at, message }) => {
       const line = $('#sync-line');
@@ -64,7 +65,8 @@ export async function initAccount() {
         const { syncNow: sync } = await import('../sync.js');
         const result = await sync(toast, confirmDialog);
         $('#account-status').textContent = result.ok ? `Last synced ${new Date(getState().accountSync.lastSyncedAt).toLocaleString()}.` : result.message;
-      } catch { $('#account-status').textContent = 'Sync module unavailable. Your local data remains unchanged.'; }
+        return result;
+      } catch { $('#account-status').textContent = 'Sync module unavailable. Your local data remains unchanged.'; return false; }
     }
 
     async function deleteAccount() {

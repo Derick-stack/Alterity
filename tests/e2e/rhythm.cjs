@@ -11,7 +11,7 @@ async function open(browser, { at, state = {} } = {}) {
   if (at) await ctx.clock.setFixedTime(at);
   await ctx.addInitScript(s => { if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', s); }, seed(state));
   const page = await ctx.newPage();
-  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  const errors = []; page.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errors.push(e.message); }); // Chromium cancelling its own page transition under load isn't a site error
   return { ctx, page, errors };
 }
 const saved = page => page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')));

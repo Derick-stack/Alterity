@@ -1,5 +1,6 @@
 import { GOOGLE_SIGN_IN, supabaseConfigured } from '../config.js';
 import { $, $$, h, toast } from '../ui.js';
+import { shake } from '../interactions.js';
 
 const COPY = {
   signin: { title: 'Welcome back', subtitle: 'Sign in to pick up where you left off.' },
@@ -153,7 +154,7 @@ export function initLogin() {
   function focusFirstInvalid(form) { $('[aria-invalid="true"]', form)?.focus(); }
 
   function hideMessages() { error.hidden = true; status.hidden = true; }
-  function showError(message) { status.hidden = true; error.textContent = message; error.hidden = false; }
+  function showError(message) { status.hidden = true; error.textContent = message; error.hidden = false; shake(error.closest('.auth-card, form, section') || error); }
   function showStatus(message) { error.hidden = true; status.textContent = message; status.hidden = false; toast(message); }
 
   // Disables the button and swaps its label while a request is in flight, so nothing is sent twice.

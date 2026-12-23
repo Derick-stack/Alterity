@@ -6,6 +6,7 @@ import { fromKey, occursOn } from './calendar-utils.js';
 import { planStudy } from './study-plan.js';
 import { getDayKey, getState, update } from './store.js';
 import { confirmDialog, h, toast } from './ui.js';
+import { copyWithFeedback } from './interactions.js';
 import { aiError, askCoach, classNotes, isDueNow, runTutor, sureWrongFirst, unitsOf } from './tutor.js';
 import { forgetFact } from './tutor-context.js';
 import { videoSearch } from './mastery.js';
@@ -165,7 +166,7 @@ export function showShareDialog(test) {
     if (result.error) { toast(result.error); return; }
     const link = shareLink(result.code);
     const copy = h('button', { type: 'button' }, 'Copy link');
-    copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(link); toast('Link copied'); } catch { toast(`Code: ${result.code}`); } });
+    copy.addEventListener('click', async () => { if (!(await copyWithFeedback(copy, link))) toast(`Code: ${result.code}`); });
     const send = navigator.share ? h('button', { type: 'button', class: 'ghost' }, 'Send…') : null;
     send?.addEventListener('click', () => navigator.share({ title: test.title, text: `Try my ${test.deck} quiz on Alterity (code ${result.code})`, url: link }).catch(() => {}));
     const close = h('button', { type: 'button', class: 'ghost' }, 'Done');

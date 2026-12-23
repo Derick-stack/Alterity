@@ -2,6 +2,7 @@ import { clearHabitLog, completeChallenge, getDayKey, getState, logHabit, markDe
 import { isScheduled, parseHabitDate } from '../habit-utils.js';
 import { EQUIPMENT_LABELS } from '../fitness.js';
 import { $, $$, activeDayCount, h, toast } from '../ui.js';
+import { plusMenu } from '../interactions.js';
 import { mountNadir } from '../nadir.js';
 import { announceWorkout } from '../workout-habit.js';
 import { celebrate } from '../milestones.js';
@@ -85,6 +86,8 @@ function renderFirstWeek(profile, fresh) {
 }
 
 export function initHome() {
+  // Plus menu: quick add from Today without hunting for the right page.
+  plusMenu([['✓ Check in a habit', 'habits.html'], ['✎ New note', 'focus.html#notes'], ['📅 Add an event', 'calendar.html#quick-add'], ['🏋 Log a workout', 'workouts.html#plan'], ['🙏 Write a prayer', 'faith.html#prayer-entry-form'], ['☀ Gratitude', 'faith.html#gratitude-form']]);
   mountToday();
   mountPartners();
   mountWeeklyNote();

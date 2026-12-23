@@ -221,7 +221,7 @@ export function mountPartners() {
       h('label', { for: 'invite-link' }, 'Invite link'), input, status,
       h('div', { class: 'dialog-actions' }, close, share, copy));
     copy.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(href); status.textContent = 'Copied. Paste it in a text or message to your partner.'; copy.textContent = 'Copied ✓'; }
+      try { await navigator.clipboard.writeText(href); status.textContent = 'Copied. Paste it in a text or message to your partner.'; copy.textContent = '✓ Copied'; copy.dataset.copied = 'true'; setTimeout(() => { copy.textContent = 'Copy link'; delete copy.dataset.copied; }, 1600); }
       catch { input.select(); status.textContent = 'Select the link above and copy it (Ctrl+C, or long-press on a phone).'; }
     });
     share?.addEventListener('click', async () => {

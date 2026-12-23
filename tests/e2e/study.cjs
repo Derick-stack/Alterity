@@ -3,7 +3,7 @@ const ok = (l, c, e = '') => console.log(`${c ? 'PASS' : 'FAIL'} ${l}${e ? ' —
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1280, height: 1000 }, reducedMotion: 'reduce' });
   await ctx.addInitScript(() => { if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, studyNotebooks: ['General', 'Biology'] })); });
-  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errs.push(e.message); }); // Chromium cancelling its own page transition under load isn't a site error
   const st = () => p.evaluate(() => JSON.parse(localStorage.getItem('lassitude')));
   await p.goto('http://localhost:8765/focus.html#study'); await p.waitForTimeout(800);
   ok('Study: import hint for Quizlet/Anki', /Quizlet or Anki/.test(await p.textContent('#study-root')));

@@ -20,6 +20,8 @@ export const SHORTCUTS = {
 /** What the search sheet looks through: pages, shortcuts and the person's own things (all on this device). */
 // Things the command menu can do, not just places it can go.
 export const ACTIONS = [
+  { label: 'How to use Alterity (guide)', url: 'start.html#guide', kind: 'Guide', keywords: 'help tutorial how start setup sync install' },
+  { label: 'Sync your phone and computer', url: 'start.html#guide-sync', kind: 'Guide', keywords: 'help sync devices iphone account' },
   { label: 'Start a focus timer', url: 'focus.html#timer', kind: 'Action', keywords: 'pomodoro timer' },
   { label: 'Write a new note', url: 'focus.html#notes', kind: 'Action', keywords: 'study' },
   { label: 'Add a habit', url: 'habits.html#habit-form-heading', kind: 'Action', keywords: 'new' },
@@ -178,8 +180,13 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   const sheet = h('dialog', { class: 'search-sheet', 'aria-label': 'Search and commands' }, h('span', { class: 'sheet-grabber', 'aria-hidden': 'true' }), results, form, hints);
   document.body.append(sheet);
   let index = [];
+  // Recognition over recall: what you opened recently is listed first, so you don't have to remember it.
+  const RECENT = 'alterity-recent';
+  const recent = () => { try { return JSON.parse(localStorage.getItem(RECENT)) || []; } catch { return []; } };
+  const remember = item => { try { localStorage.setItem(RECENT, JSON.stringify([{ label: item.label, url: item.url, kind: item.kind }, ...recent().filter(old => old.url !== item.url || old.label !== item.label)].slice(0, 5))); } catch { /* storage full */ } };
   const show = () => {
-    const found = searchMatches(index, input.value);
+    const recents = input.value.trim() ? [] : recent().map(item => ({ ...item, kind: `Recent · ${item.kind}` }));
+    const found = [...recents, ...searchMatches(index, input.value).filter(item => !recents.some(old => old.url === item.url && old.label === item.label))];
     results.replaceChildren(...(found.length ? found.map(item => h('li', {}, item.run
       ? h('button', { type: 'button', class: 'search-action', 'data-run': item.run }, h('span', {}, item.label), h('small', {}, item.kind))
       : h('a', { href: item.url }, h('span', {}, item.label), h('small', {}, item.kind))))
@@ -198,6 +205,8 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   input.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); sheet.close(); } });
   form.addEventListener('submit', event => { event.preventDefault(); results.querySelector('a, .search-action')?.click(); });
   results.addEventListener('click', event => {
+    const link = event.target.closest('a');
+    if (link) remember({ label: link.querySelector('span').textContent, url: link.getAttribute('href'), kind: link.querySelector('small').textContent.replace(/^Recent · /, '') });
     const action = event.target.closest('.search-action');
     if (!action) return;
     sheet.close();
@@ -298,7 +307,7 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
     const touch = event.touches[0];
     const target = event.target;
     // The left 20 px belong to the browser's own back gesture; drawers, dialogs, the dock and controls keep their touches.
-    if (touch.clientX < 20 || target.closest?.('input,textarea,select,[contenteditable],dialog,.dock,.tab-shortcuts,.side-drawer,.nav-links,[data-no-swipe]')) return;
+    if (touch.clientX < 20 || target.closest?.('input,textarea,select,[contenteditable],dialog,.dock,.tab-shortcuts,.side-drawer,.nav-links,[data-no-swipe],.swipe-row')) return;
     if (scrollsSideways(target)) return;
     if (root.classList.contains('drawer-open')) { swipe = { x: touch.clientX, y: touch.clientY, closeDrawer: true }; return; }
     if (history.length < 2) return;

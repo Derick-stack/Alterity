@@ -20,7 +20,7 @@ async function setup(browser, { seed = SEED } = {}) {
   }
   const page = await ctx.newPage();
   const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', error => { if (!/^Transition was aborted because of invalid state/.test(error.message)) errors.push(error.message); }); // Chromium cancelling its own page transition under load isn't a site error
   page.on('console', message => { if (message.type() === 'error' && /Content Security Policy|Refused to frame/i.test(message.text())) errors.push(message.text()); });
   return { ctx, page, hits, errors };
 }

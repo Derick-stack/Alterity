@@ -3,6 +3,7 @@ import { habitChain, habitDateKey, habitHistory, isScheduled, lastTwelveWeeks, w
 import { celebrate, missedMessage } from '../milestones.js';
 import { chargeWord, dailyCompletion, habitMomentum, isStalled } from '../momentum.js';
 import { $, $$, h, saved, toast } from '../ui.js';
+import { burst, swipeActions } from '../interactions.js';
 
 const PRESETS = ['10-min walk', 'Stretch', 'Read 1 chapter', 'No phone 30m before bed', 'Pray 5 minutes', 'Drink 8 glasses of water', 'Journal 3 lines', 'In bed by 10:30'];
 const AUDIT_KEY = 'alterity-audit-snooze';
@@ -153,7 +154,7 @@ export function initHabits() {
         button.addEventListener('click', () => {
           logHabit(habit.id, value, entry?.note || '', logKey);
           const when = dayOffset ? ' for yesterday' : '';
-          if (value === 'yes') { if (!celebrate(habit.id)) saved(`${habit.title} done${when}. Chain +1.`); }
+          if (value === 'yes') { burst(button); if (!celebrate(habit.id)) saved(`${habit.title} done${when}. Chain +1.`); }
           else toast(value === 'no' ? missedMessage(habit.id) : `${habit.title} skipped${when}. Chain kept.`, { duration: 5000 });
         });
         statusButtons.append(button);
@@ -195,7 +196,11 @@ export function initHabits() {
       // Notes and editing live behind one toggle so each card is a single row of Yes / No / Skip.
       const more = h('details', { class: 'habit-more', ...(entry?.note ? { open: '' } : {}) },
         h('summary', { 'aria-label': `Note and options for ${habit.title}` }, entry?.note ? 'Note & options' : '⋯ Note & options'), noteForm, actions);
-      list.append(h('li', { class: `habit-item${due ? '' : ' is-rest-day'}` }, title, meter, goalLine, floorLine, statusButtons, more));
+      const row = h('li', { class: `habit-item${due ? '' : ' is-rest-day'}` }, title, meter, goalLine, floorLine, statusButtons, more);
+      list.append(row);
+      // Swipe a habit right for Yes, left for Skip.
+      const [yesButton, , skipButton] = statusButtons.querySelectorAll('.habit-status');
+      swipeActions(row, { right: { label: '✓ Yes', run: () => yesButton.click() }, left: { label: 'Skip', run: () => skipButton.click() } });
     });
 
     renderAudit(active, logs);

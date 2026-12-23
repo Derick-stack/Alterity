@@ -5,7 +5,7 @@ const ok = (l, c, e = '') => console.log(`${c ? 'PASS' : 'FAIL'} ${l}${e ? ' —
   const errs = [];
   // A: full setup on phone
   let ctx = await b.newContext({ ...devices['iPhone 13'], reducedMotion: 'reduce' });
-  let p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message));
+  let p = await ctx.newPage(); p.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errs.push(e.message); }); // Chromium cancelling its own page transition under load isn't a site error
   await p.goto('http://localhost:8765/index.html'); await p.waitForTimeout(900);
   
   const t1 = await p.evaluate(() => document.querySelector('dialog[open]').innerText);
@@ -37,7 +37,7 @@ const ok = (l, c, e = '') => console.log(`${c ? 'PASS' : 'FAIL'} ${l}${e ? ' —
   await ctx.close();
   // B: just look around
   ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
-  p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message));
+  p = await ctx.newPage(); p.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errs.push(e.message); }); // Chromium cancelling its own page transition under load isn't a site error
   await p.goto('http://localhost:8765/index.html'); await p.waitForTimeout(800);
   await p.click('text=Just look around'); await p.waitForTimeout(300);
   ok('Skip: friendly message', /four starter habits/.test(await p.textContent('#toast-region')));

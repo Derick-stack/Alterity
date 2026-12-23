@@ -3,6 +3,7 @@ import { initMesh } from './mesh.js';
 import { initPageTransitions, initReveal } from './motion.js';
 import { brandContents } from './brand.js';
 import { mountDock } from './dock.js';
+import { initInteractions, revealTheme } from './interactions.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -242,6 +243,7 @@ export function mountShell() {
     mountDock({ tabbar, tabLinks, tabs, more, header, pages: [...primaryItems, ...secondaryItems, ['account.html', 'Account', 'account']] });
     document.body.append(h('footer', {}, h('a', { href: 'settings.html#data' }, 'Your data: export, restore & sync'), ' · ', h('a', { href: 'privacy.html' }, 'Privacy'), ' · ', h('a', { href: 'terms.html' }, 'Terms'), ' · ', reportButton()));
   }
+  initInteractions();
   document.addEventListener('keydown', handleEnterToSubmit);
   labelSaveShortcuts();
   initFolds();
@@ -354,9 +356,15 @@ export function confirmDialog({ title, message, confirmLabel = 'Continue', dange
 const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)');
 let followingSystem = false;
 
-export function applyTheme(state = getState()) {
-  const prefs = state.appPrefs;
+export function applyTheme(state = getState(), { instant = false } = {}) {
   const root = document.documentElement;
+  const prefs = state.appPrefs;
+  const mode = prefs.mode === 'system' ? (systemDark?.matches ?? true ? 'dark' : 'light') : prefs.mode === 'dark' ? 'dark' : 'light';
+  // A change of light/dark or colour theme (not the first paint) spreads out from where you tapped.
+  if (!instant && root.dataset.mode && (root.dataset.mode !== mode || root.dataset.theme !== state.theme)) {
+    revealTheme(() => applyTheme(state, { instant: true }));
+    return;
+  }
   const dark = prefs.mode === 'system' ? systemDark?.matches ?? true : prefs.mode === 'dark';
   root.dataset.theme = state.theme;
   root.dataset.mode = dark ? 'dark' : 'light';

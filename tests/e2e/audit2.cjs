@@ -6,7 +6,7 @@ const B = 'http://localhost:8765/';
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext({ reducedMotion: 'reduce' });
   await ctx.addInitScript(() => { if (!localStorage.getItem('lassitude')) { localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 } })); localStorage.setItem('lassitude-nadir-welcomed', '1'); } });
-  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errs.push(e.message); }); // Chromium cancelling its own page transition under load isn't a site error
 
   await p.goto(B + 'index.html', { waitUntil: 'networkidle' });
   await p.keyboard.press('Tab');

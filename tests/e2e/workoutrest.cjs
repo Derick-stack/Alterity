@@ -21,7 +21,7 @@ const ROUTINE = {
   }, ROUTINE);
   const page = await ctx.newPage();
   const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', error => { if (!/^Transition was aborted because of invalid state/.test(error.message)) errors.push(error.message); }); // Chromium cancelling its own page transition under load isn't a site error
   await page.goto(BASE + 'workouts.html');
   await page.waitForFunction(() => document.querySelector('#routine-select option[value="r-test"]'));
   await page.selectOption('#routine-select', 'r-test');

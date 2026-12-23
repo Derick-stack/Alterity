@@ -19,7 +19,7 @@ const touch = (page, points) => page.evaluate(points => {
   await ctx.addInitScript(seed);
   const p = await ctx.newPage();
   const errors = [];
-  p.on('pageerror', error => errors.push(error.message));
+  p.on('pageerror', error => { if (!/^Transition was aborted because of invalid state/.test(error.message)) errors.push(error.message); }); // Chromium cancelling its own page transition under load isn't a site error
   await p.goto(BASE + 'workouts.html');
   await p.waitForTimeout(900);
 

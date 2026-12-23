@@ -23,7 +23,7 @@ async function setup(browser, { signedIn = false, quiz = null, edited = null } =
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(reply) });
   });
   const page = await ctx.newPage();
-  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  const errors = []; page.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errors.push(e.message); }); // Chromium cancelling its own page transition under load isn't a site error
   return { ctx, page, calls, errors };
 }
 

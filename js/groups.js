@@ -4,6 +4,7 @@
 import { supabaseConfigured } from './config.js';
 import { getDayKey, getState, socialLocked, subscribe } from './store.js';
 import { $, h, confirmDialog, toast, skeleton } from './ui.js';
+import { chunkCode } from './interactions.js';
 import { displayName, publishStatus, reportContent, showLinkDialog, socialSession } from './social.js';
 
 export const GROUP_KEY = 'alterity-group-code';
@@ -35,9 +36,9 @@ export function mountGroups() {
   let groups = [];
 
   const joinForm = () => {
-    const input = h('input', { type: 'text', id: 'group-code', maxlength: '12', autocomplete: 'off', placeholder: 'e.g. 4F7A21C9B03E', value: localStorage.getItem(GROUP_KEY) || '' });
+    const input = h('input', { type: 'text', id: 'group-code', maxlength: '16', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'e.g. 4F7 A21 C9B 03E', value: localStorage.getItem(GROUP_KEY) || '' });
     const form = h('form', { class: 'row' }, h('label', { for: 'group-code' }, 'Have a code?'), input, h('button', { class: 'ghost small' }, 'Join'));
-    form.addEventListener('submit', event => { event.preventDefault(); void join(input.value); });
+    form.addEventListener('submit', event => { event.preventDefault(); void join(input.value.replace(/\s+/g, '')); });
     return form;
   };
 
@@ -52,7 +53,7 @@ export function mountGroups() {
     const rows = groups.map(group => {
       const leader = group.role === 'leader';
       const invite = h('button', { type: 'button', class: 'ghost small' }, 'Invite');
-      invite.addEventListener('click', () => showLinkDialog({ h, title: `Invite to ${group.name}`, intro: `Anyone with this link or the code ${group.code} can join, up to ${GROUP_SIZE} people. They’ll see the group’s count, not your notes or habits.`, href: inviteHref(group.code), note: leader ? 'Passed around too far? Use “New code” to stop the old one working.' : `Code: ${group.code}`, shareText: `Join our group “${group.name}” on Alterity` }));
+      invite.addEventListener('click', () => showLinkDialog({ h, title: `Invite to ${group.name}`, intro: `Anyone with this link or the code ${chunkCode(group.code)} can join, up to ${GROUP_SIZE} people. They’ll see the group’s count, not your notes or habits.`, href: inviteHref(group.code), note: leader ? 'Passed around too far? Use “New code” to stop the old one working.' : `Code: ${group.code}`, shareText: `Join our group “${group.name}” on Alterity` }));
       const actions = [invite];
       if (leader) {
         const reset = h('button', { type: 'button', class: 'link-btn' }, 'New code');
