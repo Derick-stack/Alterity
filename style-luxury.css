@@ -1727,3 +1727,6 @@ main:focus{outline:none}
 [data-mode=light] .brand:hover .brand-letters{fill:#070a18}
 @media(max-width:600px){.brand-mark{width:30px;height:30px}.brand-word{height:1.35rem}}
 @media(forced-colors:active){.brand-letters,.brand-bloom{fill:CanvasText}.brand-seam{stroke:Canvas}}
+/* Cards you work inside don't lift on hover: the lift could move a card's edge out from under the pointer,
+   drop it back, and loop into a jiggle that also makes its buttons hard to click. */
+.card:has(input,select,textarea,.quiz-choice,form):hover{transform:none}
