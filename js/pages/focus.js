@@ -3,6 +3,7 @@ import { $, $$, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
 import { addToParkingLot, dueCount, initNotes, initStudy } from '../study.js';
 import { mountMusic } from '../music.js';
 import { glide, replay } from '../interactions.js';
+import { focusTree, renderSkillTree } from '../skill-tree.js';
 
 const RING = 2 * Math.PI * 100;
 const PRESETS = [
@@ -375,11 +376,10 @@ export function initFocus() {
     const withered = state.gardenHistory.filter(item => item.outcome === 'withered').length;
     $('#plantNote').textContent = state.plant ? `${state.plant} tree${state.plant === 1 ? '' : 's'} grown${withered ? ` · ${withered} withered` : ''}` : '';
     if (!sessionWithered) $('#garden-status').textContent = prefs.witherOnLeave ? `Leave this tab for more than ${prefs.witherAfterSeconds} seconds during focus and your tree withers.` : 'Each completed focus session grows a tree.';
-    const recent = state.gardenHistory.slice(0, 24).reverse();
+    // The garden is now a skill tree: sessions, hours, deep work and consistency branches light up as you go.
     const row = $('#garden-history');
-    row.replaceChildren();
-    if (!recent.length) { row.append(emptyState('p', 'Finish your first focus session to plant a tree.', 'Start a session', '#start')); return; }
-    recent.forEach(item => row.append(h('span', { class: 'garden-tree', title: `${item.date}: ${item.outcome === 'withered' ? 'withered' : 'grown'}` }, item.outcome === 'withered' ? '🍂' : '🌳')));
+    row.replaceChildren(renderSkillTree(focusTree(state), { id: 'focus-tree' }));
+    if (!state.gardenHistory.length) row.append(emptyState('p', 'Finish your first focus session to light up the first skill.', 'Start a session', '#start'));
   }
   function renderStats() {
     const sessions = getState().focusSessions.filter(session => session.type === 'focus');

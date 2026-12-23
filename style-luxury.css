@@ -2098,3 +2098,35 @@ html.touring .dock,html.touring .plus-menu{visibility:hidden}
 	.side-drawer .drawer-search{border:0!important;background:transparent;box-shadow:none}
 	.side-drawer a:focus:not(:focus-visible),.side-drawer .drawer-search:focus:not(:focus-visible){outline:none}
 }
+/* ---- Skill trees (Focus and Study) ---- */
+.skill-tree{display:grid;gap:.6rem;justify-items:center}
+.skill-count{margin:0;color:var(--muted);font-size:.92rem}
+.skill-count strong{color:var(--gold2);font-variant-numeric:tabular-nums}
+.skill-map{width:min(100%,420px);height:auto;overflow:visible;-webkit-tap-highlight-color:transparent}
+.skill-link{fill:none;stroke:var(--line);stroke-width:2;stroke-linecap:round}
+.skill-link.is-done{stroke:var(--gold);stroke-width:2.5;filter:drop-shadow(0 0 4px var(--glow))}
+.skill-link.is-next{stroke:color-mix(in srgb,var(--gold) 45%,var(--line));stroke-dasharray:4 5}
+.skill-node{cursor:pointer;outline:none}
+.skill-dot{fill:var(--bg1);stroke:var(--line);stroke-width:2;transition:transform .3s var(--spring,ease),fill .3s}
+.skill-node.is-done .skill-dot{fill:var(--gold2);stroke:var(--gold);}
+.skill-node.is-next .skill-dot{fill:color-mix(in srgb,var(--gold) 18%,var(--bg1));stroke:var(--gold)}
+.skill-node.is-locked .skill-dot{opacity:.55}
+.skill-ring{fill:none;stroke:var(--gold2);stroke-width:3;stroke-linecap:round;transform:rotate(-90deg)}
+.skill-node.is-picked .skill-dot{transform:scale(1.35)}
+.skill-node:focus-visible .skill-dot{stroke:var(--text);stroke-width:3}
+.skill-branch-label{fill:var(--muted);font:600 11px/1 system-ui,sans-serif;letter-spacing:.02em;pointer-events:none}
+.skill-node.is-done .skill-branch-label{fill:var(--gold2)}
+.skill-hub-ring{fill:color-mix(in srgb,var(--gold) 14%,var(--bg1));stroke:var(--gold);stroke-width:2}
+.skill-hub-text{fill:var(--gold2);font:700 22px/1 var(--font-display,system-ui)}
+.skill-detail{display:grid;gap:.15rem;width:100%;max-width:24rem;min-height:3.2rem;padding:.6rem .8rem;border:1px solid var(--line);border-radius:14px;text-align:center}
+.skill-detail span{color:var(--muted);font-size:.92rem}
+.skill-classes{display:flex;flex-wrap:wrap;gap:.4rem;margin:.4rem 0 .6rem}
+.skill-classes .chip{margin:0;padding:.35rem .8rem;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--text);box-shadow:none;font-weight:600}
+.skill-classes .chip[aria-selected=true]{border-color:var(--gold);color:var(--gold2);background:var(--glow)}
+.skill-classes small{color:var(--muted);font-weight:500}
+@media(prefers-reduced-motion:no-preference){
+	html:not([data-motion=reduce]) .skill-node{animation:skill-in .5s var(--spring,ease) backwards;animation-delay:calc(var(--i,0) * 35ms)}
+	html:not([data-motion=reduce]) .skill-node.is-next .skill-ring{animation:skill-pulse 2.4s ease-in-out infinite}
+}
+@keyframes skill-in{from{opacity:0}}
+@keyframes skill-pulse{50%{stroke-opacity:.45}}

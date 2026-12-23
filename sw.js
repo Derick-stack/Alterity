@@ -76,7 +76,7 @@ const PRECACHE = [
   'js/study.js',
   'js/sync.js',
   'js/boot.js',
-  'js/dock.js', 'js/interactions.js', 'js/haptics.js', 'js/vt.js', 'js/gate.js',
+  'js/dock.js', 'js/interactions.js', 'js/haptics.js', 'js/skill-tree.js', 'js/vt.js', 'js/gate.js',
   'js/ui.js',
   'js/vendor/supabase-2.57.0.js',
   'js/workout-coach.js',

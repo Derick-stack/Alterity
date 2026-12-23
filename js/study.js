@@ -1,3 +1,4 @@
+import { renderSkillTree, studyClasses, studyTree, skillSummary } from './skill-tree.js';
 import { supabaseConfigured } from './config.js';
 import { extractCards } from './card-maker.js';
 import { aiLocked, getState, logStudyReview, update } from './store.js';
@@ -771,6 +772,7 @@ export function initStudy(onChange = () => {}) {
         h('div', { class: 'study-hero-actions' }, start, cards.length || getState().studyMissed.length || getState().studyTests.length ? dailyTenButton({ root, back: renderOverview }) : null, quiz, practice, cards.length ? pasteButton('ghost') : null)),
       tutorSection({ root, back: renderOverview }),
       studyToolsSection({ root, back: renderOverview, decks: deckList, dueCards: due }),
+      skillTreeSection(cards),
       masterySection({ root, back: renderOverview, cards: () => allCards() }),
       cards.length ? null : h('section', { class: 'card study-how' },
         h('h3', {}, 'Make cards from your notes'),
@@ -1024,4 +1026,31 @@ export function initStudy(onChange = () => {}) {
     else if (session.revealed && !session.practice && ['1', '2', '3', '4'].includes(event.key)) grade(['again', 'hard', 'good', 'easy'][Number(event.key) - 1]);
     else if (session.revealed && session.practice && (event.code === 'Space' || event.key === 'Enter')) { event.preventDefault(); grade('good'); }
   }
+}
+
+// Your progress in each class as a skill tree (notes, flashcards, memory, tests). Pick a class to see its tree.
+let treeClass = '';
+function skillTreeSection(cards) {
+  const state = getState();
+  const classes = studyClasses(state, cards);
+  if (!classes.length) return null;
+  // Open on the class you've done the most in.
+  const doneIn = name => Number(skillSummary(studyTree(state, cards, name)).split(' ')[0]);
+  if (!classes.includes(treeClass)) treeClass = [...classes].sort((a, b) => doneIn(b) - doneIn(a))[0];
+  const slot = h('div', { class: 'skill-slot' });
+  const chips = h('div', { class: 'skill-classes', role: 'tablist', 'aria-label': 'Classes' });
+  const draw = () => {
+    chips.querySelectorAll('button').forEach(button => button.setAttribute('aria-selected', String(button.dataset.class === treeClass)));
+    slot.replaceChildren(renderSkillTree(studyTree(state, cards, treeClass), { id: 'study-tree' }));
+  };
+  classes.forEach(name => {
+    const button = h('button', { type: 'button', role: 'tab', class: 'chip', 'data-class': name }, name, h('small', {}, ` ${skillSummary(studyTree(state, cards, name))}`));
+    button.addEventListener('click', () => { treeClass = name; draw(); });
+    chips.append(button);
+  });
+  draw();
+  return h('section', { class: 'card study-skills', id: 'study-skills', 'aria-labelledby': 'skills-title' },
+    h('p', { class: 'eyebrow' }, 'Your progress'), h('h2', { id: 'skills-title' }, 'Skill tree'),
+    h('p', { class: 'field-note' }, 'Each class grows its own tree. Notes and flashcards open the first branches; memory and tests open as you go.'),
+    chips, slot);
 }
