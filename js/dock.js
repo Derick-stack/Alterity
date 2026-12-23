@@ -45,18 +45,56 @@ export function searchIndex(state, pages) {
   add(state.goals, 'Goal', 'future.html');
   add(state.calendarEvents, 'Event', 'calendar.html', event => `${event.title || ''}${event.date ? ` · ${event.date}` : ''}`);
   add(state.prayerRequests, 'Prayer', 'faith.html#prayer-request-form');
+  // Personal search: what's inside your things, not just their names. Matching words in a note's body,
+  // a goal's steps or a reflection find it too, and a short snippet shows where.
+  const body = (list, kind, url, title, text) => (list || []).forEach(item => {
+    const label = String(title(item) || '').trim();
+    const inside = String(text(item) || '').replace(/\s+/g, ' ').trim();
+    if (label && inside) items.push({ label, url, kind, text: inside.slice(0, 4000) });
+  });
+  body(state.studyNotes, 'Note', 'focus.html#notes', note => note.title || 'Untitled note', note => `${note.notebook || ''} ${note.body || note.text || ''}`);
+  body(state.goals, 'Goal', 'future.html', goal => goal.title, goal => (goal.steps || []).map(step => step.title || step.text || '').join(' · '));
+  add(state.vision, 'Vision', 'future.html#vision');
+  body(state.vision, 'Vision', 'future.html#vision', item => item.title, item => [item.why, item.trade, ...(item.steps || []).map(step => step.title || step.text || '')].filter(Boolean).join(' · '));
+  add(state.studyTests, 'Practice test', 'focus.html#study', test => test.title || test.deck);
+  add(state.scriptureCards, 'Scripture', 'faith.html#scripture-cards', card => `${card.reference || ''}${card.text ? ` · ${String(card.text).slice(0, 60)}` : ''}`);
+  Object.entries(state.studyCards || {}).forEach(([deck, cards]) => (Array.isArray(cards) ? cards : []).slice(0, 300).forEach(card => {
+    const front = String(card.front || card.q || '').trim();
+    if (front) items.push({ label: front.slice(0, 90), url: 'focus.html#study', kind: `Card · ${deck}`, text: String(card.back || card.a || '').slice(0, 300) });
+  }));
+  add(state.studyMemory, 'Meridian remembers', 'settings.html#meridian-mentor', fact => fact.text);
+  // Reflections are private: they only show in search on this device, and Private mode hides them.
+  if (!state.appPrefs?.privateMode) {
+    body(state.journal, 'Reflection', 'faith.html', entry => `${entry.type === 'devotional' ? 'Devotional reflection' : 'Reflection'} · ${entry.date || ''}`, entry => entry.text);
+    body(state.gratitude, 'Gratitude', 'faith.html', entry => `Gratitude · ${entry.date || ''}`, entry => entry.text);
+    body(state.prayerEntries, 'Prayer', 'faith.html', entry => `Prayer · ${entry.date || ''}`, entry => entry.text || entry.note);
+  }
   return items;
+}
+
+/** A short piece of the text around the first matching word, for search results. */
+export function searchSnippet(item, query) {
+  if (!item.text) return '';
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const lower = item.text.toLowerCase();
+  const at = Math.min(...words.map(word => lower.indexOf(word)).filter(index => index >= 0));
+  if (!Number.isFinite(at)) return '';
+  const start = Math.max(0, at - 30);
+  return `${start ? '…' : ''}${item.text.slice(start, start + 90).trim()}${start + 90 < item.text.length ? '…' : ''}`;
 }
 
 export function searchMatches(items, query, limit = 30) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return items.filter(item => item.kind === 'Page' || item.kind === 'Action').slice(0, limit);
   const scored = items.map(item => {
-    const text = `${item.label} ${item.kind} ${item.keywords || ''}`.toLowerCase();
+    const named = `${item.label} ${item.kind} ${item.keywords || ''}`.toLowerCase();
+    const text = item.text ? `${named} ${item.text.toLowerCase()}` : named;
     if (!words.every(word => text.includes(word))) return null;
-    return { item, score: (item.label.toLowerCase().startsWith(words[0]) ? 0 : 1) + (item.kind === 'Page' ? 0 : 0.5) };
+    // Name matches rank above matches found only inside the text.
+    return { item, score: (item.label.toLowerCase().startsWith(words[0]) ? 0 : 1) + (item.kind === 'Page' ? 0 : 0.5) + (words.every(word => named.includes(word)) ? 0 : 2) };
   }).filter(Boolean);
-  return scored.sort((a, b) => a.score - b.score).slice(0, limit).map(entry => entry.item);
+  const seen = new Set();
+  return scored.sort((a, b) => a.score - b.score).filter(({ item }) => { const id = `${item.kind}|${item.label}|${item.url}`; if (seen.has(id)) return false; seen.add(id); return true; }).slice(0, limit).map(entry => entry.item);
 }
 
 export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
@@ -171,7 +209,7 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   });
 
   // 6 Search at the bottom: the box sits under your thumb, results above it.
-  const input = h('input', { type: 'search', id: 'site-search-input', placeholder: 'Search pages, habits, notes…', autocomplete: 'off', enterkeyhint: 'go', 'aria-label': 'Search Alterity', 'aria-controls': 'site-search-results' });
+  const input = h('input', { type: 'search', id: 'site-search-input', placeholder: 'Search goals, notes, reflections, cards…', autocomplete: 'off', enterkeyhint: 'go', 'aria-label': 'Search Alterity', 'aria-controls': 'site-search-results' });
   const results = h('ul', { id: 'site-search-results', class: 'search-results', 'aria-live': 'polite' });
   const closeSearch = h('button', { type: 'button', class: 'ghost search-close' }, 'Close');
   const form = h('form', { class: 'search-form', role: 'search' }, input, closeSearch);
@@ -190,7 +228,7 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
     const found = [...recents, ...searchMatches(index, input.value).filter(item => !recents.some(old => old.url === item.url && old.label === item.label))];
     results.replaceChildren(...(found.length ? found.map(item => h('li', {}, item.run
       ? h('button', { type: 'button', class: 'search-action', 'data-run': item.run }, h('span', {}, item.label), h('small', {}, item.kind))
-      : h('a', { href: item.url }, h('span', {}, item.label), h('small', {}, item.kind))))
+      : h('a', { href: item.url }, h('span', {}, item.label), ...[searchSnippet(item, input.value) && h('em', { class: 'search-snippet' }, searchSnippet(item, input.value))].filter(Boolean), h('small', {}, item.kind))))
       : [h('li', { class: 'search-empty' }, `Nothing matches “${input.value.trim()}”.`)]));
   };
   const openSearch = () => {

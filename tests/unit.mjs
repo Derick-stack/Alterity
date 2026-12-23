@@ -764,3 +764,25 @@ test('Meridian context: respects what it may see, never sends faith journals', a
   assert.equal(mentorContext().openGoals.length, 0);
   store.update(state => { state.appPrefs.aiAccess = { goals: true, progress: true, study: true, workouts: true, calendar: true }; state.appPrefs.aiMemory = true; });
 });
+
+test('personal search looks inside notes, goals, cards and reflections', async () => {
+  const { searchIndex, searchMatches, searchSnippet } = await import(new URL('js/dock.js', root));
+  const state = {
+    habitDefinitions: [], goals: [{ title: 'Build a robot', steps: [{ title: 'Learn Ohm’s law' }] }],
+    studyNotes: [{ title: 'Week 3', notebook: 'Physics', body: 'Kirchhoff current law: the current into a junction equals the current out.' }],
+    studyCards: { Physics: [{ front: 'What is resistance?', back: 'Opposition to current, in ohms' }] },
+    journal: [{ date: '2027-01-02', text: 'Grateful for patience with my brother' }],
+    vision: [], appPrefs: {}
+  };
+  const index = searchIndex(state, [['index.html', 'Today']]);
+  const found = query => searchMatches(index, query).map(item => `${item.kind}:${item.label}`);
+  assert.ok(found('kirchhoff').includes('Note:Week 3'), 'a note is found by what is written in it');
+  assert.ok(found('ohm').includes('Goal:Build a robot'), 'a goal is found by its steps');
+  assert.ok(found('resistance').some(text => text.startsWith('Card')), 'flashcards are searchable');
+  assert.ok(found('patience').some(text => text.startsWith('Reflection')), 'reflections are searchable on this device');
+  assert.equal(found('robot').filter(text => text === 'Goal:Build a robot').length, 1, 'no duplicates');
+  const note = index.find(item => item.kind === 'Note' && item.text);
+  assert.match(searchSnippet(note, 'junction'), /junction/);
+  const hidden = searchIndex({ ...state, appPrefs: { privateMode: true } }, []);
+  assert.equal(searchMatches(hidden, 'patience').length, 0, 'private mode keeps reflections out of search');
+});
