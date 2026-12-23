@@ -3,6 +3,7 @@ const ok = (label, cond, extra = '') => console.log(`${cond ? 'PASS' : 'FAIL'} $
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+  await ctx.addInitScript(() => localStorage.setItem('alterity-entry', 'guest')); // already chose guest at the welcome screen
   await ctx.addInitScript(() => { if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, workoutPrefs: { equipment: 'bodyweight', unit: 'lb' } })); });
   const page = await ctx.newPage();
   const errors = []; page.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errors.push(e.message); }); // Chromium cancelling its own page transition under load isn't a site error

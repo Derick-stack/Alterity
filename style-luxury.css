@@ -1995,3 +1995,11 @@ html.theme-reveal::view-transition-new(root){animation:theme-reveal .55s cubic-b
 /* The + menu's box never blocks taps; only the + itself and the open options take them. */
 .plus-menu{pointer-events:none}
 .plus-fab,.plus-menu[data-open=true] .plus-options{pointer-events:auto}
+/* ---- First visit: choose how to start before the app opens ---- */
+.first-visit :is(.dock,.nav-links,.nav-toggle,.header-search,.plus-menu,.drawer-btn,.auth-link){display:none!important}
+.first-choice{max-width:30rem;margin:0 auto 1.5rem;text-align:center;animation:rise-in .35s cubic-bezier(.2,.8,.2,1) both}
+.first-choice-mark{display:block;margin:0 auto .5rem}
+.first-choice h2{margin:.25rem 0}
+.first-choice-buttons{display:grid;gap:.6rem;margin:1rem 0 .75rem}
+.first-choice-buttons :is(button,.btn){width:100%;min-height:48px;margin:0;justify-content:center}
+.choosing .auth-layout{display:none}

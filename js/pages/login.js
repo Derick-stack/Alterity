@@ -22,7 +22,40 @@ function friendlyError(error) {
   return error?.message || 'Something went wrong. Please try again.';
 }
 
+// Where to go after choosing: the page they were opening (only a page of this site), else Today.
+function nextPage() {
+  const next = new URLSearchParams(location.search).get('next') || '';
+  return /^[a-z0-9-]+\.html(?:[?#][^\s]*)?$/i.test(next) && !next.startsWith('login.html') ? next : 'index.html';
+}
+
 export function initLogin() {
+  // First visit: everyone picks create account, sign in, or guest before using the app (see js/gate.js).
+  const guest = $('#continue-guest');
+  guest?.setAttribute('href', nextPage());
+  guest?.addEventListener('click', () => { localStorage.setItem('alterity-entry', 'guest'); });
+  const firstVisit = new URLSearchParams(location.search).has('next') && !localStorage.getItem('alterity-entry');
+  if (firstVisit) {
+    document.documentElement.classList.add('first-visit', 'choosing');
+    const pick = h('section', { class: 'card first-choice', 'aria-labelledby': 'first-choice-title' },
+      h('img', { src: 'icons/icon.svg', alt: '', width: '56', height: '56', class: 'first-choice-mark' }),
+      h('h2', { id: 'first-choice-title' }, 'Welcome to Alterity'),
+      h('p', {}, 'How would you like to start?'),
+      h('div', { class: 'first-choice-buttons' },
+        h('button', { type: 'button', 'data-choose': 'signup' }, 'Create an account'),
+        h('button', { type: 'button', class: 'ghost', 'data-choose': 'signin' }, 'Sign in'),
+        h('a', { class: 'btn ghost-btn', href: nextPage(), 'data-choose': 'guest' }, 'Continue as guest')),
+      h('p', { class: 'field-note' }, 'An account syncs your phone and computer. Guest mode keeps everything in this browser, and you can make an account later and bring it with you.'));
+    $('.auth-layout').before(pick);
+    pick.addEventListener('click', event => {
+      const choice = event.target.closest('[data-choose]')?.dataset.choose;
+      if (!choice) return;
+      if (choice === 'guest') { localStorage.setItem('alterity-entry', 'guest'); return; }
+      document.documentElement.classList.remove('choosing');
+      pick.hidden = true;
+      showTab(choice, true);
+      $('.auth-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
   const status = $('#auth-status');
   const error = $('#auth-error');
   let auth = null;
@@ -198,7 +231,7 @@ export function initLogin() {
       if (!api) return;
       const { error: signInError } = await api.signIn(emailFrom(forms.signin), passwordInput.value);
       if (signInError) { showError(friendlyError(signInError)); passwordInput.select(); }
-      else location.href = 'index.html';
+      else { localStorage.setItem('alterity-entry', 'account'); location.href = nextPage(); }
     });
   }
   async function submitSignUp(event) {
@@ -219,7 +252,7 @@ export function initLogin() {
       if (!api) return;
       const { data, error: signUpError } = await api.createAccount(emailFrom(forms.signup), passwordInput.value, $('#signup-name').value);
       if (signUpError) return showError(friendlyError(signUpError));
-      if (data.session) { showStatus('Account created. Taking you to today…'); window.setTimeout(() => { location.href = 'index.html'; }, 700); }
+      if (data.session) { showStatus('Account created. Taking you to today…'); localStorage.setItem('alterity-entry', 'account'); window.setTimeout(() => { location.href = nextPage(); }, 700); }
       else if (data.user && Array.isArray(data.user.identities) && !data.user.identities.length) {
         // Supabase answers "success" without sending anything when the email is already registered.
         showError('An account with this email already exists. Sign in instead, or use “Forgot password?” if you don’t remember it.');

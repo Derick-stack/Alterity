@@ -30,6 +30,7 @@ const swipe = (page, selector, dx) => page.evaluate(([selector, dx]) => {
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' });
+  await ctx.addInitScript(() => localStorage.setItem('alterity-entry', 'guest')); // already chose guest at the welcome screen
   await ctx.addInitScript(seed => { if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify(seed)); localStorage.setItem('alterity-folds', JSON.stringify({ 'wk-builder': 'open' })); }, SEED);
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
   const p = await ctx.newPage();
@@ -124,6 +125,7 @@ const swipe = (page, selector, dx) => page.evaluate(([selector, dx]) => {
 
   // Onboarding connected steps.
   const fresh = await browser.newContext({ serviceWorkers: 'block' });
+  await fresh.addInitScript(() => localStorage.setItem('alterity-entry', 'guest')); // already chose guest at the welcome screen
   const q = await fresh.newPage();
   q.on('pageerror', error => { if (!/^Transition was aborted because of invalid state/.test(error.message)) errors.push(error.message); }); // Chromium cancelling its own page transition under load isn't a site error
   await q.goto(BASE + 'index.html');
