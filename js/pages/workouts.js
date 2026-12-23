@@ -368,8 +368,10 @@ export function initWorkouts() {
     if (activeRun.warmUp) { renderWarmUp(stage); return; }
     const entry = activeRun.exercises[activeRun.index];
     const exercise = library.find(item => item.id === entry.id);
-    const previous = getState().workoutSessions.find(session => session.exercises?.some(item => item.id === entry.id));
-    const prior = previous?.exercises?.find(item => item.id === entry.id);
+    // Same exercise in a past workout: by id, or by name for routines that were imported again.
+    const sameExercise = item => item.id === entry.id || (entry.name && item.name && item.name.toLowerCase() === entry.name.toLowerCase());
+    const previous = getState().workoutSessions.find(session => session.exercises?.some(item => sameExercise(item) && item.sets?.length));
+    const prior = previous?.exercises?.find(item => sameExercise(item) && item.sets?.length);
     stage.replaceChildren();
     const previousText = prior?.sets?.length ? `Last time (${previous.date}): ${prior.sets.map(formatSet).join(', ')}` : 'No previous sets logged for this exercise.';
     const cues = formCues(exercise || { id: entry.id, name: entry.name });
@@ -393,8 +395,11 @@ export function initWorkouts() {
       const form = h('form', { class: 'set-log-form' });
       // Start from what was done in the same set last time, so progress is one small change away.
       const lastSet = prior?.sets?.[entry.sets.length] || prior?.sets?.at(-1);
-      const reps = h('input', { type: 'number', min: '1', max: '300', value: lastSet?.reps || entry.reps, required: true });
-      const weight = h('input', { type: 'number', min: '0', max: '2000', step: '0.5', value: toDisplayWeight(lastSet ? lastSet.weight : entry.weight), required: true });
+      const justDone = entry.sets.at(-1);
+      const reps = h('input', { type: 'number', min: '1', max: '300', value: lastSet?.reps || justDone?.reps || entry.reps, required: true });
+      // The weight stays where you last left it for this exercise (this workout, then last time, then the routine) until you change it.
+      const keptWeight = justDone ? justDone.weight : prior?.sets?.length ? prior.sets.at(-1).weight : entry.weight;
+      const weight = h('input', { type: 'number', min: '0', max: '2000', step: '0.5', value: toDisplayWeight(keptWeight || 0), required: true, 'data-set-weight': '' });
       form.append(h('label', {}, h('span', {}, entry.unit === 'seconds' ? 'Seconds completed' : 'Reps completed'), reps), h('label', {}, h('span', {}, `Weight (${weightUnit()}, 0 for bodyweight)`), weight), h('button', { type: 'submit' }, 'Log set'));
       form.addEventListener('submit', event => {
         event.preventDefault();
@@ -402,6 +407,12 @@ export function initWorkouts() {
         const weightValue = fromDisplayWeight(weight.value);
         if (repsValue < 1 || !Number.isFinite(weightValue) || weightValue < 0) return;
         entry.sets.push({ reps: repsValue, weight: weightValue, unit: entry.unit || 'reps', completedAt: Date.now() });
+        // Remember it on the routine too, so the next workout (and the routine editor) starts here.
+        if (weightValue !== entry.weight) {
+          entry.weight = weightValue;
+          update(state => { state.workoutRoutines.find(routine => routine.id === activeRun.routineId)?.exercises.filter(item => item.id === entry.id).forEach(item => { item.weight = weightValue; }); });
+          if (draft?.id === activeRun.routineId) draft.exercises.filter(item => item.id === entry.id).forEach(item => { item.weight = weightValue; });
+        }
         const prefs = getState().workoutPrefs;
         const last = activeRun.index === activeRun.exercises.length - 1;
         if (entry.sets.length < entry.plannedSets) startRest(entry.unit === 'seconds' ? entry.rest : prefs.setRest);
