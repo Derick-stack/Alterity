@@ -10,6 +10,15 @@ const pointer = (page, selector, xs, y) => page.evaluate(([selector, xs, y]) => 
   const fire = (type, x) => row.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y }));
   fire('pointerdown', xs[0]); xs.slice(1).forEach(x => fire('pointermove', x)); fire('pointerup', xs[xs.length - 1]);
 }, [selector, xs, y]);
+const swipeOn = (page, selector, points, gapMs = 0, holdMs = 0) => page.evaluate(async ([selector, points, gapMs, holdMs]) => {
+  const target = document.querySelector(selector);
+  const make = ([x, y]) => new Touch({ identifier: 3, target, clientX: x, clientY: y });
+  const send = (type, point, touches) => target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches, changedTouches: [make(point)] }));
+  send('touchstart', points[0], [make(points[0])]);
+  if (holdMs) await new Promise(r => setTimeout(r, holdMs));
+  for (const point of points.slice(1)) { if (gapMs) await new Promise(r => setTimeout(r, gapMs)); send('touchmove', point, [make(point)]); }
+  send('touchend', points.at(-1), []);
+}, [selector, points, gapMs, holdMs]);
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' });
@@ -37,6 +46,23 @@ const pointer = (page, selector, xs, y) => page.evaluate(([selector, xs, y]) => 
   ok(await p.evaluate(() => document.documentElement.classList.contains('drawer-open')) && !(await p.locator('#main-nav').isVisible()), 'More opens the side drawer, not a second menu');
   ok(await p.locator('#side-drawer').evaluate(el => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)'), 'the menu is solid, not see-through');
   ok(!(await p.locator('.drawer-btn').isVisible()), 'no duplicate menu button in the header on phones');
+  // Slide along the menu: the highlight follows the finger and letting go opens that page.
+  const first = await p.locator('#side-drawer a').nth(0).boundingBox();
+  const target = await p.locator('#side-drawer a', { hasText: 'Habits' }).boundingBox();
+  await p.evaluate(() => { window.__picks = []; new MutationObserver(() => window.__picks.push(document.querySelector('.drawer-pick').style.transform)).observe(document.querySelector('.drawer-pick'), { attributes: true }); });
+  await swipeOn(p, '#side-drawer a', [[first.x + 40, first.y + 20], [first.x + 40, first.y + 60], [first.x + 40, target.y + 20]], 16, 260);
+  await p.waitForURL(/habits\.html/, { timeout: 5000 }).catch(() => {});
+  ok(/habits\.html/.test(p.url()), 'sliding a finger down the menu and letting go opens the page under it', p.url());
+  await p.goto(BASE + 'index.html', { waitUntil: 'networkidle' });
+  await p.locator('.tabbar button.tab-link').click(); await p.waitForTimeout(500);
+  const d0 = await p.locator('#side-drawer').boundingBox();
+  await swipeOn(p, '#side-drawer a', [[200, 300], [180, 302], [120, 304], [60, 305]], 16);
+  await p.waitForTimeout(500);
+  ok(!(await p.evaluate(() => document.documentElement.classList.contains('drawer-open'))) && d0.x > -2, 'swiping left drags the menu closed');
+  await p.locator('.tabbar button.tab-link').click(); await p.waitForTimeout(500);
+  await swipeOn(p, '#side-drawer a', [[200, 300], [190, 301], [170, 302]], 16);
+  await p.waitForTimeout(400);
+  ok(await p.evaluate(() => document.documentElement.classList.contains('drawer-open')) && (await p.locator('#side-drawer').boundingBox()).x > -2, 'a short drag springs back open');
   await p.keyboard.press('Escape'); await p.waitForTimeout(450);
 
   // Search at the top.
@@ -56,6 +82,16 @@ const pointer = (page, selector, xs, y) => page.evaluate(([selector, xs, y]) => 
   ok(await p.locator('[data-ftab=notes]').getAttribute('aria-selected') === 'true', 'dragging along the tabs opens the one you let go on');
   const pill2 = await p.locator('.focus-tabs .glide-pill').boundingBox();
   ok(Math.abs(pill2.x - notesTab.x) < 3, 'and the pill slides there');
+
+  // Sound: one audio context, unlocked by your tap, reused for the preview and every sound after.
+  await p.evaluate(() => { window.__contexts = 0; const Real = window.AudioContext; window.AudioContext = class extends Real { constructor(...a) { super(...a); window.__contexts++; } }; });
+  await p.locator('#sound-white').evaluate(el => el.click()); await p.waitForTimeout(400);
+  ok(/White noise is playing/.test(await p.locator('#ambient-status').textContent()), 'picking a sound says it is playing', await p.locator('#ambient-status').textContent());
+  await p.locator('#sound-rain').evaluate(el => el.click()); await p.waitForTimeout(300);
+  await p.locator('#sound-preview').evaluate(el => el.click()); await p.waitForTimeout(3400);
+  ok(await p.evaluate(() => window.__contexts) === 1, 'the same audio context is reused (iPhone blocks new ones made by timers)', String(await p.evaluate(() => window.__contexts)));
+  await p.locator('#sound-off').evaluate(el => el.click());
+  ok((await p.locator('#ambient-status').textContent()) === 'Sound off', 'Off stops it');
 
   // The tree grows during focus.
   await p.locator('[data-ftab=timer]').click(); await p.waitForTimeout(300);

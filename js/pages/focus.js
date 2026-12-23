@@ -53,7 +53,7 @@ export function initFocus() {
 
   setupTabs();
   $('#pomodoro-settings').addEventListener('submit', savePreferences);
-  $('#start').addEventListener('click', () => (timer ? pauseTimer() : startTimer()));
+  $('#start').addEventListener('click', () => { try { unlockAudio(); } catch { /* sound is optional */ } return timer ? pauseTimer() : startTimer(); });
   $('#reset').addEventListener('click', resetTimer);
   $('#skip').addEventListener('click', skipPhase);
   $('#focus-mode').addEventListener('click', toggleFocusMode);
@@ -199,7 +199,10 @@ export function initFocus() {
   }
   function chime() {
     try {
-      const context = new (window.AudioContext || window.webkitAudioContext)();
+      // Reuse the context your Start tap unlocked; a new one made by a timer stays silent on iPhone.
+      const shared = audioContext && audioContext.state !== 'closed';
+      const context = shared ? audioContext : new (window.AudioContext || window.webkitAudioContext)();
+      if (context.state !== 'running') void context.resume().catch(() => {});
       [523, 659, 784].forEach((frequency, index) => {
         const oscillator = context.createOscillator();
         const gain = context.createGain();
@@ -211,7 +214,7 @@ export function initFocus() {
         oscillator.start(start);
         oscillator.stop(start + 0.5);
       });
-      window.setTimeout(() => context.close(), 1200);
+      if (!shared) window.setTimeout(() => context.close(), 1200);
     } catch { /* Sound is optional. */ }
   }
   function finishPhase() {
@@ -402,6 +405,7 @@ export function initFocus() {
   let previewTimer = 0;
   function previewSounds() {
     window.clearTimeout(previewTimer);
+    try { unlockAudio(); } catch { /* handled in startSound */ }
     const chosen = $('input[name="ambient"]:checked')?.value || 'off';
     const order = SOUNDS.map(([id]) => id).filter(id => id !== 'off');
     let step = 0;
@@ -435,13 +439,26 @@ export function initFocus() {
     update(state => { state.focusPrefs.ambientVolume = value; });
     if (audioGain && audioContext) audioGain.gain.setTargetAtTime(value, audioContext.currentTime, 0.08);
   }
-  async function startSound(type) {
-    stopSound();
-    try {
+  // One audio context for the whole page, created and resumed inside your tap. iPhone blocks audio that
+  // starts outside a tap (the preview's timer did that) and can leave resume() hanging forever, and it
+  // mutes web audio with the silent switch unless the page says it is media playback.
+  function unlockAudio() {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older Safari */ }
+    if (!audioContext || audioContext.state === 'closed') {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       if (!AudioContextClass) throw new Error('Web Audio is unavailable.');
       audioContext = new AudioContextClass();
-      await audioContext.resume();
+    }
+    if (audioContext.state !== 'running') void audioContext.resume().catch(() => {});
+    return audioContext;
+  }
+  async function startSound(type) {
+    stopSound({ keepContext: true });
+    try {
+      unlockAudio();
+      $('#ambient-status').textContent = 'Starting sound…';
+      // Don't wait forever: if the phone hasn't let audio start within a second, say how to fix it.
+      await Promise.race([audioContext.state === 'running' ? null : audioContext.resume(), new Promise(resolve => setTimeout(resolve, 1000))]);
       const buffer = audioContext.createBuffer(1, audioContext.sampleRate * 2, audioContext.sampleRate);
       const channel = buffer.getChannelData(0);
       fillSound(type, channel, audioContext.sampleRate);
@@ -467,7 +484,9 @@ export function initFocus() {
         audioModulator.start();
       }
       if (type === 'forest') startBirdNotes();
-      $('#ambient-status').textContent = `${SOUNDS.find(([id]) => id === type)?.[1] || 'Sound'} is playing. Adjust the volume, then start the timer.`;
+      $('#ambient-status').textContent = audioContext.state === 'running'
+        ? `${SOUNDS.find(([id]) => id === type)?.[1] || 'Sound'} is playing. Adjust the volume, then start the timer.`
+        : 'Tap the sound again to start it. If you still hear nothing, check your volume and the silent switch.';
     } catch {
       $('#ambient-status').textContent = 'Could not start sound in this browser.';
       toast('Sound isn’t available in this browser.');
@@ -494,7 +513,7 @@ export function initFocus() {
       oscillator.onended = () => birds.delete(oscillator);
     }, 4200);
   }
-  function stopSound() {
+  function stopSound({ keepContext = false } = {}) {
     window.clearInterval(birdTimer);
     birdTimer = null;
     birds.forEach(oscillator => { try { oscillator.stop(); } catch { /* already stopped */ } });
@@ -504,9 +523,9 @@ export function initFocus() {
     audioSource = null;
     audioModulator = null;
     audioGain = null;
-    if (audioContext) audioContext.close();
-    audioContext = null;
-    $('#ambient-status').textContent = 'Sound off';
+    // Keep the unlocked context (suspended) so the next sound, even from a timer, can play.
+    if (audioContext && !keepContext) void audioContext.suspend().catch(() => {});
+    if (!keepContext) $('#ambient-status').textContent = 'Sound off';
   }
 }
 

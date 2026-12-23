@@ -2087,3 +2087,14 @@ html.touring .dock,html.touring .plus-menu{visibility:hidden}
 .page-jump.glide>span:not(.glide-pill){display:none}
 .page-jump.glide a{flex:none;scroll-snap-align:center}
 .auth-controls .btn,.auth-controls a.auth-link{display:inline-flex;align-items:center;justify-content:center}
+/* Slide-to-pick highlight in the side menu, and the page following the menu while you drag it closed. */
+.side-drawer .drawer-inner{position:relative}
+.drawer-pick{position:absolute;z-index:0;top:0;left:0;border-radius:14px;background:var(--glow);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gold2) 40%,transparent);opacity:0;pointer-events:none;transition:transform .28s var(--spring),height .2s,opacity .18s}
+.side-drawer a,.side-drawer .drawer-search{position:relative;z-index:1}
+.side-drawer{touch-action:pan-y}
+@media(max-width:700px){
+	html.drawer-open :is(#site-header,main,body>footer,.dock){transform:translateX(calc(min(78vw,300px) + var(--drawer-pull,0px)))}
+	.side-drawer[data-dragging=true]~*,html:has(.side-drawer[data-dragging=true]) :is(#site-header,main,body>footer,.dock){transition:none}
+	.side-drawer .drawer-search{border:0!important;background:transparent;box-shadow:none}
+	.side-drawer a:focus:not(:focus-visible),.side-drawer .drawer-search:focus:not(:focus-visible){outline:none}
+}

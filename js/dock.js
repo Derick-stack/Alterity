@@ -284,6 +284,72 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   drawer.addEventListener('click', event => { if (event.target.closest('a')) setDrawer(false); });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && root.classList.contains('drawer-open')) setDrawer(false); });
 
+  // Slide in the menu: drag a finger up or down and a highlight follows it (with a tick per item);
+  // let go to open that page. Swipe left and the menu follows your finger closed.
+  const inner = drawer.querySelector('.drawer-inner');
+  const pick = h('span', { class: 'drawer-pick', 'aria-hidden': 'true' });
+  inner.prepend(pick);
+  const choices = () => [...inner.querySelectorAll('a,.drawer-search')];
+  const showPick = item => {
+    if (!item) { pick.style.opacity = '0'; return; }
+    pick.style.opacity = '1';
+    pick.style.height = `${item.offsetHeight}px`;
+    pick.style.width = `${item.offsetWidth}px`;
+    pick.style.transform = `translate(${item.offsetLeft}px, ${item.offsetTop}px)`;
+  };
+  const itemAtY = y => choices().find(item => { const box = item.getBoundingClientRect(); return y >= box.top && y <= box.bottom; });
+  let slide = null;
+  drawer.addEventListener('touchstart', event => {
+    if (event.touches.length !== 1) { slide = null; return; }
+    const touch = event.touches[0];
+    const fits = drawer.scrollHeight <= drawer.clientHeight + 4;
+    slide = { x: touch.clientX, y: touch.clientY, t: Date.now(), fits, mode: null, over: null, dx: 0 };
+    // When the list is longer than the screen, a short hold first means "pick", so plain swipes still scroll.
+    if (!fits) slide.hold = setTimeout(() => { if (slide && !slide.mode) { slide.mode = 'pick'; slide.over = itemAtY(slide.y); showPick(slide.over); tick(); } }, 180);
+  }, { passive: true });
+  drawer.addEventListener('touchmove', event => {
+    if (!slide) return;
+    const touch = event.touches[0];
+    const dx = touch.clientX - slide.x;
+    const dy = touch.clientY - slide.y;
+    if (!slide.mode) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      clearTimeout(slide.hold);
+      if (dx < -8 && Math.abs(dx) > Math.abs(dy)) slide.mode = 'close';
+      else if (slide.fits && Math.abs(dy) >= Math.abs(dx)) { slide.mode = 'pick'; slide.over = null; }
+      else { slide = null; return; }
+    }
+    if (event.cancelable) event.preventDefault();
+    if (slide.mode === 'close') {
+      slide.dx = Math.min(0, dx);
+      drawer.dataset.dragging = 'true';
+      drawer.style.transform = `translateX(${slide.dx}px)`;
+      root.style.setProperty('--drawer-pull', `${slide.dx}px`);
+      return;
+    }
+    const over = itemAtY(touch.clientY);
+    if (over !== slide.over) { slide.over = over; showPick(over); if (over) tick(); }
+  }, { passive: false });
+  const endSlide = () => {
+    if (!slide) return;
+    clearTimeout(slide.hold);
+    const { mode, over, dx, t } = slide;
+    slide = null;
+    if (mode === 'close') {
+      delete drawer.dataset.dragging;
+      drawer.style.transform = '';
+      root.style.removeProperty('--drawer-pull');
+      if (dx < -70 || (dx < -30 && -dx / Math.max(1, Date.now() - t) > 0.5)) setDrawer(false);
+    } else if (mode === 'pick') {
+      showPick(null);
+      if (over) over.click();
+    }
+  };
+  drawer.addEventListener('touchend', endSlide);
+  drawer.addEventListener('touchcancel', () => { if (slide?.mode === 'close') { delete drawer.dataset.dragging; drawer.style.transform = ''; root.style.removeProperty('--drawer-pull'); } slide = null; showPick(null); });
+  // A tapped item can keep focus (and a ring) when you come back to the page; drop it when the menu closes.
+  drawer.addEventListener('transitionend', () => { if (!root.classList.contains('drawer-open')) drawer.querySelector(':focus')?.blur(); });
+
   // 10 Swipe back anywhere: a right swipe from anywhere on the page (not just the edge) goes back.
   const hint = h('div', { class: 'back-hint', 'aria-hidden': 'true' }, h('span', {}, '‹'), h('small', {}));
   // Predictive back: while you swipe, the page slides with your finger and the hint names where Back goes.
