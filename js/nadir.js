@@ -6,6 +6,7 @@ import { richText } from './rich-text.js';
 import { resolveCalc } from './calc.js';
 import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
 import { parseCommand } from './commands.js';
+import { playCue } from './sounds.js';
 
 // Meridian works offline from the visitor's own Alterity data. When accounts are configured and the
 // visitor is signed in, it asks the `nadir-coach` Edge Function (Groq, or Claude) instead and falls back to
@@ -353,25 +354,10 @@ export function chatTranscript() {
 
 const formatTime = at => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-let chimeContext = null;
+// Chat sounds follow Settings › Appearance › App sounds.
 function chime(outgoing) {
   if (!getState().appPrefs.chatSound) return;
-  try {
-    chimeContext ??= new AudioContext();
-    const now = chimeContext.currentTime;
-    const gain = chimeContext.createGain();
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-    gain.connect(chimeContext.destination);
-    (outgoing ? [660] : [784, 1046]).forEach((frequency, index) => {
-      const oscillator = chimeContext.createOscillator();
-      oscillator.type = 'sine';
-      oscillator.frequency.value = frequency;
-      oscillator.connect(gain);
-      oscillator.start(now + index * 0.08);
-      oscillator.stop(now + 0.35);
-    });
-  } catch { /* Sound is optional. */ }
+  playCue(outgoing ? 'send' : 'receive');
 }
 
 export function mountNadir(root) {

@@ -275,7 +275,7 @@ export function dailyTenButton({ root, back }) {
 
 // ---------- The card ----------
 /** The Study tools card. `root` draws sessions; `back` redraws Study; `decks` are the flashcard decks. */
-export function studyToolsSection({ root, back, decks, dueCards }) {
+export function studyToolsSection({ root, back, decks, dueCards, glossary = null }) {
   const state = getState();
   return h('section', { class: 'card study-tools', id: 'study-tools', 'aria-labelledby': 'tools-title' },
     h('h2', { id: 'tools-title', class: 'sr' }, 'Study tools'),
@@ -285,6 +285,7 @@ export function studyToolsSection({ root, back, decks, dueCards }) {
     gradesFold(state),
     speakingFold(state),
     sharedFold(back),
+    glossary,
     memoryFold(state, back));
 }
 

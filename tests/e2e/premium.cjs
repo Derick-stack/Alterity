@@ -148,7 +148,10 @@ const swipeOn = (page, selector, points, gapMs = 0, holdMs = 0) => page.evaluate
   ok(/Finish the step before it first|Opens after/.test(await t.locator('[data-skill-tree=Focus] .skill-detail').textContent()), 'tapping a locked step says what opens it');
   await t.goto(BASE + 'focus.html#study', { waitUntil: 'networkidle' }); await t.waitForTimeout(400);
   ok(await t.locator('#study-skills [data-skill-tree=Physics]').count() === 1, 'Study shows a skill tree, opened on the class with progress');
+  ok(/^Physics · \d+ of \d+ steps/.test(await t.locator('#study-skills .skill-summary-line').textContent()), 'the folded bar shows that class’s progress', await t.locator('#study-skills .skill-summary-line').textContent());
+  await t.locator('#study-skills > summary').click();
   await t.locator('#study-skills .chip[data-class=General]').click();
+  ok(/^General/.test(await t.locator('#study-skills .skill-summary-line').textContent()), 'switching class updates the bar');
   ok(await t.locator('#study-skills [data-skill-tree=General]').count() === 1, 'and you can switch classes');
   await tctx.close();
 

@@ -2,6 +2,9 @@ import { HIDEABLE, THEMES, clearData, exportData, getState, restoreData, update,
 import { mayHaveSession, supabaseConfigured } from '../config.js';
 import { chatMessageCount, chatTranscript, clearChatHistory } from '../nadir.js';
 import { $, $$, applyTheme, confirmDialog, h, toast } from '../ui.js';
+import { activeProfile, addProfile, deleteProfile, homeLayout, profiles, renameProfile, setPrivateMode, signedIn, switchProfile } from '../extras.js';
+import { playCue } from '../sounds.js';
+import { readableExport } from '../export-text.js';
 import { slideToConfirm } from '../interactions.js';
 import { TRACKS, trackOf } from '../daily-three.js';
 import { disablePush, enablePush } from '../push.js';
@@ -58,6 +61,7 @@ export function initSettings() {
   setupFamily();
   setupData();
   void setupAccount();
+  setupExtras();
 }
 
 function setupTabs() {
@@ -427,4 +431,92 @@ function setupMentor() {
   const corrections = () => { const count = getState().meridianCorrections.length; $('#ai-corrections-clear').disabled = !count; if (count) $('#ai-corrections').textContent = `${count} correction${count === 1 ? '' : 's'} saved. Meridian takes them into account (it still checks facts).`; };
   corrections();
   $('#ai-corrections-clear').addEventListener('click', () => { save(state => { state.meridianCorrections = []; }, 'Corrections cleared'); $('#ai-corrections').textContent = 'Cleared.'; corrections(); });
+}
+
+// Sounds, Private mode, smart reminders, home layout, profiles and the readable export.
+function setupExtras() {
+  const theme = $('#sound-theme');
+  if (theme) {
+    theme.value = getState().appPrefs.soundTheme;
+    theme.addEventListener('change', () => { save(state => { state.appPrefs.soundTheme = theme.value; }, theme.value === 'off' ? 'App sounds off' : 'Sound saved'); playCue('receive', theme.value); });
+    $('#sound-preview').addEventListener('click', () => playCue('success', theme.value));
+    bindSwitch('check-sounds', () => getState().appPrefs.checkSounds, (state, on) => { state.appPrefs.checkSounds = on; });
+    const privateSwitch = $('#private-mode');
+    privateSwitch.checked = getState().appPrefs.privateMode;
+    privateSwitch.addEventListener('change', () => setPrivateMode(privateSwitch.checked));
+  }
+  if ($('#smart-habits')) {
+    const rule = key => (state, on) => { state.appPrefs.smartReminders = { ...state.appPrefs.smartReminders, [key]: on }; };
+    bindSwitch('smart-habits', () => getState().appPrefs.smartReminders.habits, rule('habits'));
+    bindSwitch('smart-tests', () => getState().appPrefs.smartReminders.tests, rule('tests'));
+    bindSwitch('smart-goals', () => getState().appPrefs.smartReminders.goals, rule('goals'));
+    const time = $('#smart-time');
+    time.value = getState().appPrefs.smartReminders.time;
+    time.addEventListener('change', () => { if (/^\d{2}:\d{2}$/.test(time.value)) save(state => { state.appPrefs.smartReminders = { ...state.appPrefs.smartReminders, time: time.value }; }, 'Saved'); });
+  }
+  const order = $('#home-order');
+  if (order) {
+    const render = (focusId, direction) => {
+      const layout = homeLayout();
+      order.replaceChildren(...layout.map((card, index) => {
+        const move = (step, label) => {
+          const button = h('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': `Move ${card.label} ${label}`, disabled: index + step < 0 || index + step >= layout.length, 'data-move': label }, step < 0 ? '↑' : '↓');
+          button.addEventListener('click', () => {
+            const ids = layout.map(item => item.id);
+            [ids[index], ids[index + step]] = [ids[index + step], ids[index]];
+            save(state => { state.appPrefs.homeOrder = ids; }, `${card.label} moved ${label}`);
+            render(card.id, label);
+          });
+          return button;
+        };
+        const pin = card.top ? h('span', { class: 'field-note' }, 'Always on top') : h('label', { class: 'inline-check' }, h('input', { type: 'checkbox', checked: card.shown, 'data-pin': card.id }), ' On top');
+        pin.querySelector?.('input')?.addEventListener('change', event => save(state => { const pins = new Set(state.appPrefs.homePinned); event.target.checked ? pins.add(card.id) : pins.delete(card.id); state.appPrefs.homePinned = [...pins]; }, event.target.checked ? `${card.label} shows on top` : `${card.label} moved into More for today`));
+        return h('li', { 'data-card': card.id }, h('span', { class: 'home-order-name' }, card.label), pin, h('span', { class: 'home-order-moves' }, move(-1, 'up'), move(1, 'down')));
+      }));
+      if (focusId) order.querySelector(`[data-card="${focusId}"] [data-move="${direction}"]:not(:disabled)`)?.focus();
+    };
+    render();
+  }
+  const list = $('#profile-list');
+  if (list) {
+    const render = () => {
+      const all = profiles();
+      const locked = signedIn();
+      list.replaceChildren(...all.list.map(item => {
+        const active = item.id === activeProfile().id;
+        const open = h('button', { type: 'button', class: active ? '' : 'ghost', disabled: active || locked, 'data-profile': item.id }, active ? 'Open now' : 'Switch');
+        open.addEventListener('click', () => switchProfile(item.id));
+        const rename = h('button', { type: 'button', class: 'link-btn', 'aria-label': `Rename ${item.name}` }, 'Rename');
+        rename.addEventListener('click', () => {
+          const field = h('input', { type: 'text', maxlength: '30', value: item.name, 'aria-label': `New name for ${item.name}` });
+          const done = () => { if (field.value.trim() && field.value.trim() !== item.name) { renameProfile(item.id, field.value); toast('Renamed'); } render(); };
+          field.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); done(); } if (event.key === 'Escape') render(); });
+          field.addEventListener('blur', done, { once: true });
+          rename.closest('li').querySelector('.profile-name').replaceWith(field);
+          field.focus(); field.select();
+        });
+        const remove = item.id === 'main' || active ? null : h('button', { type: 'button', class: 'link-btn danger-text', 'aria-label': `Delete ${item.name}` }, 'Delete');
+        remove?.addEventListener('click', async () => {
+          if (await confirmDialog({ title: `Delete ${item.name}?`, message: 'Its habits, notes and settings on this device are deleted. This can’t be undone.', confirmLabel: 'Delete', danger: true })) { deleteProfile(item.id); render(); toast(`${item.name} deleted`); }
+        });
+        return h('li', {}, h('span', { class: 'profile-name' }, item.name, active ? h('small', {}, ' · open') : null), h('span', { class: 'setting-buttons' }, rename, remove, open));
+      }));
+      $('#profile-form button').disabled = locked || all.list.length >= 5;
+      $('#profile-name').disabled = locked;
+    };
+    render();
+    $('#profile-form').addEventListener('submit', event => {
+      event.preventDefault();
+      const input = $('#profile-name');
+      const id = addProfile(input.value);
+      if (!id) { toast(profiles().list.length >= 5 ? 'Up to 5 profiles' : 'Pick a different name'); return; }
+      input.value = '';
+      render();
+      toast('Profile added. Tap Switch to open it.');
+    });
+  }
+  $('#export-readable')?.addEventListener('click', () => {
+    download(`alterity-notes-and-progress-${new Date().toISOString().slice(0, 10)}.md`, readableExport(getState(), { reflections: $('#export-reflections').checked }), 'text/markdown');
+    toast('Exported');
+  });
 }

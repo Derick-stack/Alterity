@@ -4,7 +4,7 @@
 // header; and a swipe right anywhere to go back. Desktop keeps the header nav (search opens with "/").
 import { tick } from './haptics.js';
 import { h, icon, applyTheme } from './ui.js';
-import { getState, update } from './store.js';
+import { getState, subscribe, update } from './store.js';
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce';
 const page = href => href.split('#')[0];
@@ -41,7 +41,6 @@ export function searchIndex(state, pages) {
   add((state.habitDefinitions || []).filter(habit => !habit.archived), 'Habit', 'habits.html');
   add(state.workoutRoutines, 'Workout', 'workouts.html#routine-builder');
   add(state.studyNotes, 'Note', 'focus.html#notes');
-  Object.keys(state.studyCards || {}).forEach(deck => items.push({ label: deck, url: 'focus.html#study', kind: 'Flashcards' }));
   add(state.goals, 'Goal', 'future.html');
   add(state.calendarEvents, 'Event', 'calendar.html', event => `${event.title || ''}${event.date ? ` · ${event.date}` : ''}`);
   add(state.prayerRequests, 'Prayer', 'faith.html#prayer-request-form');
@@ -58,10 +57,13 @@ export function searchIndex(state, pages) {
   body(state.vision, 'Vision', 'future.html#vision', item => item.title, item => [item.why, item.trade, ...(item.steps || []).map(step => step.title || step.text || '')].filter(Boolean).join(' · '));
   add(state.studyTests, 'Practice test', 'focus.html#study', test => test.title || test.deck);
   add(state.scriptureCards, 'Scripture', 'faith.html#scripture-cards', card => `${card.reference || ''}${card.text ? ` · ${String(card.text).slice(0, 60)}` : ''}`);
-  Object.entries(state.studyCards || {}).forEach(([deck, cards]) => (Array.isArray(cards) ? cards : []).slice(0, 300).forEach(card => {
-    const front = String(card.front || card.q || '').trim();
-    if (front) items.push({ label: front.slice(0, 90), url: 'focus.html#study', kind: `Card · ${deck}`, text: String(card.back || card.a || '').slice(0, 300) });
-  }));
+  // Cards you made yourself (cards made from notes are found through the note).
+  Object.values(state.studyCards || {}).filter(card => card?.manual).slice(0, 400).forEach(card => {
+    const front = String(card.front || '').trim();
+    if (front) items.push({ label: front.slice(0, 90), url: 'focus.html#study', kind: `Card · ${card.deck || 'General'}`, text: String(card.back || '').slice(0, 300) });
+  });
+  new Set([...(state.studyNotebooks || []), ...Object.values(state.studyCards || {}).filter(card => card?.manual).map(card => card.deck || 'General')]).forEach(name => items.push({ label: name, url: 'focus.html#study', kind: 'Class' }));
+  (state.glossary || []).forEach(entry => items.push({ label: entry.term, url: 'focus.html#glossary', kind: `Glossary${entry.deck ? ` · ${entry.deck}` : ''}`, text: entry.definition }));
   add(state.studyMemory, 'Meridian remembers', 'settings.html#meridian-mentor', fact => fact.text);
   // Reflections are private: they only show in search on this device, and Private mode hides them.
   if (!state.appPrefs?.privateMode) {
@@ -300,7 +302,8 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
     h('div', { class: 'drawer-inner' },
       h('p', { class: 'drawer-title' }, 'Alterity'),
       pages.map(([url, label, symbol], index) => h('a', { href: url, style: `--i:${index}`, ...(url === current ? { 'aria-current': 'page' } : {}) }, icon(symbol), h('span', {}, label))),
-      h('button', { type: 'button', class: 'ghost drawer-search', style: `--i:${pages.length}` }, icon('search'), h('span', {}, 'Search'))));
+      h('button', { type: 'button', class: 'ghost drawer-search', style: `--i:${pages.length}` }, icon('search'), h('span', {}, 'Search')),
+      h('button', { type: 'button', class: 'ghost drawer-search drawer-private', style: `--i:${pages.length + 1}`, 'aria-pressed': String(Boolean(getState().appPrefs.privateMode)) }, h('span', { 'aria-hidden': 'true' }, '◐'), h('span', {}, 'Private mode'))));
   const scrim = h('div', { class: 'drawer-scrim', 'aria-hidden': 'true' });
   document.body.append(scrim, drawer);
   bar?.prepend(drawerButton);
@@ -319,6 +322,13 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   drawerButton.addEventListener('click', () => setDrawer(!root.classList.contains('drawer-open')));
   scrim.addEventListener('click', () => setDrawer(false));
   drawer.querySelector('.drawer-search').addEventListener('click', () => { setDrawer(false); openSearch(); });
+  const privateButton = drawer.querySelector('.drawer-private');
+  privateButton.addEventListener('click', () => {
+    const on = !getState().appPrefs.privateMode;
+    privateButton.setAttribute('aria-pressed', String(on));
+    void import('./extras.js').then(module => module.setPrivateMode(on));
+  });
+  subscribe(() => privateButton.setAttribute('aria-pressed', String(Boolean(getState().appPrefs.privateMode))));
   drawer.addEventListener('click', event => { if (event.target.closest('a')) setDrawer(false); });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && root.classList.contains('drawer-open')) setDrawer(false); });
 

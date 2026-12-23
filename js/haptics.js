@@ -3,6 +3,7 @@
 // It only works inside a tap (not after a delay or while scrolling), and Apple may stop it in a future
 // update, so it is always optional: nothing in the app depends on it. Turn it off in Settings › Appearance.
 import { getState } from './store.js';
+import { playCue } from './sounds.js';
 
 let label = null;
 const enabled = () => { try { return getState().appPrefs?.haptics !== false; } catch { return true; } };
@@ -34,6 +35,8 @@ export function tick() {
 }
 /** Something finished: a habit done, a set completed, a timer ended. */
 export function success() {
+  // Optional check-off sound (Settings › Appearance › App sounds).
+  if (getState().appPrefs.checkSounds) playCue('success');
   if (!enabled()) return;
   if (navigator.vibrate) { try { navigator.vibrate([10, 40, 18]); } catch { /* not allowed */ } return; }
   if (ios()) { iosTick(); setTimeout(iosTick, 90); }

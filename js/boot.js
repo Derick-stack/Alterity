@@ -11,6 +11,7 @@ import { initAuthHeader } from './auth-ui.js';
 
 captureErrors();
 mountShell();
+void import('./extras.js').then(module => module.mountExtras());
 initHelp();
 void initAuthHeader();
 // Each page loads only its own code (each HTML file preloads its own, so it arrives early).

@@ -89,6 +89,7 @@ export function initHome() {
   // Plus menu: quick add from Today without hunting for the right page.
   plusMenu([['✓ Check in a habit', 'habits.html'], ['✎ New note', 'focus.html#notes'], ['📅 Add an event', 'calendar.html#quick-add'], ['🏋 Log a workout', 'workouts.html#plan'], ['🙏 Write a prayer', 'faith.html#prayer-entry-form'], ['☀ Gratitude', 'faith.html#gratitude-form']]);
   mountToday();
+  void import('../extras.js').then(module => module.mountHomeExtras());
   mountPartners();
   mountWeeklyNote();
   mountGroups();

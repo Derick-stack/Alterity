@@ -1,7 +1,7 @@
 // Offline support. Network first, so a fresh deploy is picked up on the next
 // load; the cache is used when the network fails or takes over 3.5s, and serves images first. Bump VERSION when the
 // file list below changes.
-const VERSION = 'lassitude-v33';
+const VERSION = 'lassitude-v34';
 const PRECACHE = [
   './',
   '404.html',
@@ -76,7 +76,7 @@ const PRECACHE = [
   'js/study.js',
   'js/sync.js',
   'js/boot.js',
-  'js/dock.js', 'js/interactions.js', 'js/haptics.js', 'js/skill-tree.js', 'js/commands.js', 'js/vt.js', 'js/gate.js',
+  'js/dock.js', 'js/interactions.js', 'js/haptics.js', 'js/skill-tree.js', 'js/commands.js', 'js/extras.js', 'js/sounds.js', 'js/export-text.js', 'js/vt.js', 'js/gate.js',
   'js/ui.js',
   'js/vendor/supabase-2.57.0.js',
   'js/workout-coach.js',

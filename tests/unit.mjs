@@ -770,7 +770,8 @@ test('personal search looks inside notes, goals, cards and reflections', async (
   const state = {
     habitDefinitions: [], goals: [{ title: 'Build a robot', steps: [{ title: 'Learn Ohm’s law' }] }],
     studyNotes: [{ title: 'Week 3', notebook: 'Physics', body: 'Kirchhoff current law: the current into a junction equals the current out.' }],
-    studyCards: { Physics: [{ front: 'What is resistance?', back: 'Opposition to current, in ohms' }] },
+    studyCards: { c1: { manual: true, deck: 'Physics', front: 'What is resistance?', back: 'Opposition to current, in ohms' }, n1: { reps: 2 } },
+    glossary: [{ term: 'Impedance', definition: 'Resistance to alternating current', deck: 'Physics' }],
     journal: [{ date: '2027-01-02', text: 'Grateful for patience with my brother' }],
     vision: [], appPrefs: {}
   };
@@ -780,9 +781,43 @@ test('personal search looks inside notes, goals, cards and reflections', async (
   assert.ok(found('ohm').includes('Goal:Build a robot'), 'a goal is found by its steps');
   assert.ok(found('resistance').some(text => text.startsWith('Card')), 'flashcards are searchable');
   assert.ok(found('patience').some(text => text.startsWith('Reflection')), 'reflections are searchable on this device');
+  assert.ok(found('alternating').includes('Glossary · Physics:Impedance'), 'glossary terms are found by definition');
+  assert.ok(!found('n1').length, 'card ids are never listed');
   assert.equal(found('robot').filter(text => text === 'Goal:Build a robot').length, 1, 'no duplicates');
   const note = index.find(item => item.kind === 'Note' && item.text);
   assert.match(searchSnippet(note, 'junction'), /junction/);
   const hidden = searchIndex({ ...state, appPrefs: { privateMode: true } }, []);
   assert.equal(searchMatches(hidden, 'patience').length, 0, 'private mode keeps reflections out of search');
+});
+
+test('premium details: greeting, memories, smart reminders, readable export', async () => {
+  const extras = await import(new URL('js/extras.js', root));
+  const { readableExport } = await import(new URL('js/export-text.js', root));
+  const now = new Date(2027, 2, 10, 20, 30);
+  const base = { dailyPicks: [], profileGoals: [], studyExams: {}, devotionalRead: {}, workoutLogs: [], focusSessions: [], habitLogs: {}, habitDefinitions: [], goals: [], miles: [], appPrefs: { smartReminders: { habits: true, tests: true, goals: true, time: '20:00' }, homeOrder: [], homePinned: [] } };
+  assert.match(extras.greetingLine({ ...base, dailyPicks: ['study'], studyExams: { Physics: '2027-03-13' } }, now), /Physics test in 3 days/);
+  assert.match(extras.greetingLine({ ...base, profileGoals: ['faith'] }, new Date(2027, 2, 10, 8)), /Start with today’s devotional/);
+  assert.equal(extras.greetingLine(base, now), '');
+
+  const memories = extras.milestoneMemories({ ...base, goals: [{ title: 'Run a 5K', done: true, doneAt: '2027-02-08' }], workoutLogs: [{ title: 'Push day', date: '2026-03-10' }] }, now);
+  assert.deepEqual(memories.map(memory => memory.lead), ['A year ago today', 'A month ago today']);
+  assert.match(memories[1].text, /Run a 5K/);
+
+  const busy = { ...base, habitDefinitions: [{ id: 'h1', title: 'Read', archived: false, schedule: { type: 'daily' } }], studyExams: { Chem: '2027-03-11' }, goals: [{ id: 'g1', title: 'Essay', done: false, dueDate: '2027-03-11', steps: [{ done: false }, { done: true }] }] };
+  const nudges = extras.smartNudges(busy, now).map(nudge => nudge.title);
+  assert.deepEqual(nudges, ['“Read” is still open today', 'Chem test tomorrow', '“Essay” is due tomorrow']);
+  assert.equal(extras.smartNudges(busy, new Date(2027, 2, 10, 10)).length, 1, 'only the goal before evening and 3 pm');
+  assert.equal(extras.smartNudges({ ...busy, appPrefs: { smartReminders: { habits: false, tests: false, goals: false, time: '20:00' } } }, now).length, 0, 'each can be turned off');
+
+  const layout = extras.homeLayout({ appPrefs: { homeOrder: ['devotional', 'today'], homePinned: ['devotional'] } });
+  assert.deepEqual(layout.slice(0, 3).map(card => `${card.id}:${card.shown}`), ['devotional:true', 'today:true', 'habits:true']);
+  assert.equal(layout.find(card => card.id === 'music').shown, false);
+
+  const state = { ...base, name: '', studyNotes: [{ title: 'Ohm', notebook: 'Physics', body: 'V = IR' }], glossary: [{ term: 'Ohm', definition: 'Unit of resistance', deck: 'Physics' }], goals: [{ title: 'Build a radio', done: false, steps: [{ title: 'Buy parts', done: true }] }], journal: [{ date: '2027-01-01', text: 'private thought' }], vision: [], studyCards: {}, gratitude: [], prayerEntries: [] };
+  const text = readableExport(state, { now });
+  assert.match(text, /## Notes[\s\S]*V = IR/);
+  assert.match(text, /\*\*Ohm\*\* \(Physics\): Unit of resistance/);
+  assert.match(text, /- \[x\] Buy parts/);
+  assert.doesNotMatch(text, /private thought/, 'reflections only when asked');
+  assert.match(readableExport(state, { now, reflections: true }), /private thought/);
 });

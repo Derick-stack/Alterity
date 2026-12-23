@@ -14,7 +14,8 @@ const later = new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 10);
   const height = await p.evaluate(() => document.querySelector('#fpanel-study').scrollHeight);
   const listHeight = await p.evaluate(() => document.querySelector('.deck-grid').getBoundingClientRect().height);
   ok(listHeight < 844 * 1.5, '12 classes fit in under 1.5 phone screens', `${listHeight}px`);
-  ok(height < 844 * 3.5, 'the whole Study tab, tools folded, stays under 3.5 phone screens', `${height}px`);
+  // 3.75 screens: the folded skill-tree bar and glossary row were added; everything else stays folded.
+  ok(height < 844 * 3.75, 'the whole Study tab, tools folded, stays under 3.75 phone screens', `${height}px`);
   ok(await p.locator('#study-tools details[open]').count() === 0, 'study tools start folded');
   ok(await p.locator('.deck').count() === 12, 'all 12 classes listed');
   ok(/AP Macro/.test(await p.locator('.deck').first().innerText()), 'nearest test listed first');
