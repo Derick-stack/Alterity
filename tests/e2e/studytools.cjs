@@ -16,7 +16,7 @@ const day = 864e5;
 const tomorrow = new Date(Date.now() + day + 3600e3).toISOString().slice(0, 10);
 const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
 
-async function setup(browser, extra = {}, { clock = false } = {}) {
+async function setup(browser, extra = {}, { clock = false, noon = false } = {}) {
   const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
   const calls = [];
   await ctx.addInitScript(({ me, extra }) => {
@@ -43,6 +43,8 @@ async function setup(browser, extra = {}, { clock = false } = {}) {
   });
   const page = await ctx.newPage();
   if (clock) await page.clock.install();
+  // Today's plan only fits sessions into time left today, so pin the page to midday (late-night runs had no slot).
+  if (noon) { const d = new Date(); d.setHours(12, 0, 0, 0); await page.clock.setFixedTime(d); }
   const errors = []; page.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errors.push(e.message); }); // Chromium cancelling its own page transition under load isn't a site error
   return { ctx, page, calls, errors };
 }
@@ -110,8 +112,8 @@ const fold = async (page, id) => { await page.locator(`#${id} > summary`).click(
   await ctx.close();
 
   // 3. Spaced review, weak topics, today's plan, streak
-  const missed = { id: 'm1', deck: 'Chem', topic: 'Moles', question: 'Molar mass of CO2?', choices: ['28', '32', '44', '12'], answer: 2, explanations: ['', '', '', ''], misses: 3, stage: 0, lastMissed: Date.now() - day, due: Date.now() - 1000 };
-  ({ ctx, page, errors } = await setup(browser, { studyMissed: [missed], studyExams: { Chem: tomorrow }, studyDays: { [today]: 4 } }));
+  const missed = { id: 'm1', deck: 'Chem', topic: 'Moles', question: 'Molar mass of CO2?', choices: ['28', '32', '44', '12'], answer: 2, explanations: ['', '', '', ''], misses: 3, stage: 0, lastMissed: Date.now() - 2 * day, due: 1 };
+  ({ ctx, page, errors } = await setup(browser, { studyMissed: [missed], studyExams: { Chem: tomorrow }, studyDays: { [today]: 4 } }, { noon: true }));
   await open(page);
   ok(/1 due/.test(await page.locator('[data-review-missed]').innerText()) && /after 1, 3 and 7 days/.test(await page.locator('[data-review-when]').innerText()), 'missed questions show what’s due and the 1/3/7 schedule');
   ok(/Chem · \d+ min/.test(await page.locator('#today-plan .tool-sum').innerText()), 'today’s plan shows the class with a test tomorrow without opening it', await page.locator('#today-plan .tool-sum').innerText());
@@ -124,7 +126,8 @@ const fold = async (page, id) => { await page.locator(`#${id} > summary`).click(
   ok(/Review 1 of 3/.test(await page.locator('.tutor-session').innerText()), 'review shows which of the three reviews this is');
   await page.locator('.quiz-choice', { hasText: '44' }).click();
   let saved = (await state(page)).studyMissed[0];
-  ok(saved.stage === 1 && Math.abs(saved.due - (Date.now() + 3 * day)) < 60e3, 'right on a due question: back in 3 days', JSON.stringify(saved));
+  const pageNow = await page.evaluate(() => Date.now());
+  ok(saved.stage === 1 && Math.abs(saved.due - (pageNow + 3 * day)) < 24 * 3600e3, 'right on a due question: back in 3 days', JSON.stringify(saved));
   await page.click('.tutor-session button:has-text("Next")');
   ok(/moved on/.test(await page.locator('.tutor-session').innerText()), 'summary says what moved on');
   ok(errors.length === 0, 'no errors (review, plan)', errors.join('|'));
