@@ -105,6 +105,7 @@ async function setup(browser, { seed = SEED } = {}) {
     await page.goto(BASE + 'focus.html');
     const fold = page.locator('details.music-fold');
     await page.locator('details.music-fold > summary').click();
+    await fold.locator('[data-playlist]').first().waitFor();
     const chips = await fold.locator('[data-playlist]').allTextContents();
     ok(/Deep work/.test(chips[0]), 'Focus puts your own study playlist first', chips.join('|'));
     ok(/Suggested: Deep work/.test(await fold.locator('.music-note').textContent()), 'Focus suggests the best match');
