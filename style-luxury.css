@@ -1851,8 +1851,8 @@ body{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inse
 body>footer{padding-bottom:max(1rem,env(safe-area-inset-bottom,0px))}
 /* View transitions between pages: the header and tab bar stay put while the page content cross-fades. */
 @media(prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}
-#site-header{view-transition-name:site-header}
-.dock{view-transition-name:dock}
+/* No view-transition-name on the fixed header and tab bar: Safari draws their snapshots offset by the scroll
+   position, which made the tab bar jump to the middle of the page and the header vanish mid-transition. */
 ::view-transition-old(root){animation:vt-out .16s ease-in both}
 ::view-transition-new(root){animation:vt-in .3s cubic-bezier(.2,.8,.2,1) both}
 @keyframes vt-out{to{opacity:0;transform:translateY(-6px)}}
@@ -2003,3 +2003,87 @@ html.theme-reveal::view-transition-new(root){animation:theme-reveal .55s cubic-b
 .first-choice-buttons{display:grid;gap:.6rem;margin:1rem 0 .75rem}
 .first-choice-buttons :is(button,.btn){width:100%;min-height:48px;margin:0;justify-content:center}
 .choosing .auth-layout{display:none}
+
+/* ================= Premium feel pass ================= */
+/* Motion tokens (Apple-style springs approximated with cubic-bezier; durations short so nothing waits on animation). */
+:root{--ease-out:cubic-bezier(.2,.8,.2,1);--spring:cubic-bezier(.32,1.25,.5,1);--spring-soft:cubic-bezier(.3,1.12,.5,1);--t-fast:.12s;--t-med:.24s;--t-slow:.38s}
+/* Press states: everything you can tap gives under the finger right away, then springs back. */
+*{-webkit-tap-highlight-color:transparent}
+:where(button,.btn,a.btn,[role=tab],.tab-link,.note-item,.habit-status,.search-results a,.side-drawer a,.chip,summary){transition:transform var(--t-med) var(--spring),background-color var(--t-med),color var(--t-med),border-color var(--t-med),box-shadow var(--t-med),opacity var(--t-med)}
+:where(button,.btn,a.btn,[role=tab],.note-item,.habit-status,.chip,summary):active:not([disabled]):not([aria-disabled=true]){transform:scale(.96);transition-duration:var(--t-fast)}
+:where(.search-results a,.side-drawer a):active{transform:scale(.97);transition-duration:var(--t-fast)}
+/* Hover looks only on devices that really hover, so a tap never leaves an item stuck highlighted. */
+@media(hover:none){
+	.side-drawer a:hover,.search-results a:hover,.tab-shortcuts a:hover,.page-jump a:hover{background:transparent;border-color:var(--line);color:inherit}
+}
+@media(max-width:700px){
+	/* Header: logo | account | help, with nothing on top of anything else. */
+	.bar{grid-template-columns:minmax(0,1fr) auto auto;gap:.5rem}
+	.bar .drawer-btn{display:none}
+	.bar .brand,.bar-title{grid-column:1;grid-row:1;min-width:0}
+	.auth-controls{grid-column:2;grid-row:1}
+	.bar .help-trigger{grid-column:3;grid-row:1}
+	.account-chip .account-name,.auth-controls .auth-signout{display:none}
+	.account-chip{min-height:44px;max-width:none}
+	/* One menu: More opens the side drawer, so the old grid menu never shows on phones. */
+	.nav-links[data-open=true]{display:none!important}
+	/* Search drops down from the top, so the keyboard never covers what you type. */
+	.search-sheet{inset:0 0 auto 0;max-height:min(78dvh,40rem);padding:calc(.75rem + env(safe-area-inset-top,0px)) 1rem .75rem;border:1px solid var(--glass-line);border-top:0;border-radius:0 0 26px 26px;box-shadow:0 20px 60px rgba(0,0,0,.45);overscroll-behavior:contain}
+	.search-sheet[open]{animation:sheet-down .32s var(--spring-soft)}
+	.search-sheet .search-form{order:1}
+	.search-sheet .search-results{order:2;overscroll-behavior:contain}
+	.search-sheet .search-hints{order:3}
+	.search-sheet .sheet-grabber{order:4;margin:.1rem auto 0}
+	/* The drawer: always scrollable (so it rubber-bands like iOS), items slide in one after another. */
+	.side-drawer{display:block;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;transition:transform .42s var(--spring-soft)}
+	.side-drawer .drawer-inner{display:grid;align-content:start;gap:.2rem;min-height:calc(100% + 1px)}
+	.side-drawer a,.drawer-search{opacity:0;translate:-18px 0;transition:opacity .25s,translate .38s var(--spring),transform var(--t-med) var(--spring),background-color var(--t-med);transition-delay:calc(var(--i,0) * 22ms)}
+	html.drawer-open .side-drawer a,html.drawer-open .drawer-search{opacity:1;translate:0 0}
+	.drawer-search{border:0;background:transparent}
+	.side-drawer[data-dragging=true]{transition:none}
+	@supports (animation-timeline:view()){
+		.side-drawer a{animation:drawer-depth linear both;animation-timeline:view();animation-range:entry 0% exit 100%}
+	}
+	.dock .tab-link{touch-action:none}
+}
+@keyframes sheet-down{from{transform:translateY(-100%)}to{transform:none}}
+@keyframes drawer-depth{0%{scale:.92;opacity:.55}14%,86%{scale:1;opacity:1}100%{scale:.92;opacity:.55}}
+/* Sliding segment indicator for tab rows (Focus tools, Workouts "Jump to") that follows your finger. */
+.glide{position:relative;isolation:isolate}
+.glide-pill{position:absolute;z-index:-1;top:0;left:0;height:0;border-radius:999px;background:linear-gradient(135deg,var(--gold),var(--gold2));box-shadow:0 4px 14px var(--glow);transition:transform .42s var(--spring),width .3s var(--ease-out),height .3s var(--ease-out),opacity .2s;pointer-events:none}
+.glide[data-dragging=true] .glide-pill{transition:transform .1s linear,width .1s linear}
+.focus-tabs.glide [role=tab][aria-selected=true]{background:transparent;box-shadow:none}
+.focus-tabs.glide [role=tab]{position:relative;z-index:1;touch-action:pan-y}
+.page-jump.glide{position:sticky;top:var(--header-h,4.2rem);z-index:20;margin-inline:-.25rem;padding:.4rem .25rem;background:color-mix(in srgb,var(--bg1) 82%,transparent);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-radius:999px}
+.page-jump.glide .glide-pill{background:var(--glow);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gold2) 45%,transparent)}
+.page-jump.glide a{position:relative;z-index:1;border-color:transparent}
+.page-jump.glide a[aria-current=true]{color:var(--gold2)}
+/* Focus tree: it really grows with the session, and gives a little bounce when it reaches a new stage. */
+.ring-tree{display:inline-block;transform-origin:50% 90%;transform:scale(var(--grow,.55));transition:transform 1s var(--ease-out)}
+.ring-tree.is-new-stage{animation:tree-stage .6s var(--spring)}
+@keyframes tree-stage{0%{transform:scale(calc(var(--grow,.55) * .8))}60%{transform:scale(calc(var(--grow,.55) * 1.15))}100%{transform:scale(var(--grow,.55))}}
+.timer-card[data-running=true] .ring-tree{animation:none}
+.timer-card[data-running=true] .ring-tree:not(.is-new-stage){filter:drop-shadow(0 0 calc(var(--grow,.55) * 14px) var(--glow))}
+/* Guided tour: the page stays sharp; everything except the area being explained is dimmed. */
+.tour-spot{position:fixed;z-index:70;border-radius:22px;box-shadow:0 0 0 3px var(--gold2),0 0 0 200vmax rgba(4,8,20,.62);pointer-events:none;transition:top .4s var(--spring-soft),left .4s var(--spring-soft),width .4s var(--spring-soft),height .4s var(--spring-soft)}
+.tour-card{position:fixed;z-index:71;left:max(.75rem,env(safe-area-inset-left,0px));right:max(.75rem,env(safe-area-inset-right,0px));bottom:calc(.75rem + env(safe-area-inset-bottom,0px));max-width:32rem;margin:0 auto;padding:1rem 1.1rem;border:1px solid var(--glass-line);border-radius:22px;background:var(--bg1);color:var(--text);box-shadow:0 18px 50px rgba(0,0,0,.5);animation:rise-in .3s var(--spring-soft)}
+.tour-card[data-at=top]{top:calc(.75rem + env(safe-area-inset-top,0px));bottom:auto}
+.tour-card h2{margin:.2rem 0 .35rem;font-size:1.25rem}
+.tour-card p{margin:0 0 .8rem;color:var(--muted)}
+.tour-card .dialog-actions{margin:0}
+html.touring .dock,html.touring .plus-menu{visibility:hidden}
+/* A habit check draws itself. */
+.habit-status .check-draw{width:1em;height:1em;margin-right:.3em;vertical-align:-.12em;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.habit-status .check-draw.is-fresh path{stroke-dasharray:24;stroke-dashoffset:24;animation:check-draw .35s .05s var(--ease-out) forwards}
+@keyframes check-draw{to{stroke-dashoffset:0}}
+@media(prefers-reduced-motion:reduce){.side-drawer a,.drawer-search,.glide-pill,.ring-tree,.tour-spot,.search-sheet[open]{transition:none!important;animation:none!important}.side-drawer a,.drawer-search{opacity:1;translate:none}}
+[data-motion=reduce] :is(.side-drawer a,.drawer-search,.glide-pill,.ring-tree,.tour-spot,.search-sheet[open]){transition:none!important;animation:none!important}
+[data-motion=reduce] :is(.side-drawer a,.drawer-search){opacity:1;translate:none}
+/* Reduce transparency / more contrast: glass becomes solid. */
+@media(prefers-reduced-transparency:reduce){:is(.tabbar,.dock-search,.plus-fab,.header-search,.select-toolbar,.bulk-bar,.page-jump.glide,.tab-shortcuts){backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:var(--bg1)!important}}
+.workout-section{scroll-margin-top:calc(var(--header-h,4rem) + 3.6rem)}
+.tour-card [hidden]{display:none}
+.page-jump.glide{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity}
+.page-jump.glide>span:not(.glide-pill){display:none}
+.page-jump.glide a{flex:none;scroll-snap-align:center}
+.auth-controls .btn,.auth-controls a.auth-link{display:inline-flex;align-items:center;justify-content:center}

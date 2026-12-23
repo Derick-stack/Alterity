@@ -1,5 +1,5 @@
-// Phone navigation: the 10 tab-bar behaviours (shrink on scroll, floating pill, More grows into a menu,
-// swipe between tabs, animated icons, search at the bottom, push-over drawer, hold for shortcuts,
+// Phone navigation: the 10 tab-bar behaviours (shrink on scroll, floating pill, More opens the side menu,
+// swipe between tabs, animated icons, search at the top, push-over drawer, hold for shortcuts,
 // collapsing title, swipe back anywhere), plus desktop staying as it was.
 const { chromium, devices } = require('playwright');
 let fails = 0; const ok = (c, m, x = '') => { console.log((c ? 'PASS ' : 'FAIL ') + m + (c ? '' : ' — ' + x)); if (!c) fails++; };
@@ -44,15 +44,14 @@ const touch = (page, points) => page.evaluate(points => {
   await p.mouse.wheel(0, -200); await p.waitForTimeout(500);
   ok(!(await p.locator('.dock').getAttribute('data-compact')), 'scrolling up brings it back');
 
-  // 3 More grows out of the pill into the menu.
+  // 3 One menu: More opens the side drawer (there is no second grid menu on phones).
   await p.locator('.tabbar button.tab-link').click();
-  const menu = await p.locator('#main-nav').boundingBox();
-  const pill = await p.locator('.tabbar').boundingBox();
-  ok(await p.locator('#main-nav').getAttribute('data-open') === 'true' && menu.y + menu.height >= pill.y + pill.height - 2 && menu.x <= pill.x + 1, 'More grows the bar into a menu around it');
-  ok(await p.locator('#main-nav').evaluate(el => getComputedStyle(el).transitionProperty.includes('clip-path')), 'it grows with a transition');
   await p.waitForTimeout(450);
+  ok(await p.evaluate(() => document.documentElement.classList.contains('drawer-open')) && !(await p.locator('#main-nav').isVisible()), 'More opens the one side menu');
+  ok(await p.locator('#side-drawer').evaluate(el => getComputedStyle(el).overflowY === 'auto' && el.scrollHeight > el.clientHeight), 'and it scrolls');
   ok(Math.abs((await p.locator('.tab-indicator').boundingBox()).x - (await p.locator('.tabbar button.tab-link').boundingBox()).x) < 3, 'the highlight moves to More');
   await p.keyboard.press('Escape');
+  await p.waitForTimeout(500);
 
   // 8 Hold for shortcuts.
   const faith = p.locator('.tabbar a:has-text("Faith")');
@@ -65,14 +64,14 @@ const touch = (page, points) => page.evaluate(points => {
   await p.keyboard.press('Escape');
   ok(await p.locator('.tab-shortcuts').count() === 0, 'Escape closes them');
 
-  // 6 Search at the bottom.
+  // 6 Search drops from the top, so the keyboard never covers the box.
   await p.locator('.dock-search').click();
-  await p.waitForTimeout(350);
+  await p.waitForTimeout(450);
   const sheet = await p.locator('.search-sheet').boundingBox();
-  ok(Math.abs(sheet.y + sheet.height - vp.height) < 3, 'search opens as a sheet at the bottom');
+  ok(sheet.y < 3, 'search opens as a sheet at the top');
   const inputBox = await p.locator('#site-search-input').boundingBox();
   const firstResult = await p.locator('.search-results li').first().boundingBox();
-  ok(inputBox.y > firstResult.y, 'the box is under the results, in thumb reach');
+  ok(inputBox.y < firstResult.y && inputBox.y < vp.height / 3, 'the box is above the results, clear of the keyboard');
   await p.locator('#site-search-input').fill('morning');
   ok((await p.locator('.search-results a').first().textContent()).includes('Morning run'), 'finds your habits');
   await p.locator('#site-search-input').fill('bio');
@@ -102,12 +101,12 @@ const touch = (page, points) => page.evaluate(points => {
   await p.waitForTimeout(500);
   ok(/calendar\.html/.test(p.url()), 'scrolling up and down does not go back');
 
-  // 7 Push-over drawer.
-  await p.locator('.drawer-btn').click();
+  // 7 Push-over drawer (opened from More).
+  await p.locator('.tabbar button.tab-link').click();
   await p.waitForTimeout(450);
   const drawer = await p.locator('#side-drawer').boundingBox();
   const mainBox = await p.locator('main').boundingBox();
-  ok(drawer.x >= -1 && await p.locator('#side-drawer a').count() >= 10, 'the menu button opens a drawer with every page');
+  ok(drawer.x >= -1 && await p.locator('#side-drawer a').count() >= 10, 'More opens a drawer with every page');
   ok(mainBox.x >= drawer.width - 5, 'and pushes the page over', JSON.stringify([mainBox.x, drawer.width]));
   await p.keyboard.press('Escape'); await p.waitForTimeout(450);
   ok((await p.locator('#side-drawer').boundingBox()).x < -100 && await p.locator('#side-drawer').evaluate(el => el.inert), 'Escape closes it');

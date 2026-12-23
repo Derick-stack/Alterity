@@ -3,9 +3,11 @@
 // swipe-to-action rows, a floating toolbar for selected text, live input feedback, skeleton-to-content,
 // and numbers that animate when they change. Everything respects reduced motion.
 import { h } from './ui.js';
+import { tick, success, warn } from './haptics.js';
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce';
-const buzz = ms => { try { navigator.vibrate?.(ms); } catch { /* not allowed */ } };
+// Short taps tick, longer ones mean "done", patterns mean "no". All of it can be turned off in Settings.
+const buzz = ms => (Array.isArray(ms) ? warn() : ms >= 15 ? success() : tick());
 
 /** Restart a one-shot CSS animation class on an element. */
 export function replay(element, className) {
@@ -366,4 +368,80 @@ export function initInteractions() {
 
   // Remember where the last tap was, so a theme change can spread out from that spot.
   addEventListener('pointerdown', event => { lastTap = { x: event.clientX, y: event.clientY }; }, { capture: true, passive: true });
+}
+
+/**
+ * A sliding pill behind a row of tabs or links. Drag your finger along the row and the pill follows,
+ * with a tick for each new item; let go and the item under your finger opens. `active()` says which
+ * item is current (it is re-read whenever `place()` is called, e.g. after a tab change or scroll-spy).
+ */
+export function glide(row, { items: selector, active, onPick }) {
+  if (!row || row.dataset.glide) return null;
+  row.dataset.glide = 'on';
+  row.classList.add('glide');
+  const pill = h('span', { class: 'glide-pill', 'aria-hidden': 'true' });
+  row.prepend(pill);
+  const items = () => [...row.querySelectorAll(selector)];
+  const moveTo = (item, instant = false) => {
+    if (!item) { pill.style.opacity = '0'; return; }
+    if (instant) pill.style.transition = 'none';
+    pill.style.opacity = '1';
+    pill.style.width = `${item.offsetWidth}px`;
+    pill.style.height = `${item.offsetHeight}px`;
+    pill.style.transform = `translate(${item.offsetLeft}px, ${item.offsetTop}px)`;
+    if (instant) { pill.getBoundingClientRect(); pill.style.transition = ''; }
+  };
+  let first = true;
+  const place = () => { moveTo(active(), first); first = false; };
+  let drag = null;
+  let swallowUntil = 0;
+  let picking = false;
+  row.addEventListener('click', event => { if (!picking && Date.now() < swallowUntil) { event.preventDefault(); event.stopPropagation(); } }, { capture: true });
+  const itemAt = x => items().find(item => { const box = item.getBoundingClientRect(); return x >= box.left && x <= box.right; });
+  row.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'mouse' || !event.isPrimary) return;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, over: itemAt(event.clientX), moved: false };
+  });
+  row.addEventListener('pointermove', event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    if (!drag.moved) {
+      if (Math.abs(event.clientY - drag.y) > 14) { drag = null; return; }
+      if (Math.abs(event.clientX - drag.x) < 8) return;
+      drag.moved = true;
+      row.dataset.dragging = 'true';
+      try { row.setPointerCapture(event.pointerId); } catch { /* already released */ }
+    }
+    const over = itemAt(event.clientX);
+    if (over && over !== drag.over) { drag.over = over; tick(); over.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); }
+    const box = row.getBoundingClientRect();
+    const target = drag.over;
+    if (!target) return;
+    // Follow the finger, but stay attached to the item under it (a little rubber band, like iOS).
+    const centre = target.offsetLeft + target.offsetWidth / 2;
+    const finger = event.clientX - box.left + row.scrollLeft;
+    const pull = Math.max(-18, Math.min(18, (finger - centre) * 0.35));
+    pill.style.width = `${target.offsetWidth}px`;
+    pill.style.transform = `translate(${target.offsetLeft + pull}px, ${target.offsetTop}px)`;
+  });
+  const end = event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    const { moved, over } = drag;
+    drag = null;
+    delete row.dataset.dragging;
+    if (moved && over) {
+      event.preventDefault();
+      // Swallow the stray click the browser may send after the drag, then open the item once.
+      swallowUntil = Date.now() + 350;
+      picking = true;
+      try { (onPick || (item => item.click()))(over); } finally { picking = false; }
+      requestAnimationFrame(place);
+    } else if (moved) place();
+  };
+  row.addEventListener('pointerup', end);
+  row.addEventListener('pointercancel', event => { if (drag && event.pointerId === drag.id) { drag = null; delete row.dataset.dragging; place(); } });
+  row.addEventListener('click', event => { const item = event.target.closest(selector); if (item && row.contains(item)) { moveTo(item); tick(); } });
+  new ResizeObserver(() => moveTo(active(), true)).observe(row);
+  addEventListener('resize', () => moveTo(active(), true));
+  requestAnimationFrame(place);
+  return { place };
 }

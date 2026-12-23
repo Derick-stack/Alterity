@@ -28,7 +28,7 @@ export async function initAuthHeader() {
     });
     const dot = h('span', { class: 'sync-dot', 'data-sync': 'syncing', 'aria-hidden': 'true' });
     const said = h('span', { class: 'sr' }, '');
-    const chip = h('a', { class: 'account-chip', href: 'account.html' }, h('span', { class: 'avatar-initial', 'aria-hidden': 'true' }, initial, dot), h('span', {}, name), said);
+    const chip = h('a', { class: 'account-chip', href: 'account.html' }, h('span', { class: 'avatar-initial', 'aria-hidden': 'true' }, initial, dot), h('span', { class: 'account-name' }, name), said);
     const show = ({ state, at, message }) => {
       dot.dataset.sync = state;
       const text = state === 'ok' ? `Synced${at ? ` ${timeAgo(at)}` : ''}` : state === 'error' ? `Not synced: ${message || 'trying again'}` : state === 'syncing' ? 'Syncing…' : 'Not syncing';

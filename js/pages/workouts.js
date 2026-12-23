@@ -1,6 +1,6 @@
 import { getDayKey, getState, update } from '../store.js';
 import { $, $$, confirmDialog, h, saved, toast, unfold, emptyState } from '../ui.js';
-import { growInto, holdToConfirm } from '../interactions.js';
+import { glide, growInto, holdToConfirm } from '../interactions.js';
 import { initWorship } from '../worship.js';
 import { mountMusic, stopMusic } from '../music.js';
 import { initWorkoutCoach } from '../workout-coach.js';
@@ -20,7 +20,44 @@ const programs = [
   { id: 'mobility-recovery', title: 'Mobility and recovery', description: 'A gentle full-body sequence with comfortable ranges of motion.', parts: [{ title: 'Mobility Flow', days: [1, 3, 5], exercises: [['cat-cow', 2, 8], ['hip-90-90', 2, 8], ['thoracic-rotation', 2, 8], ['ankle-rock', 2, 8], ['couch-stretch', 2, 30, 'seconds']] }] }
 ];
 
+// "Jump to" row: stays at the top while you scroll, its pill slides to the section you're in,
+// and you can drag a finger along it to glide between sections.
+function mountJumpRow() {
+  const row = $('.page-jump');
+  if (!row) return;
+  const links = [...row.querySelectorAll('a[href^="#"]')];
+  const sections = links.map(link => document.getElementById(link.hash.slice(1))).filter(Boolean);
+  let current = links[0];
+  const pill = glide(row, { items: 'a[href^="#"]', active: () => current });
+  const setCurrent = link => {
+    if (!link || link === current) return;
+    current = link;
+    links.forEach(item => (item === link ? item.setAttribute('aria-current', 'true') : item.removeAttribute('aria-current')));
+    pill?.place();
+    link.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  };
+  links[0]?.setAttribute('aria-current', 'true');
+  const header = document.getElementById('site-header');
+  const sync = () => document.documentElement.style.setProperty('--header-h', `${header?.offsetHeight || 64}px`);
+  sync();
+  addEventListener('resize', sync);
+  let queued = false;
+  addEventListener('scroll', () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      const line = (header?.offsetHeight || 64) + row.offsetHeight + 24;
+      let found = sections[0];
+      for (const section of sections) if (!section.closest('[hidden]') && section.getBoundingClientRect().top <= line) found = section;
+      setCurrent(links.find(link => link.hash === `#${found?.id}`));
+    });
+  }, { passive: true });
+  row.addEventListener('click', event => { const link = event.target.closest('a'); if (link) setCurrent(link); });
+}
+
 export function initWorkouts() {
+  mountJumpRow();
   let library = [];
   let draft = null;
   let activeRun = null;

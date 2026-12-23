@@ -119,6 +119,18 @@ export function initHabits() {
     $('#habit-title').focus();
   }
 
+  let justChecked = '';
+  const checkMark = fresh => {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', `check-draw${fresh ? ' is-fresh' : ''}`);
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', 'M5 12.5l4.5 4.5L19 7.5');
+    svg.append(path);
+    return svg;
+  };
   function render() {
     const state = getState();
     const active = state.habitDefinitions.filter(habit => !habit.archived).sort((a, b) => a.order - b.order);
@@ -150,8 +162,12 @@ export function initHabits() {
       const isFloor = Boolean(state.floorLogs[logKey]?.[habit.id]);
       const statusButtons = h('div', { class: 'habit-status-controls', role: 'group', 'aria-label': `Log ${habit.title} for ${dayWord}` });
       [['yes', 'Yes'], ['no', 'No'], ['skip', 'Skip']].forEach(([value, label]) => {
-        const button = h('button', { type: 'button', class: 'ghost habit-status', 'aria-pressed': String(entry?.status === value && !(value === 'yes' && isFloor)) }, label);
+        const pressed = entry?.status === value && !(value === 'yes' && isFloor);
+        // Yes gets a checkmark that draws itself, only right after you tap it (not on every re-render).
+        const check = value === 'yes' && pressed ? checkMark(justChecked === `${habit.id}:${logKey}`) : null;
+        const button = h('button', { type: 'button', class: 'ghost habit-status', 'aria-pressed': String(pressed) }, ...[check, label].filter(Boolean));
         button.addEventListener('click', () => {
+          justChecked = value === 'yes' ? `${habit.id}:${logKey}` : '';
           logHabit(habit.id, value, entry?.note || '', logKey);
           const when = dayOffset ? ' for yesterday' : '';
           if (value === 'yes') { burst(button); if (!celebrate(habit.id)) saved(`${habit.title} done${when}. Chain +1.`); }

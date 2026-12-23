@@ -1,0 +1,117 @@
+// Phone polish from real-iPhone screenshots: no header overlap, a tab bar that stays at the bottom,
+// one menu, search at the top, gliding tab pills, a tree that grows, a tour that shows what it explains,
+// no stray "null" text, and haptics that can be turned off.
+const { chromium, devices } = require('playwright');
+let fails = 0; const ok = (c, m, x = '') => { console.log((c ? 'PASS ' : 'FAIL ') + m + (c ? '' : ' — ' + x)); if (!c) fails++; };
+const BASE = 'http://localhost:8765/';
+const seed = () => { localStorage.setItem('alterity-entry', 'guest'); if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, habitDefinitions: [{ id: 'h1', title: 'Read', schedule: 'daily' }] })); };
+const pointer = (page, selector, xs, y) => page.evaluate(([selector, xs, y]) => {
+  const row = document.querySelector(selector);
+  const fire = (type, x) => row.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y }));
+  fire('pointerdown', xs[0]); xs.slice(1).forEach(x => fire('pointermove', x)); fire('pointerup', xs[xs.length - 1]);
+}, [selector, xs, y]);
+(async () => {
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' });
+  await ctx.addInitScript(seed);
+  const p = await ctx.newPage();
+  const errors = [];
+  p.on('pageerror', e => { if (!/^Transition was aborted/.test(e.message)) errors.push(e.message); });
+
+  // Header: logo, account and help never overlap, even signed in with a long name.
+  await p.goto(BASE + 'index.html', { waitUntil: 'networkidle' });
+  await p.evaluate(() => { document.querySelector('.auth-controls').innerHTML = '<a class="account-chip" href="account.html"><span class="avatar-initial">A</span><span class="account-name">A very long display name</span></a><button class="auth-signout">Sign out</button>'; });
+  const boxes = await p.evaluate(() => [...document.querySelectorAll('.bar > *')].filter(e => getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden' && e.getClientRects().length && !(e.classList.contains('bar-title'))).map(e => e.getBoundingClientRect()).map(r => [r.left, r.right]));
+  const overlap = boxes.some((a, i) => boxes.some((b, j) => i !== j && a[0] < b[1] - 1 && b[0] < a[1] - 1));
+  ok(!overlap, 'header items do not overlap when signed in', JSON.stringify(boxes));
+  ok(!(await p.locator('.account-name').isVisible()) && !(await p.locator('.auth-signout').isVisible()), 'phone header shows the avatar only (name and Sign out live on Account)');
+
+  // The fixed tab bar has no view-transition name (Safari drew it mid-page) and stays at the bottom after scrolling.
+  ok(await p.evaluate(() => getComputedStyle(document.querySelector('.dock')).viewTransitionName === 'none' && getComputedStyle(document.getElementById('site-header')).viewTransitionName === 'none'), 'tab bar and header are not page-transition snapshots');
+  await p.evaluate(() => scrollTo(0, 1200)); await p.waitForTimeout(400);
+  const dock = await p.locator('.dock').boundingBox();
+  ok(dock.y + dock.height > 664 - 40, 'tab bar stays at the bottom after scrolling', JSON.stringify(dock));
+
+  // One menu.
+  await p.locator('.tabbar button.tab-link').click(); await p.waitForTimeout(500);
+  ok(await p.evaluate(() => document.documentElement.classList.contains('drawer-open')) && !(await p.locator('#main-nav').isVisible()), 'More opens the side drawer, not a second menu');
+  ok(await p.locator('#side-drawer').evaluate(el => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)'), 'the menu is solid, not see-through');
+  ok(!(await p.locator('.drawer-btn').isVisible()), 'no duplicate menu button in the header on phones');
+  await p.keyboard.press('Escape'); await p.waitForTimeout(450);
+
+  // Search at the top.
+  await p.locator('.dock-search').click(); await p.waitForTimeout(450);
+  const input = await p.locator('#site-search-input').boundingBox();
+  ok(input.y < 120, 'search box sits at the top while you type', JSON.stringify(input));
+  await p.keyboard.press('Escape');
+
+  // Focus tabs: the pill follows a drag and lands on the tab under the finger.
+  await p.goto(BASE + 'focus.html#timer', { waitUntil: 'networkidle' }); await p.waitForTimeout(300);
+  const pill = await p.locator('.focus-tabs .glide-pill').boundingBox();
+  const timerTab = await p.locator('[data-ftab=timer]').boundingBox();
+  ok(Math.abs(pill.x - timerTab.x) < 3 && Math.abs(pill.width - timerTab.width) < 3, 'Focus tabs have a pill under the current tab');
+  const notesTab = await p.locator('[data-ftab=notes]').boundingBox();
+  await pointer(p, '.focus-tabs', [timerTab.x + 20, timerTab.x + 60, notesTab.x + 30, notesTab.x + 40], timerTab.y + timerTab.height / 2);
+  await p.waitForTimeout(600);
+  ok(await p.locator('[data-ftab=notes]').getAttribute('aria-selected') === 'true', 'dragging along the tabs opens the one you let go on');
+  const pill2 = await p.locator('.focus-tabs .glide-pill').boundingBox();
+  ok(Math.abs(pill2.x - notesTab.x) < 3, 'and the pill slides there');
+
+  // The tree grows during focus.
+  await p.locator('[data-ftab=timer]').click(); await p.waitForTimeout(300);
+  const grow0 = Number(await p.$eval('#plant', e => e.style.getPropertyValue('--grow')));
+  await p.clock?.install?.().catch(() => {});
+  await p.locator('#start').click(); await p.waitForTimeout(2300);
+  await p.evaluate(() => document.querySelector('#start').click());
+  const grow1 = Number(await p.$eval('#plant', e => e.style.getPropertyValue('--grow')));
+  ok(grow0 >= 0.55 && grow1 > grow0, 'the tree gets bigger as the session runs', `${grow0} → ${grow1}`);
+
+  // Workouts: a sticky "Jump to" row whose pill follows the section you are in.
+  await p.goto(BASE + 'workouts.html', { waitUntil: 'networkidle' });
+  await p.evaluate(() => { document.documentElement.style.scrollBehavior = 'auto'; document.querySelector('#routine-builder').scrollIntoView(); });
+  await p.waitForTimeout(500);
+  const row = await p.locator('.page-jump').boundingBox();
+  ok(row.y < 120 && row.y > 0, 'the Jump to row stays at the top while scrolling', JSON.stringify(row));
+  ok((await p.locator('.page-jump a[aria-current=true]').textContent()) === 'Routines', 'its pill follows the section on screen');
+  ok(await p.locator('.page-jump').evaluate(el => el.offsetHeight < 70), 'it stays on one line');
+
+  // Guided tour: the area is lit, not blurred, and the text is specific.
+  await p.evaluate(() => scrollTo(0, 0));
+  await p.locator('#help-trigger').click();
+  await p.getByRole('button', { name: 'Replay guided tour' }).click(); await p.waitForTimeout(900);
+  ok(await p.locator('dialog[open]').count() === 0 && await p.locator('.tour-card').isVisible(), 'the tour is a card, not a blocking modal over the page');
+  const tip = await p.locator('#tour-tip').textContent();
+  ok(!/Use its visible controls/.test(tip) && tip.length > 30, 'tour text says what the area is for', tip);
+  const spot = await p.locator('.tour-spot').boundingBox();
+  const card = await p.locator('.tour-card').boundingBox();
+  const heading = await p.locator('[data-tour] h2').first().boundingBox();
+  ok(spot && heading.y >= spot.y - 2 && heading.y < spot.y + spot.height, 'the spotlight is on the area');
+  ok(heading.y + heading.height < card.y || heading.y > card.y + card.height, 'the card does not cover the area’s heading');
+  await p.getByRole('button', { name: 'End tour' }).click();
+  ok(await p.locator('.tour-spot').count() === 0, 'End tour removes it');
+
+  // No literal "null" on Faith (shared prayers) or anywhere on the main pages.
+  for (const page of ['faith.html', 'habits.html', 'index.html']) {
+    await p.goto(BASE + page, { waitUntil: 'networkidle' });
+    const nulls = await p.evaluate(() => { const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); const found = []; while (walker.nextNode()) if (/^\s*(null|undefined)\s*$/.test(walker.currentNode.textContent)) found.push(walker.currentNode.parentElement.className); return found; });
+    ok(!nulls.length, `${page}: no stray null/undefined text`, JSON.stringify(nulls));
+  }
+
+  // Habit Yes draws a check.
+  await p.goto(BASE + 'habits.html', { waitUntil: 'networkidle' });
+  await p.locator('.habit-status', { hasText: 'Yes' }).first().click(); await p.waitForTimeout(300);
+  ok(await p.locator('.habit-status[aria-pressed=true] .check-draw.is-fresh').count() === 1, 'tapping Yes draws a checkmark');
+
+  // Haptics setting.
+  await p.goto(BASE + 'settings.html', { waitUntil: 'networkidle' });
+  const haptics = p.locator('#haptics');
+  ok(await haptics.isChecked(), 'haptics are on by default');
+  await haptics.evaluate(el => el.click());
+  ok(await p.evaluate(() => JSON.parse(localStorage.getItem('lassitude')).appPrefs.haptics === false), 'and can be turned off');
+  ok(await p.evaluate(async () => { const m = await import('/js/haptics.js'); m.tick(); m.success(); m.warn(); return true; }), 'haptics never throw (no vibrate API here)');
+
+  ok(!errors.length, 'no page errors', errors.join(' | '));
+  await browser.close();
+  console.log(fails ? `${fails} FAILED` : 'ALL PASS');
+  process.exit(fails ? 1 : 0);
+})();

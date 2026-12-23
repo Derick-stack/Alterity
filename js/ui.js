@@ -221,7 +221,9 @@ export function mountShell() {
       [menu, more].forEach(button => button.setAttribute('aria-expanded', String(open)));
       menu.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
     };
-    more.addEventListener('click', () => setOpen(nav.dataset.open !== 'true'));
+    // On phones More opens the one side menu (set up by the dock); wider screens keep the header menu.
+    let openPhoneMenu = null;
+    more.addEventListener('click', () => { if (openPhoneMenu && matchMedia('(max-width:700px)').matches) openPhoneMenu(); else setOpen(nav.dataset.open !== 'true'); });
     document.addEventListener('keydown', event => { if (event.key === 'Escape' && nav.dataset.open === 'true') { setOpen(false); more.focus(); } });
     document.addEventListener('click', event => { if (nav.dataset.open === 'true' && !nav.contains(event.target) && !more.contains(event.target) && !menu.contains(event.target)) setOpen(false); });
     // The bottom bar follows the person's Daily Three: Today, then one tab per area, then More.
@@ -240,7 +242,8 @@ export function mountShell() {
     markTabs();
     addEventListener('hashchange', markTabs);
     const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Quick navigation' }, tabLinks, more);
-    mountDock({ tabbar, tabLinks, tabs, more, header, pages: [...primaryItems, ...secondaryItems, ['account.html', 'Account', 'account']] });
+    const dockApi = mountDock({ tabbar, tabLinks, tabs, more, header, pages: [...primaryItems, ...secondaryItems, ['account.html', 'Account', 'account']] });
+    openPhoneMenu = () => dockApi.setDrawer(!document.documentElement.classList.contains('drawer-open'));
     document.body.append(h('footer', {}, h('a', { href: 'settings.html#data' }, 'Your data: export, restore & sync'), ' · ', h('a', { href: 'privacy.html' }, 'Privacy'), ' · ', h('a', { href: 'terms.html' }, 'Terms'), ' · ', reportButton()));
   }
   initInteractions();

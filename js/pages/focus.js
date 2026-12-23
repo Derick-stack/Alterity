@@ -2,6 +2,7 @@ import { finishFocusSession, getDayKey, getState, update } from '../store.js';
 import { $, $$, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
 import { addToParkingLot, dueCount, initNotes, initStudy } from '../study.js';
 import { mountMusic } from '../music.js';
+import { glide, replay } from '../interactions.js';
 
 const RING = 2 * Math.PI * 100;
 const PRESETS = [
@@ -101,6 +102,8 @@ export function initFocus() {
       show(tabs[(index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length].dataset.ftab, true);
     });
     window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+    const pill = glide($('.focus-tabs'), { items: '[data-ftab]', active: () => tabs.find(button => button.getAttribute('aria-selected') === 'true') });
+    document.addEventListener('focus-tab', () => pill?.place());
     show(location.hash.slice(1));
   }
 
@@ -255,7 +258,11 @@ export function initFocus() {
     $('#cycle-dots').replaceChildren(...Array.from({ length: prefs.longBreakEvery }, (_, index) => h('span', { class: index < cycles % prefs.longBreakEvery || (phase !== 'focus' && index === cycleNumber - 1) ? 'is-done' : index === cycleNumber - 1 ? 'is-current' : '' })));
     const started = remaining < totalSeconds;
     $('#start').textContent = timer ? 'Pause' : started ? 'Resume' : phase === 'focus' ? 'Start focus' : 'Start break';
-    $('#plant').textContent = phase !== 'focus' ? '☕' : sessionWithered ? '🍂' : percent < 0.34 ? '🌱' : percent < 0.67 ? '🌿' : '🌳';
+    // The tree grows a little every second of focus (not just at three steps), and pops when it reaches a new stage.
+    const plant = $('#plant');
+    const stage = phase !== 'focus' ? '☕' : sessionWithered ? '🍂' : percent < 0.34 ? '🌱' : percent < 0.67 ? '🌿' : '🌳';
+    if (plant.textContent !== stage) { const grew = plant.textContent && stage !== '☕' && stage !== '🍂'; plant.textContent = stage; if (grew && started) replay(plant, 'is-new-stage'); }
+    plant.style.setProperty('--grow', phase !== 'focus' || sessionWithered ? '1' : (0.6 + percent * 0.6).toFixed(3));
     document.title = timer ? `${clock} · ${label}` : pageTitle;
   }
   function handleVisibility() {
