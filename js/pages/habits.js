@@ -12,6 +12,18 @@ const snooze = id => { const all = readSnoozes(); all[id] = Date.now() + 7 * 864
 const weekdays = [['Sun', 0], ['Mon', 1], ['Tue', 2], ['Wed', 3], ['Thu', 4], ['Fri', 5], ['Sat', 6]];
 
 export function initHabits() {
+  let justChecked = '';
+  const checkMark = fresh => {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', `check-draw${fresh ? ' is-fresh' : ''}`);
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', 'M5 12.5l4.5 4.5L19 7.5');
+    svg.append(path);
+    return svg;
+  };
   let editingId = '';
   // 0 = today, 1 = yesterday. Catching up is limited to yesterday so the record stays honest.
   let dayOffset = 0;
@@ -119,18 +131,6 @@ export function initHabits() {
     $('#habit-title').focus();
   }
 
-  let justChecked = '';
-  const checkMark = fresh => {
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.setAttribute('class', `check-draw${fresh ? ' is-fresh' : ''}`);
-    const path = document.createElementNS(ns, 'path');
-    path.setAttribute('d', 'M5 12.5l4.5 4.5L19 7.5');
-    svg.append(path);
-    return svg;
-  };
   function render() {
     const state = getState();
     const active = state.habitDefinitions.filter(habit => !habit.archived).sort((a, b) => a.order - b.order);
