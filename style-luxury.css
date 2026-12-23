@@ -2130,3 +2130,12 @@ html.touring .dock,html.touring .plus-menu{visibility:hidden}
 }
 @keyframes skill-in{from{opacity:0}}
 @keyframes skill-pulse{50%{stroke-opacity:.45}}
+/* Meridian: a command to review before it happens, and the 👎 correction box. */
+.nadir-proposal{margin-top:.6rem;padding:.7rem .8rem;border:1px solid color-mix(in srgb,var(--gold) 55%,var(--line));border-radius:16px;background:color-mix(in srgb,var(--gold) 8%,transparent)}
+.nadir-proposal .eyebrow{margin:0 0 .25rem}
+.nadir-proposal p{margin:0 0 .5rem}
+.nadir-proposal-result{margin:.5rem 0 0;color:var(--muted);font-size:.92rem}
+.nadir-correct{display:flex;gap:.4rem;margin-top:.5rem}
+.nadir-correct input{flex:1;min-width:0;margin:0}
+#ai-memories{display:grid;gap:.3rem;margin:.4rem 0 0;padding:0;list-style:none}
+#ai-memories li{display:flex;justify-content:space-between;gap:.75rem;align-items:center}

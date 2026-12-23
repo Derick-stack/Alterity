@@ -19,7 +19,8 @@ const defaults = () => ({
   xp: 0,
   theme: 'midnight',
   light: false,
-  appPrefs: { mode: 'dark', textSize: 'default', reduceMotion: 'system', chatSound: false, haptics: true, chatAutoScroll: true, chatTimestamps: true, grace: false, bibleVersion: 'KJV', noAI: false, noSocial: false, music: 'on', familyPin: '' },
+  appPrefs: { mode: 'dark', textSize: 'default', reduceMotion: 'system', chatSound: false, haptics: true, chatAutoScroll: true, chatTimestamps: true, grace: false, bibleVersion: 'KJV', noAI: false, noSocial: false, music: 'on', familyPin: '', aiStyle: 'balanced', aiMemory: true, aiAccess: { goals: true, progress: true, study: true, workouts: true, calendar: true } },
+  meridianCorrections: [],
   profileGoals: [],
   starterHabits: [],
   workoutExperience: 'beginner',
@@ -118,8 +119,13 @@ function migrate(value) {
     noAI: Boolean(prefs.noAI),
     noSocial: Boolean(prefs.noSocial),
     music: ['on', 'builtin', 'worship', 'off'].includes(prefs.music) ? prefs.music : 'on',
-    familyPin: typeof prefs.familyPin === 'string' && /^[0-9a-f]{64}$/.test(prefs.familyPin) ? prefs.familyPin : ''
+    familyPin: typeof prefs.familyPin === 'string' && /^[0-9a-f]{64}$/.test(prefs.familyPin) ? prefs.familyPin : '',
+    aiStyle: ['balanced', 'short', 'detailed', 'simple'].includes(prefs.aiStyle) ? prefs.aiStyle : 'balanced',
+    aiMemory: prefs.aiMemory !== false,
+    aiAccess: Object.fromEntries(['goals', 'progress', 'study', 'workouts', 'calendar'].map(area => [area, objectOrEmpty(prefs.aiAccess)[area] !== false]))
   };
+  // Corrections you gave Meridian on past answers (👎 + what was wrong). Up to 10, newest last.
+  next.meridianCorrections = arrayOrEmpty(next.meridianCorrections).filter(item => item && typeof item.text === 'string').slice(-10).map(item => ({ text: item.text.slice(0, 300), at: Number(item.at) || 0 }));
   next.profileGoals = arrayOrEmpty(next.profileGoals);
   next.starterHabits = arrayOrEmpty(next.starterHabits);
   next.workoutExperience = ['beginner', 'intermediate', 'advanced'].includes(next.workoutExperience) ? next.workoutExperience : 'beginner';

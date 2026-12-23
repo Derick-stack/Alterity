@@ -129,6 +129,21 @@
 <div class="setting-row"><div class="setting-text"><label for="chat-scroll">Auto-scroll to new messages</label></div><input type="checkbox" role="switch" class="switch" id="chat-scroll"></div>
 <div class="setting-row"><div class="setting-text"><label for="chat-time">Show timestamps</label></div><input type="checkbox" role="switch" class="switch" id="chat-time"></div>
 </div>
+<div class="setting-group" id="meridian-mentor">
+<h3>How Meridian knows you</h3>
+<div class="setting-row"><div class="setting-text"><label for="ai-style">Reply style</label><p>How Meridian talks to you. You can also just tell it in the chat.</p></div><select id="ai-style"><option value="balanced">Balanced</option><option value="short">Short and to the point</option><option value="detailed">Detailed</option><option value="simple">Simple words</option></select></div>
+<div class="setting-row"><div class="setting-text"><label for="ai-memory">Let Meridian remember</label><p>When you mention something lasting (a goal, a project, how you like to learn), Meridian saves it, shows you, and offers Undo. Never faith, health or contact details.</p></div><input type="checkbox" role="switch" class="switch" id="ai-memory"></div>
+<fieldset class="setting-row setting-stack"><legend class="setting-text"><span class="setting-label">What Meridian can see</span><p>Sent with each AI chat message so its answers fit you. Your faith journal, prayers and reflections are never sent.</p></legend>
+<div class="choice-grid" id="ai-access">
+<label class="choice"><input type="checkbox" value="goals"> Goals and projects</label>
+<label class="choice"><input type="checkbox" value="progress"> Today’s habits, workouts, focus and water</label>
+<label class="choice"><input type="checkbox" value="study"> Study classes and test dates</label>
+<label class="choice"><input type="checkbox" value="workouts"> Workout history</label>
+<label class="choice"><input type="checkbox" value="calendar"> Upcoming calendar events</label>
+</div></fieldset>
+<div class="setting-row setting-stack"><div class="setting-text"><span class="setting-label">What Meridian remembers</span><p>Tap Forget to remove anything.</p></div><ul class="memory-list" id="ai-memories"></ul></div>
+<div class="setting-row"><div class="setting-text"><span class="setting-label">Your corrections</span><p id="ai-corrections">When you tap 👎 and say what was wrong, Meridian takes it into account next time (it still checks facts).</p></div><button type="button" class="ghost" id="ai-corrections-clear">Clear</button></div>
+</div>
 <div class="setting-group">
 <h3>Conversation history</h3>
 <div class="setting-row"><div class="setting-text"><span class="setting-label">Saved on this device</span><p id="chat-count"></p></div><div class="setting-buttons"><button type="button" class="ghost" id="chat-export">Export transcript</button><button type="button" class="ghost danger-text" id="chat-clear">Clear history</button></div></div>

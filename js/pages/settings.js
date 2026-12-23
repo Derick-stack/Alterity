@@ -238,6 +238,7 @@ function setupChat() {
   bindSwitch('chat-sound', () => getState().appPrefs.chatSound, (state, on) => { state.appPrefs.chatSound = on; }, on => on ? 'Message sounds on' : 'Message sounds off');
   bindSwitch('chat-scroll', () => getState().appPrefs.chatAutoScroll, (state, on) => { state.appPrefs.chatAutoScroll = on; });
   bindSwitch('chat-time', () => getState().appPrefs.chatTimestamps, (state, on) => { state.appPrefs.chatTimestamps = on; });
+  setupMentor();
   const renderCount = () => {
     const count = chatMessageCount();
     $('#chat-count').textContent = count ? `${count} message${count === 1 ? '' : 's'} saved in this browser.` : 'No saved messages.';
@@ -400,4 +401,30 @@ async function setupAccount() {
   } catch {
     guest('Account details could not be loaded. Your local data is safe.');
   }
+}
+
+// Meridian as a mentor: reply style, memory on/off, what it may see, what it remembers, your corrections.
+function setupMentor() {
+  const style = $('#ai-style');
+  if (!style) return;
+  style.value = getState().appPrefs.aiStyle || 'balanced';
+  style.addEventListener('change', () => save(state => { state.appPrefs.aiStyle = style.value; }, 'Reply style saved'));
+  bindSwitch('ai-memory', () => getState().appPrefs.aiMemory !== false, (state, on) => { state.appPrefs.aiMemory = on; }, on => (on ? 'Meridian can remember things' : 'Meridian won’t save new memories'));
+  document.querySelectorAll('#ai-access input').forEach(input => {
+    input.checked = getState().appPrefs.aiAccess?.[input.value] !== false;
+    input.addEventListener('change', () => save(state => { state.appPrefs.aiAccess = { ...state.appPrefs.aiAccess, [input.value]: input.checked }; }, 'Saved'));
+  });
+  const list = $('#ai-memories');
+  const renderMemories = () => {
+    const facts = getState().studyMemory;
+    list.replaceChildren(...(facts.length ? facts.map(fact => {
+      const forget = h('button', { type: 'button', class: 'link-btn', 'aria-label': `Forget: ${fact.text}` }, 'Forget');
+      forget.addEventListener('click', () => { save(state => { state.studyMemory = state.studyMemory.filter(item => item.id !== fact.id); }, 'Forgotten'); renderMemories(); });
+      return h('li', {}, h('span', {}, fact.text), forget);
+    }) : [h('li', { class: 'field-note' }, 'Nothing yet.')]));
+  };
+  renderMemories();
+  const corrections = () => { const count = getState().meridianCorrections.length; $('#ai-corrections-clear').disabled = !count; if (count) $('#ai-corrections').textContent = `${count} correction${count === 1 ? '' : 's'} saved. Meridian takes them into account (it still checks facts).`; };
+  corrections();
+  $('#ai-corrections-clear').addEventListener('click', () => { save(state => { state.meridianCorrections = []; }, 'Corrections cleared'); $('#ai-corrections').textContent = 'Cleared.'; corrections(); });
 }

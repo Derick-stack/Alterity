@@ -711,3 +711,56 @@ test('year in review counts one year only', () => {
   assert.equal(review.yearReview(state, 2025).activeDays, 1);
   assert.deepEqual(review.reviewYears(state, '2026-12-22').slice(0, 2), [2026, 2025]);
 });
+
+test('Meridian commands: understood on the device, proposed for review', async () => {
+  const { parseCommand, parseDay, parseTime } = await import(new URL('js/commands.js', root));
+  const now = new Date(2027, 2, 10, 9, 0); // Wednesday 10 March 2027
+  assert.equal(parseDay('tomorrow', now), '2027-03-11');
+  assert.equal(parseDay('on friday', now), '2027-03-12');
+  assert.equal(parseDay('wednesday', now), '2027-03-17', 'a weekday name means the next one, not today');
+  assert.equal(parseTime('at 4pm'), '16:00');
+  assert.equal(parseTime('at 4'), '16:00', 'bare small hours are afternoon');
+  assert.equal(parseTime('7:30 am'), '07:30');
+  assert.equal(parseTime('for tomorrow'), '');
+
+  const study = parseCommand('Create a physics study session for tomorrow at 4pm', now);
+  assert.equal(study.kind, 'event');
+  assert.match(study.summary, /Physics study/);
+  const before = store.getState().calendarEvents.length;
+  assert.equal(store.getState().calendarEvents.length, before, 'nothing is added before you confirm');
+  study.apply();
+  const added = store.getState().calendarEvents[0];
+  assert.deepEqual([added.title, added.date, added.time], ['Physics study', '2027-03-11', '16:00']);
+
+  const goal = parseCommand('Add learning electrical circuits to my goals', now);
+  assert.equal(goal.kind, 'goal');
+  goal.apply();
+  assert.ok(store.getState().goals.some(item => item.title === 'Learning electrical circuits' && !item.done));
+  const shown = parseCommand('Show me the projects I haven’t finished', now);
+  assert.equal(shown.kind, 'show');
+  assert.match(shown.text, /Learning electrical circuits/);
+  assert.equal(parseCommand('Add a habit: read 10 pages', now).kind, 'habit');
+  assert.equal(parseCommand('How do circuits work?', now), null, 'questions go to Meridian, not commands');
+  assert.equal(parseCommand('I want to add more protein to my diet', now), null);
+});
+
+test('Meridian context: respects what it may see, never sends faith journals', async () => {
+  const { mentorContext, describeContext, buildContext } = await import(new URL('js/nadir.js', root));
+  store.update(state => {
+    state.onboarding.startedAt = Date.now() - 40 * 864e5;
+    state.journal = [{ text: 'secret prayer about my family' }];
+    state.appPrefs.aiStyle = 'short';
+    state.studyMemory = [{ id: 'm1', text: 'Wants to study electrical engineering', at: 1 }];
+  });
+  const text = describeContext(buildContext());
+  assert.match(text, /Day 4\d with Alterity \(help them reflect/);
+  assert.match(text, /Learning electrical circuits/);
+  assert.match(text, /Wants to study electrical engineering/);
+  assert.match(text, /Reply style: Keep replies short/);
+  assert.doesNotMatch(text, /secret prayer/);
+  store.update(state => { state.appPrefs.aiAccess = { ...state.appPrefs.aiAccess, goals: false, progress: false }; state.appPrefs.aiMemory = false; });
+  const limited = describeContext(buildContext());
+  assert.doesNotMatch(limited, /Learning electrical circuits|Habits done today|electrical engineering/);
+  assert.equal(mentorContext().openGoals.length, 0);
+  store.update(state => { state.appPrefs.aiAccess = { goals: true, progress: true, study: true, workouts: true, calendar: true }; state.appPrefs.aiMemory = true; });
+});
