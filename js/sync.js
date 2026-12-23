@@ -7,6 +7,16 @@ let syncTimer = 0;
 let unsubscribe = null;
 let lastSyncSignature = '';
 let stopRefresh = null;
+let retryDelay = 15_000;
+
+// ---------- Sync status, shown on the account chip and the Account page ----------
+// state: 'off' (signed out or not syncing), 'syncing', 'ok' or 'error'. "at" is the last good sync.
+let status = { state: 'off', at: '', message: '' };
+export const syncStatus = () => ({ ...status, at: status.at || getState().accountSync?.lastSyncedAt || '' });
+function setStatus(state, message = '') {
+  status = { state, message, at: state === 'ok' ? new Date().toISOString() : status.at };
+  if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('sync-status', { detail: syncStatus() }));
+}
 
 async function getClient() {
   if (!supabaseConfigured) return null;
@@ -17,12 +27,14 @@ async function getClient() {
 export function hasGuestData(state = getState()) {
   const builtInHabits = ['workout', 'scripture', 'water', 'focus'];
   const customizedHabits = state.habitDefinitions.some(habit => !builtInHabits.includes(habit.id) || habit.archived || habit.schedule?.type !== 'daily');
-  return Boolean(state.name || state.xp || state.plant || state.onboarding.completed || customizedHabits || Object.keys(state.habitLogs).length || Object.keys(state.habits).length || state.calendarEvents.length || state.workoutSessions.length || state.workoutRoutines.some(routine => !routine.programId) || state.journal.length || state.prayerEntries.length || state.prayerRequests.length || state.scriptureCards.length || state.gratitude.length || state.focusSessions.length || state.focusTasks.length || state.studyNotes.length || Object.keys(state.studyCards).length || state.goals.length || state.miles.length || state.vision.length || state.workoutPosts.length || Object.keys(state.water).length || Object.keys(state.prayer).length);
+  // Finishing the welcome steps alone isn't worth asking about: a fresh device just loads the account.
+  return Boolean(state.name || state.xp || state.plant || customizedHabits || Object.keys(state.habitLogs).length || Object.keys(state.habits).length || state.calendarEvents.length || state.workoutSessions.length || state.workoutRoutines.some(routine => !routine.programId) || state.journal.length || state.prayerEntries.length || state.prayerRequests.length || state.scriptureCards.length || state.gratitude.length || state.focusSessions.length || state.focusTasks.length || state.studyNotes.length || Object.keys(state.studyCards).length || state.goals.length || state.miles.length || state.vision.length || state.workoutPosts.length || Object.keys(state.water).length || Object.keys(state.prayer).length);
 }
 
 export async function syncOnSignIn(user, confirmDialog, toast) {
   const client = await getClient();
   if (!client || !user) return { ok: false, reason: 'not-configured' };
+  setStatus('syncing');
   let state = getState();
   let sync = state.accountSync || {};
   if (sync.migratedUserId && sync.migratedUserId !== user.id) {
@@ -32,34 +44,47 @@ export async function syncOnSignIn(user, confirmDialog, toast) {
       confirmLabel: 'Switch account',
       danger: true
     });
-    if (!confirmed) return { ok: false, reason: 'declined', accountSwitch: true };
+    if (!confirmed) { setStatus('off'); return { ok: false, reason: 'declined', accountSwitch: true }; }
     clearData();
     state = getState();
     sync = state.accountSync;
   }
   if (sync.migratedUserId !== user.id && hasGuestData(state)) {
-    const confirmed = await confirmDialog({
-      title: 'Sync this browser’s guest data?',
-      message: 'Habits, plans, workout history, calendar items, notes, and settings from this browser will be copied to your account. No passwords are included. Existing account rows with matching IDs may be updated.',
-      confirmLabel: 'Sync guest data'
+    const combine = await confirmDialog({
+      title: 'This device has its own data',
+      message: 'Things you did here before signing in (habits, workouts, notes, plans and settings) can be added to your account, so they show on your other devices too. No passwords are included.',
+      confirmLabel: 'Combine with my account'
     });
-    if (!confirmed) return { ok: false, reason: 'declined' };
+    if (!combine) {
+      const replace = await confirmDialog({
+        title: 'Use your account only?',
+        message: 'This device will load your account, and what was done here before signing in is removed from this device. Export it first in Settings if you need it. Cancel signs you out, and this device stays a guest.',
+        confirmLabel: 'Use my account only',
+        danger: true
+      });
+      if (!replace) { setStatus('off'); return { ok: false, reason: 'declined' }; }
+      clearData();
+      state = getState();
+    }
+  }
+  if (sync.migratedUserId !== user.id && hasGuestData(state)) {
     // Read the account first so guest data is added to it rather than replacing its settings.
     const existing = await downloadState(client);
-    if (!existing.ok) { toast(`Could not sync guest data: ${existing.message}`); return existing; }
+    if (!existing.ok) { toast(`Could not sync guest data: ${existing.message}`); setStatus('error', existing.message); return existing; }
     const merged = withAccountSettings(getState(), existing.data);
     const result = await uploadState(client, user.id, merged, false);
-    if (!result.ok) { toast(`Could not sync guest data: ${result.message}`); return result; }
+    if (!result.ok) { toast(`Could not sync guest data: ${result.message}`); setStatus('error', result.message); return result; }
     update(draft => { draft.accountSync = { migratedUserId: user.id, lastSyncedAt: new Date().toISOString(), snapshotHash: syncSignature(draft), syncedKeys: rowKeys(user.id, merged) }; });
   } else if (sync.migratedUserId === user.id && sync.snapshotHash && sync.snapshotHash !== syncSignature(state)) {
     const result = await uploadState(client, user.id, state, true);
-    if (!result.ok) { toast(`Could not sync local changes: ${result.message}`); return result; }
+    if (!result.ok) { toast(`Could not sync local changes: ${result.message}`); setStatus('error', result.message); return result; }
     update(draft => { draft.accountSync = { migratedUserId: user.id, lastSyncedAt: new Date().toISOString(), snapshotHash: syncSignature(draft), syncedKeys: rowKeys(user.id, state) }; });
   }
   const downloaded = await downloadState(client);
-  if (!downloaded.ok) { toast(`Cloud sync could not load: ${downloaded.message}`); return downloaded; }
+  if (!downloaded.ok) { toast(`Cloud sync could not load: ${downloaded.message}`); setStatus('error', downloaded.message); return downloaded; }
   if (downloaded.data) mergeCloudState(downloaded.data, user.id);
   await startAutoSync(user.id, client, toast);
+  setStatus('ok');
   return { ok: true };
 }
 
@@ -76,6 +101,7 @@ async function startAutoSync(userId, client, toast) {
 }
 
 export function stopAutoSync() {
+  setStatus('off');
   unsubscribe?.();
   unsubscribe = null;
   window.clearTimeout(syncTimer);
@@ -113,21 +139,24 @@ export async function refreshFromCloud(userId, client, toast, { resumed = false 
       const snapshot = getState();
       const signature = syncSignature(snapshot);
       const sent = await uploadState(client, userId, snapshot, true);
-      if (!sent.ok) return sent;
+      if (!sent.ok) { setStatus('error', sent.message); return sent; }
       lastSyncSignature = signature;
       update(state => { state.accountSync = { ...state.accountSync, lastSyncedAt: new Date().toISOString(), snapshotHash: signature, syncedKeys: rowKeys(userId, snapshot) }; });
     }
     const before = syncSignature(getState());
     const downloaded = await downloadState(client);
-    if (!downloaded.ok || !downloaded.data) return downloaded;
+    if (!downloaded.ok) { setStatus('error', downloaded.message); return downloaded; }
+    if (!downloaded.data) { setStatus('ok'); return downloaded; }
     // Something changed here while downloading: send that first, then check again next time.
     if (syncSignature(getState()) !== before) { queueSync(userId, client, toast); return { ok: false, reason: 'changed' }; }
     mergeCloudState(downloaded.data, userId);
     lastSyncSignature = syncSignature(getState());
     const changed = lastSyncSignature !== before;
     if (changed) showRemoteChanges(toast, resumed);
+    setStatus('ok');
     return { ok: true, changed };
   } catch (error) {
+    setStatus('error', error instanceof Error ? error.message : 'Refresh failed');
     return { ok: false, message: error instanceof Error ? error.message : 'Refresh failed' };
   } finally {
     refreshing = false;
@@ -165,8 +194,19 @@ function queueSync(userId, client, toast) {
   syncTimer = window.setTimeout(async () => {
     const snapshot = getState();
     const signature = syncSignature(snapshot);
+    setStatus('syncing');
     const result = await uploadState(client, userId, snapshot, true);
-    if (!result.ok) { toast(`Cloud sync paused: ${result.message}`); return; }
+    if (!result.ok) {
+      // Don't give up: try again with growing gaps (15 s up to 5 min), and when the connection returns.
+      if (status.state !== 'error') toast(`Couldn’t sync right now: ${result.message}. It will keep trying.`);
+      setStatus('error', result.message);
+      window.clearTimeout(syncTimer);
+      syncTimer = window.setTimeout(() => queueSync(userId, client, toast), retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 300_000);
+      return;
+    }
+    retryDelay = 15_000;
+    setStatus('ok');
     lastSyncSignature = signature;
     update(state => { state.accountSync = { ...state.accountSync, lastSyncedAt: new Date().toISOString(), snapshotHash: signature, syncedKeys: rowKeys(userId, snapshot) }; });
     if (syncSignature(getState()) !== lastSyncSignature) queueSync(userId, client, toast);
@@ -182,7 +222,7 @@ function buildRows(userId, state) {
   const base = { user_id: userId };
   return {
     profiles: [{ ...base, display_name: state.name, avatar: state.avatar || '' }],
-    settings: [{ ...base, data: { name: state.name, xp: state.xp, theme: state.theme, light: state.light, appPrefs: state.appPrefs, reminders: state.reminders, focusPrefs: state.focusPrefs, workoutPrefs: state.workoutPrefs, workoutExperience: state.workoutExperience, workoutDays: state.workoutDays, profileGoals: state.profileGoals, starterHabits: state.starterHabits, onboarding: state.onboarding, firstWeek: state.firstWeek, habitXP: state.habitXP, focusXP: state.focusXP, habitFreezeWeeks: state.habitFreezeWeeks, habits: state.habits, custom: state.custom, devotionalRead: state.devotionalRead, chal: state.chal, plant: state.plant, workoutLogs: state.workoutLogs, miles: state.miles, vision: state.vision, faithPlan: state.faithPlan, worshipSeries: state.worshipSeries, studyNotes: state.studyNotes, studyNotebooks: state.studyNotebooks, studyCards: state.studyCards, studyExams: state.studyExams, dailyPicks: state.dailyPicks, dailyChecks: state.dailyChecks, studyDays: state.studyDays, dailyDone: state.dailyDone, biblePlan: state.biblePlan, restDay: state.restDay, hiddenSections: state.hiddenSections, studyTests: state.studyTests, studyMissed: state.studyMissed, studyGrades: state.studyGrades, floorLogs: state.floorLogs, studyWeights: state.studyWeights, studyPrefs: state.studyPrefs, studyMemory: state.studyMemory, musicPlaylists: state.musicPlaylists, musicPrefs: state.musicPrefs, futureLetters: state.futureLetters } }],
+    settings: [{ ...base, data: { name: state.name, xp: state.xp, theme: state.theme, light: state.light, appPrefs: state.appPrefs, reminders: state.reminders, focusPrefs: state.focusPrefs, workoutPrefs: state.workoutPrefs, workoutExperience: state.workoutExperience, workoutDays: state.workoutDays, profileGoals: state.profileGoals, starterHabits: state.starterHabits, onboarding: state.onboarding, firstWeek: state.firstWeek, habitXP: state.habitXP, focusXP: state.focusXP, habitFreezeWeeks: state.habitFreezeWeeks, habits: state.habits, custom: state.custom, devotionalRead: state.devotionalRead, chal: state.chal, plant: state.plant, workoutLogs: state.workoutLogs, miles: state.miles, vision: state.vision, faithPlan: state.faithPlan, worshipSeries: state.worshipSeries, studyNotes: state.studyNotes, studyNotebooks: state.studyNotebooks, studyCards: state.studyCards, studyExams: state.studyExams, dailyPicks: state.dailyPicks, dailyChecks: state.dailyChecks, studyDays: state.studyDays, dailyDone: state.dailyDone, biblePlan: state.biblePlan, restDay: state.restDay, hiddenSections: state.hiddenSections, studyTests: state.studyTests, studyMissed: state.studyMissed, studyGrades: state.studyGrades, floorLogs: state.floorLogs, studyWeights: state.studyWeights, studyPrefs: state.studyPrefs, studyMemory: state.studyMemory, musicPlaylists: state.musicPlaylists, musicPrefs: state.musicPrefs, futureLetters: state.futureLetters, tomorrowPlan: state.tomorrowPlan, buildProfile: state.buildProfile } }],
     habits: state.habitDefinitions.map(habit => ({ ...base, habit_id: habit.id, title: habit.title, schedule: habit.schedule, archived: habit.archived, sort_order: habit.order })),
     habit_logs: Object.entries(state.habitLogs).flatMap(([date, logs]) => Object.entries(logs).map(([habitId, log]) => ({ ...base, habit_id: habitId, log_date: date, status: log.status, note: log.note || '', frozen: Boolean(log.freeze), updated_at: toTimestamp(log.updatedAt) }))),
     workouts: state.workoutRoutines.map(routine => ({ ...base, routine_id: routine.id, title: routine.title, schedule_days: routine.days, data: routine })),
@@ -474,7 +514,9 @@ function mergeCloudState(cloud, userId) {
       studyMemory: settings.studyMemory ?? state.studyMemory,
       musicPlaylists: settings.musicPlaylists ?? state.musicPlaylists,
       musicPrefs: settings.musicPrefs ?? state.musicPrefs,
-      futureLetters: settings.futureLetters ?? state.futureLetters
+      futureLetters: settings.futureLetters ?? state.futureLetters,
+      tomorrowPlan: settings.tomorrowPlan ?? state.tomorrowPlan,
+      buildProfile: settings.buildProfile ?? state.buildProfile
     });
     state.workoutRoutines = cloud.workouts.map(row => row.data);
     state.workoutSessions = cloud.workout_sessions.map(row => row.data);

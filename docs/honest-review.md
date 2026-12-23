@@ -43,7 +43,7 @@ December 2026. Measured on a 390×844 phone viewport with Playwright, not guesse
 
 - **Good:** strict CSP, Supabase JS bundled into the site instead of loaded from a CDN, row-level security in the schema, no trackers, an account deletion flow, and honest privacy copy.
 - **Risk:** for guests, data lives only in localStorage. Clear the browser, switch phones, or let Safari evict storage for a site you haven't opened in about 7 days, and every streak is gone. Nothing warned people about this. **Fixed:** after 3 days of logging, Home shows a "Back up or sync" reminder. It's hidden for signed-in accounts, quiet for 30 days after an export, and snoozes for 14 days on "Not now".
-- **Still open:** the privacy contact is the placeholder privacy@example.com, and the legal pages need a lawyer's review before you collect real users' data.
+- **Still open:** there is no contact email; privacy requests are self-serve (export, edit, delete) or go through the anonymous Report a problem form. The legal pages need a lawyer’s review before you collect real users’ data.
 - The Supabase anon key in `js/config.js` is meant to be public. That's fine *only* while row-level security stays on for every table.
 
 ## 8. SEO / growth marketer

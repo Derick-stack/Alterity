@@ -41,6 +41,17 @@ export async function initAccount() {
       if (!error) toast('Password updated.');
     });
     $('#sync-now').addEventListener('click', syncNow);
+    // What this device last did: synced when, or what went wrong.
+    const syncLine = ({ state, at, message }) => {
+      const line = $('#sync-line');
+      if (!line) return;
+      line.dataset.sync = state;
+      line.textContent = state === 'error' ? `Not synced: ${message || 'it will keep trying'}. Tap Sync now to try again.`
+        : state === 'syncing' ? 'Syncing…'
+        : at ? `This device last synced ${new Date(at).toLocaleString()}.` : 'This device hasn’t synced yet.';
+    };
+    document.addEventListener('sync-status', event => syncLine(event.detail));
+    void import('../sync.js').then(module => syncLine(module.syncStatus()));
     $('#delete-account').addEventListener('click', deleteAccount);
     bindExport();
     if (new URLSearchParams(location.search).get('delete') === '1') {

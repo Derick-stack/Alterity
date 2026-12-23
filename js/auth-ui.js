@@ -2,6 +2,7 @@ import { mayHaveSession, supabaseConfigured } from './config.js';
 import { $, h, toast } from './ui.js';
 
 let currentUser = null;
+let showSync = null;
 let client = null;
 const syncingUsers = new Set();
 const loadedUsers = new Set();
@@ -12,7 +13,9 @@ export async function initAuthHeader() {
   const area = h('div', { id: 'auth-controls', class: 'auth-controls', 'aria-live': 'polite' });
   bar.append(area);
   // Other modules (save toasts, Meridian) read this to say where data goes.
-  const renderGuest = () => { delete document.documentElement.dataset.account; area.replaceChildren(h('a', { class: 'btn auth-link', href: 'login.html' }, 'Sign in / Sync')); };
+  // notice: only once we know this device really is signed out (not while the session is still loading).
+  const renderGuest = (notice = false) => { delete document.documentElement.dataset.account; showSync = null; area.replaceChildren(h('a', { class: 'btn auth-link', href: 'login.html' }, 'Sign in / Sync')); if (notice) standaloneNotice(); };
+  document.addEventListener('sync-status', event => showSync?.(event.detail));
   const renderSignedIn = user => {
     currentUser = user;
     document.documentElement.dataset.account = 'signed-in';
@@ -23,15 +26,27 @@ export async function initAuthHeader() {
       const { error } = await client.auth.signOut();
       if (error) toast(error.message); else { currentUser = null; renderGuest(); void import('./sync.js').then(module => module.stopAutoSync()); toast('Signed out. Guest mode remains available.'); }
     });
-    area.replaceChildren(h('a', { class: 'account-chip', href: 'account.html' }, h('span', { class: 'avatar-initial', 'aria-hidden': 'true' }, initial), h('span', {}, name)), signout);
+    const dot = h('span', { class: 'sync-dot', 'data-sync': 'syncing', 'aria-hidden': 'true' });
+    const said = h('span', { class: 'sr' }, '');
+    const chip = h('a', { class: 'account-chip', href: 'account.html' }, h('span', { class: 'avatar-initial', 'aria-hidden': 'true' }, initial, dot), h('span', {}, name), said);
+    const show = ({ state, at, message }) => {
+      dot.dataset.sync = state;
+      const text = state === 'ok' ? `Synced${at ? ` ${timeAgo(at)}` : ''}` : state === 'error' ? `Not synced: ${message || 'trying again'}` : state === 'syncing' ? 'Syncing…' : 'Not syncing';
+      chip.title = text;
+      said.textContent = `, ${text}`;
+    };
+    showSync = show;
+    void import('./sync.js').then(module => showSync?.(module.syncStatus()));
+    area.replaceChildren(chip, signout);
+    document.querySelector('.standalone-signin')?.remove();
   };
   renderGuest();
-  if (!supabaseConfigured || !mayHaveSession()) return;
+  if (!supabaseConfigured || !mayHaveSession()) { renderGuest(supabaseConfigured); return; }
   try {
     const auth = await import('./auth.js');
     client = auth.supabase;
     const { data: { session } } = await client.auth.getSession();
-    if (session?.user) { renderSignedIn(session.user); void migrateOrLoad(session.user); }
+    if (session?.user) { renderSignedIn(session.user); void migrateOrLoad(session.user); } else renderGuest(true);
     client.auth.onAuthStateChange((event, nextSession) => {
       currentUser = nextSession?.user || null;
       if (currentUser) {
@@ -39,7 +54,7 @@ export async function initAuthHeader() {
         // Token refreshes and profile updates fire this too; only a real sign-in needs a full sync.
         if (event === 'SIGNED_IN') window.setTimeout(() => { void migrateOrLoad(currentUser); }, 0);
       }
-      else { loadedUsers.clear(); renderGuest(); void import('./sync.js').then(module => module.stopAutoSync()); }
+      else { loadedUsers.clear(); renderGuest(true); void import('./sync.js').then(module => module.stopAutoSync()); }
     });
   } catch {
     area.replaceChildren(h('a', { class: 'btn auth-link', href: 'login.html' }, 'Sign in / Sync'));
@@ -57,7 +72,9 @@ async function migrateOrLoad(user) {
     if (result.ok) loadedUsers.add(user.id);
     if (result.reason === 'declined') {
       sessionStorage.setItem('lassitude-sync-declined', user.id);
-      if (result.accountSwitch) await client?.auth.signOut();
+      // Never stay "signed in" while nothing syncs: a no means this device stays a guest.
+      await client?.auth.signOut();
+      toast('Signed out. This device stays a guest, and nothing was synced.');
       return;
     }
   } catch {
@@ -65,6 +82,30 @@ async function migrateOrLoad(user) {
   } finally {
     syncingUsers.delete(user.id);
   }
+}
+
+/** "2 min ago" style. */
+export function timeAgo(iso, now = Date.now()) {
+  const seconds = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
+  if (!Number.isFinite(seconds)) return '';
+  if (seconds < 45) return 'just now';
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
+  if (seconds < 86400) return `${Math.round(seconds / 3600)} h ago`;
+  return `${Math.round(seconds / 86400)} days ago`;
+}
+
+// On iPhone, a site added to the home screen gets its own storage, separate from Safari, so it starts
+// signed out even when Safari is signed in. Say so, once per launch, until it's signed in or dismissed.
+function standaloneNotice() {
+  const standalone = navigator.standalone === true || matchMedia?.('(display-mode: standalone)').matches;
+  if (!standalone || !supabaseConfigured || document.querySelector('.standalone-signin')) return;
+  if (localStorage.getItem('alterity-standalone-notice') === 'dismissed' || location.pathname.endsWith('login.html')) return;
+  const close = h('button', { type: 'button', class: 'x', 'aria-label': 'Dismiss' }, '×');
+  const notice = h('aside', { class: 'card standalone-signin', role: 'note' },
+    h('p', {}, h('strong', {}, 'This app is signed out. '), 'The home-screen app keeps its own data, separate from your browser, so sign in here once to sync with your other devices.'),
+    h('div', { class: 'standalone-actions' }, h('a', { class: 'btn', href: 'login.html' }, 'Sign in'), close));
+  close.addEventListener('click', () => { localStorage.setItem('alterity-standalone-notice', 'dismissed'); notice.remove(); });
+  document.querySelector('main')?.prepend(notice);
 }
 
 export function getSignedInUser() {

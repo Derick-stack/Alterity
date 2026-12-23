@@ -250,6 +250,11 @@ export function mountShell() {
   subscribe(renderStats);
 }
 
+// In-text "Report a problem" buttons (privacy and terms pages) open the same form as the footer one.
+if (typeof document !== 'undefined') document.addEventListener('click', event => {
+  if (event.target.closest?.('[data-open-report]')) void import('./report.js').then(module => module.openReport());
+});
+
 function reportButton() {
   const button = h('button', { type: 'button', class: 'link-btn footer-report' }, 'Report a problem');
   button.addEventListener('click', () => { void import('./report.js').then(module => module.openReport()); });
