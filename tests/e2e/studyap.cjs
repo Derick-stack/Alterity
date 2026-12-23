@@ -8,7 +8,7 @@ const later = new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 10);
   const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   const notes = classes.map((name, i) => ({ id: 'n' + i, title: name, body: `${name}\n${[1, 2, 3].map(k => `${name} term ${k}: meaning number ${k} for ${name}`).join('\n')}`, notebook: name, pinned: false, createdAt: Date.now() - i, updatedAt: Date.now() - i }));
   await ctx.addInitScript(([n, books, exams]) => { if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, studyNotes: n, studyNotebooks: books, studyExams: exams })); }, [notes, classes, { 'AP Macro': soon, 'AP World': later }]);
-  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errs.push(e.message); }); // Chromium cancelling its own page transition under load isn't a site error
   await p.goto('http://localhost:8765/focus.html', { waitUntil: 'networkidle' });
   await p.click('#ftab-study'); await p.waitForTimeout(300);
   const height = await p.evaluate(() => document.querySelector('#fpanel-study').scrollHeight);

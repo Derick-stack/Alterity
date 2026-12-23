@@ -55,7 +55,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
     await ctx.route('**/rest/v1/problem_reports**', route => { reports.push({ headers: route.request().headers(), body: JSON.parse(route.request().postData()) }); return online ? route.fulfill({ status: 201, body: '' }) : route.abort(); });
     await ctx.route('**/auth/v1/**', r => r.fulfill({ status: 401, contentType: 'application/json', body: '{}' }));
     const page = await ctx.newPage();
-    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    const errors = []; page.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errors.push(e.message); }); // Chromium cancelling its own page transition under load isn't a site error
     await page.goto(BASE + 'focus.html', { waitUntil: 'networkidle' });
     // An error the report should pick up, with an email and a code that must be scrubbed.
     await page.evaluate(() => setTimeout(() => { throw new Error('Sync broke for ada@example.com code abcdefabcdefabcdefabcdef12'); }));

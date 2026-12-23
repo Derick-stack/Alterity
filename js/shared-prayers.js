@@ -2,7 +2,8 @@
 // a request answered later. Your private prayer list on this page never leaves this device.
 import { supabaseConfigured } from './config.js';
 import { socialLocked } from './store.js';
-import { $, h, confirmDialog, toast } from './ui.js';
+import { $, h, confirmDialog, toast, skeleton } from './ui.js';
+import { disableWithReason, heartPop } from './interactions.js';
 import { blockedPeople, displayName, reportContent, setBlocked, socialSession } from './social.js';
 
 export const MAX_OPEN = 10;
@@ -30,7 +31,9 @@ export function mountSharedPrayers() {
     const text = h('textarea', { id: 'shared-body', rows: '2', maxlength: '200', required: '', placeholder: 'e.g. Pray for my exam on Friday' });
     const audience = h('select', { id: 'shared-audience' }, h('option', { value: '' }, 'My partners'), ...groups.map(group => h('option', { value: group.id }, group.name)));
     const open = prayers.filter(item => item.owner === me && !item.answered).length;
-    const send = h('button', { ...(open >= MAX_OPEN ? { disabled: '' } : {}) }, 'Share request');
+    const send = h('button', {}, 'Share request');
+    // Gray, but it says why when tapped.
+    if (open >= MAX_OPEN) disableWithReason(send, `You have ${MAX_OPEN} open requests. Mark one answered to share another.`);
     const form = h('form', { class: 'shared-form' },
       h('label', { for: 'shared-body' }, 'Request'), text,
       h('label', { for: 'shared-audience' }, 'Share with'), audience, send,
@@ -66,7 +69,7 @@ export function mountSharedPrayers() {
         actions.push(remove);
       } else if (!item.answered) {
         const pray = h('button', { type: 'button', class: 'ghost small', 'aria-pressed': String(iPray) }, iPray ? '🙏 Praying ✓' : '🙏 Praying');
-        pray.addEventListener('click', () => togglePraying(item, iPray));
+        pray.addEventListener('click', () => { if (!iPray) heartPop(pray); togglePraying(item, iPray); });
         actions.push(pray);
       }
       if (!mine) {
@@ -144,6 +147,6 @@ export function mountSharedPrayers() {
   void socialSession().then(async current => {
     session = current;
     render();
-    if (session) await load();
+    if (session) { body.replaceChildren(skeleton(3, 'Loading shared requests')); await load(); }
   });
 }

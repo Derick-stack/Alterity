@@ -2,6 +2,8 @@ import { getDayKey, getState, subscribe } from './store.js';
 import { initMesh } from './mesh.js';
 import { initPageTransitions, initReveal } from './motion.js';
 import { brandContents } from './brand.js';
+import { mountDock } from './dock.js';
+import { initInteractions, revealTheme } from './interactions.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -48,7 +50,9 @@ const iconPaths = {
   faith: 'M12 3v18m-7-11h14m-12-4h10',
   study: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Zm0 15A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5ZM9 7h7m-7 4h5',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
-  menu: 'M4 6h16M4 12h16M4 18h16'
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm9 16-4.2-4.2',
+  account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 9a7 7 0 0 1 14 0'
 };
 
 export function icon(name) {
@@ -235,9 +239,11 @@ export function mountShell() {
     };
     markTabs();
     addEventListener('hashchange', markTabs);
-    document.body.append(h('nav', { class: 'tabbar', 'aria-label': 'Quick navigation' }, tabLinks, more));
+    const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Quick navigation' }, tabLinks, more);
+    mountDock({ tabbar, tabLinks, tabs, more, header, pages: [...primaryItems, ...secondaryItems, ['account.html', 'Account', 'account']] });
     document.body.append(h('footer', {}, h('a', { href: 'settings.html#data' }, 'Your data: export, restore & sync'), ' · ', h('a', { href: 'privacy.html' }, 'Privacy'), ' · ', h('a', { href: 'terms.html' }, 'Terms'), ' · ', reportButton()));
   }
+  initInteractions();
   document.addEventListener('keydown', handleEnterToSubmit);
   labelSaveShortcuts();
   initFolds();
@@ -248,6 +254,33 @@ export function mountShell() {
   requestAnimationFrame(initReveal);
   renderStats();
   subscribe(renderStats);
+}
+
+/** Grey placeholder rows that shimmer while something loads, shaped like the content that is coming. */
+export function skeleton(rows = 3, label = 'Loading') {
+  return h('div', { class: 'skeleton', role: 'status', 'aria-label': label }, Array.from({ length: rows }, (_, index) => h('span', { class: 'skeleton-line', style: `--w:${[92, 74, 84, 60][index % 4]}%` })));
+}
+
+// A double tap never does a thing twice: a second submit of the same form with the same values within
+// 600 ms (a double tap, or Enter pressed twice) is ignored, and so is a second press of a [data-once]
+// button. Entering something different, or the same thing again later, works as normal.
+if (typeof document !== 'undefined') {
+  const last = new WeakMap();
+  const tooSoon = (target, key) => {
+    const now = Date.now();
+    const before = last.get(target);
+    last.set(target, { at: now, key });
+    return Boolean(before) && before.key === key && now - before.at < 600;
+  };
+  document.addEventListener('click', event => {
+    const button = event.target.closest?.('[data-once]');
+    if (button && tooSoon(button, '')) { event.preventDefault(); event.stopImmediatePropagation(); }
+  }, true);
+  document.addEventListener('submit', event => {
+    const form = event.target;
+    const key = [...form.elements].map(field => `${field.name || field.id}=${field.type === 'checkbox' || field.type === 'radio' ? field.checked : field.value}`).join('&');
+    if (tooSoon(form, key)) { event.preventDefault(); event.stopImmediatePropagation(); }
+  }, true);
 }
 
 // In-text "Report a problem" buttons (privacy and terms pages) open the same form as the footer one.
@@ -323,9 +356,15 @@ export function confirmDialog({ title, message, confirmLabel = 'Continue', dange
 const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)');
 let followingSystem = false;
 
-export function applyTheme(state = getState()) {
-  const prefs = state.appPrefs;
+export function applyTheme(state = getState(), { instant = false } = {}) {
   const root = document.documentElement;
+  const prefs = state.appPrefs;
+  const mode = prefs.mode === 'system' ? (systemDark?.matches ?? true ? 'dark' : 'light') : prefs.mode === 'dark' ? 'dark' : 'light';
+  // A change of light/dark or colour theme (not the first paint) spreads out from where you tapped.
+  if (!instant && root.dataset.mode && (root.dataset.mode !== mode || root.dataset.theme !== state.theme)) {
+    revealTheme(() => applyTheme(state, { instant: true }));
+    return;
+  }
   const dark = prefs.mode === 'system' ? systemDark?.matches ?? true : prefs.mode === 'dark';
   root.dataset.theme = state.theme;
   root.dataset.mode = dark ? 'dark' : 'light';

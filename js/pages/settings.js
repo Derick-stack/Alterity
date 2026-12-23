@@ -2,6 +2,7 @@ import { HIDEABLE, THEMES, clearData, exportData, getState, restoreData, update,
 import { mayHaveSession, supabaseConfigured } from '../config.js';
 import { chatMessageCount, chatTranscript, clearChatHistory } from '../nadir.js';
 import { $, $$, applyTheme, confirmDialog, h, toast } from '../ui.js';
+import { slideToConfirm } from '../interactions.js';
 import { TRACKS, trackOf } from '../daily-three.js';
 import { disablePush, enablePush } from '../push.js';
 
@@ -354,7 +355,7 @@ function setupData() {
   $('#clear').addEventListener('click', async () => {
     const first = await confirmDialog({ title: 'Delete all data on this device?', message: 'Habits, logs, journal entries, workouts and settings will be removed from this browser.', confirmLabel: 'Continue', danger: true });
     if (!first) return;
-    const second = await confirmDialog({ title: 'Are you sure?', message: 'Export a backup first if you might want this later. You’ll have 5 seconds to undo.', confirmLabel: 'Delete everything', danger: true });
+    const second = await slideToConfirm({ title: 'Delete everything?', message: 'Export a backup first if you might want this later. You’ll have 5 seconds to undo.', label: 'Slide to delete everything' });
     if (!second) return;
     const previous = clearData();
     clearChatHistory();

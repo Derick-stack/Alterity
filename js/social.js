@@ -48,7 +48,7 @@ export function showLinkDialog({ title, intro, href, note, shareText, h }) {
     h('label', { for: 'share-link' }, 'Link'), input, status,
     h('div', { class: 'dialog-actions' }, ...[close, share, copy].filter(Boolean)));
   copy.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(href); status.textContent = 'Copied. Paste it in a text or group chat.'; copy.textContent = 'Copied ✓'; }
+    try { await navigator.clipboard.writeText(href); status.textContent = 'Copied. Paste it in a text or group chat.'; copy.textContent = '✓ Copied'; copy.dataset.copied = 'true'; setTimeout(() => { copy.textContent = 'Copy link'; delete copy.dataset.copied; }, 1600); }
     catch { input.select(); status.textContent = 'Select the link above and copy it (Ctrl+C, or long-press on a phone).'; }
   });
   share?.addEventListener('click', async () => { try { await navigator.share({ title, text: shareText, url: href }); dialog.close(); } catch { /* cancelled */ } });

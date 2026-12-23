@@ -156,7 +156,7 @@ export function showOnboardingIfNeeded() {
       if (step < STEPS - 1) { step += 1; render(); return; }
       await finish();
     });
-    dialog.replaceChildren(h('div', { class: 'wizard-heading', 'aria-live': 'polite' }, h('p', { class: 'eyebrow' }, `Step ${step + 1} of ${STEPS}`), h('h2', { id: 'wizard-title' }, title), h('p', {}, description)), form);
+    dialog.replaceChildren(h('div', { class: 'wizard-heading', 'aria-live': 'polite' }, h('p', { class: 'eyebrow' }, `Step ${step + 1} of ${STEPS}`), h('ol', { class: 'stepper', 'aria-hidden': 'true' }, ['Welcome', 'Habits', 'Rhythm'].map((label, index) => h('li', { 'data-step': index < step ? 'done' : index === step ? 'current' : 'next', class: index === step - 1 ? 'just-done' : '' }, label))), h('h2', { id: 'wizard-title' }, title), h('p', {}, description)), form);
     // Focus the heading's first control only on keyboard-sized screens; on phones it pops the keyboard over the welcome.
     const firstControl = step === 0 ? null : $('input, select', form);
     (firstControl || $('button[type="submit"]', form))?.focus({ preventScroll: true });

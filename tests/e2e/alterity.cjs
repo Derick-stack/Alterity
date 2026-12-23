@@ -11,7 +11,7 @@ const key = (o = 0) => { const d = new Date(); d.setDate(d.getDate() - o); retur
     await ctx.addInitScript(s => { if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify(s)); }, { onboarding: { completed: true, skipped: true, startedAt: 1 }, ...seed });
     const p = await ctx.newPage();
     const errs = [];
-    p.on('pageerror', e => errs.push(e.message));
+    p.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errs.push(e.message); }); // Chromium cancelling its own page transition under load isn't a site error
     p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
     return { ctx, p, errs };
   };

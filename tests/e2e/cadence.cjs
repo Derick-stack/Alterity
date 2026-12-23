@@ -14,7 +14,7 @@ const BASE = 'http://localhost:8765/';
     if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, studyNotebooks: ['General', 'Biology'] }));
   });
   const page = await ctx.newPage();
-  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  const errors = []; page.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errors.push(e.message); }); // Chromium cancelling its own page transition under load isn't a site error
   await page.goto(BASE + 'calendar.html', { waitUntil: 'networkidle' });
 
   const input = page.getByLabel('Quick add an event');

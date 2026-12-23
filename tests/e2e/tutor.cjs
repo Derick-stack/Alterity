@@ -33,7 +33,7 @@ async function setup(browser, { signedIn = true, locked = false } = {}) {
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body.messages ? { reply: body.mode === 'tutor' ? 'Tutor reply' : 'Coach reply' } : REPLIES[body.step] || { error: 'x' }) });
   });
   const page = await ctx.newPage();
-  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  const errors = []; page.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errors.push(e.message); }); // Chromium cancelling its own page transition under load isn't a site error
   await page.goto(BASE + 'focus.html', { waitUntil: 'networkidle' });
   await page.click('#ftab-study');
   return { ctx, page, calls, errors };

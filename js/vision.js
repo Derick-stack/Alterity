@@ -185,7 +185,6 @@ export function mountVision() {
 
   async function remove(item) {
     const index = getState().vision.findIndex(entry => entry.id === item.id);
-    if (item.committed && !(await confirmDialog({ title: 'Let this go?', message: `“${item.title}” and its plan will be removed. Its habit stays on Habits.`, confirmLabel: 'Let it go', danger: true }))) return;
     update(state => { state.vision = state.vision.filter(entry => entry.id !== item.id); });
     render();
     toast('Removed.', { actionLabel: 'Undo', duration: 5000, onAction: () => { update(state => state.vision.splice(index, 0, item)); render(); } });

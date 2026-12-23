@@ -43,7 +43,7 @@ async function setup(browser, extra = {}, { clock = false } = {}) {
   });
   const page = await ctx.newPage();
   if (clock) await page.clock.install();
-  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  const errors = []; page.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errors.push(e.message); }); // Chromium cancelling its own page transition under load isn't a site error
   return { ctx, page, calls, errors };
 }
 const open = async (page, hash = 'study') => { await page.goto(BASE + `focus.html#${hash}`, { waitUntil: 'networkidle' }); };

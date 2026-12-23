@@ -2,6 +2,7 @@ import { supabaseConfigured } from './config.js';
 import { extractCards } from './card-maker.js';
 import { aiLocked, getState, logStudyReview, update } from './store.js';
 import { $, confirmDialog, h, saved, toast, emptyState } from './ui.js';
+import { selectionToolbar } from './interactions.js';
 import { ACCEPT, readStudyFile } from './study-files.js';
 import { dailyTenButton, openSharedQuiz, studyToolsSection } from './study-tools.js';
 
@@ -149,7 +150,7 @@ export function openPasteDialog({ upload = false } = {}) {
   notebook.addEventListener('change', syncUnits);
   syncUnits();
   // Upload: text files are read here; PDFs and photos go to the AI study tools (after consent).
-  const fileInput = h('input', { type: 'file', accept: ACCEPT, class: 'sr', tabindex: '-1', 'aria-hidden': 'true', id: 'paste-file' });
+  const fileInput = h('input', { type: 'file', accept: ACCEPT, class: 'sr', tabindex: '-1', 'aria-hidden': 'true', id: 'paste-file', 'aria-label': 'Choose a file' });
   const uploadButton = h('button', { type: 'button', class: 'ghost', 'data-upload-notes': '' }, '📎 Upload a file');
   const uploadNote = h('p', { class: 'field-note', 'aria-live': 'polite' }, 'Notes, a study guide or a past test: PDF, photo or text file, up to 4 MB.');
   uploadButton.addEventListener('click', () => fileInput.click());
@@ -345,6 +346,8 @@ export function addToParkingLot(text) {
 /* ---------------- Notes ---------------- */
 
 export function initNotes() {
+  let selecting = false;
+  const selected = new Set();
   let filter = 'All';
   let unitFilter = '';
   let query = '';
@@ -404,6 +407,7 @@ export function initNotes() {
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
     const list = $('#note-list');
     list.replaceChildren();
+    renderSelectBar(items);
     if (!items.length) {
       list.append(query || notes().length ? h('li', { class: 'empty' }, query ? 'No notes match your search.' : 'No notes in this class yet.') : emptyState('li', 'No notes yet. Your class notes become flashcards automatically.', 'Write your first note', '#new-note'));
       return;
@@ -415,9 +419,56 @@ export function initNotes() {
         h('span', { class: 'note-item-title' }, note.pinned ? '📌 ' : '', note.title || 'Untitled'),
         h('span', { class: 'note-item-snippet' }, snippet || 'Empty note'),
         h('span', { class: 'note-item-meta' }, `${note.notebook}${note.unit ? ` › ${note.unit}` : ''} · ${new Date(note.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${cards ? ` · ${cards} card${cards === 1 ? '' : 's'}` : ''}`));
-      button.addEventListener('click', () => { currentId = note.id; renderList(); renderEditor(); layout.dataset.view = 'editor'; });
+      if (selecting) button.setAttribute('aria-pressed', String(selected.has(note.id)));
+      button.addEventListener('click', () => {
+        if (selecting) { if (selected.has(note.id)) selected.delete(note.id); else selected.add(note.id); renderList(); $('.bulk-stack')?.classList.add('is-bumped'); setTimeout(() => $('.bulk-stack')?.classList.remove('is-bumped'), 250); return; }
+        currentId = note.id; renderList(); renderEditor(); layout.dataset.view = 'editor';
+      });
       list.append(h('li', {}, button));
     });
+  }
+
+  // Multi-selection: pick several notes, watch them stack up, then move or delete them together.
+  function renderSelectBar(items) {
+    const list = $('#note-list');
+    let toggle = $('#note-select-toggle');
+    if (!toggle) {
+      toggle = h('button', { type: 'button', class: 'ghost small-btn', id: 'note-select-toggle', 'aria-pressed': 'false' }, 'Select');
+      toggle.addEventListener('click', () => { selecting = !selecting; selected.clear(); renderList(); });
+      list.before(toggle);
+    }
+    toggle.hidden = !notes().length;
+    toggle.textContent = selecting ? 'Done' : 'Select';
+    toggle.setAttribute('aria-pressed', String(selecting));
+    for (const id of [...selected]) if (!items.some(note => note.id === id)) selected.delete(id);
+    $('#note-bulk-bar')?.remove();
+    if (!selecting) return;
+    const count = selected.size;
+    const move = h('select', { 'aria-label': 'Move selected notes to class' }, h('option', { value: '' }, 'Move to…'), ...getState().studyNotebooks.map(name => h('option', { value: name }, name)));
+    const remove = h('button', { type: 'button', class: 'ghost danger' }, 'Delete');
+    const all = h('button', { type: 'button', class: 'ghost' }, count === items.length ? 'Select none' : 'Select all');
+    const bar = h('div', { class: 'bulk-bar', id: 'note-bulk-bar', role: 'region', 'aria-label': 'Selected notes' },
+      h('span', { class: 'bulk-stack', 'aria-hidden': 'true' }, h('span'), h('span'), h('span'), h('b', {}, String(count))),
+      h('strong', { 'aria-live': 'polite' }, count ? `${count} selected` : 'Tap notes to select'), all, count ? move : null, count ? remove : null);
+    all.addEventListener('click', () => { if (count === items.length) selected.clear(); else items.forEach(note => selected.add(note.id)); renderList(); });
+    move.addEventListener('change', () => {
+      if (!move.value) return;
+      const target = move.value;
+      const before = notes().filter(note => selected.has(note.id)).map(note => ({ id: note.id, notebook: note.notebook, unit: note.unit }));
+      update(state => { state.studyNotes.forEach(note => { if (selected.has(note.id)) { note.notebook = target; note.unit = ''; } }); });
+      toast(`Moved ${before.length} note${before.length === 1 ? '' : 's'} to ${target}`, { actionLabel: 'Undo', duration: 5000, onAction: () => { update(state => { before.forEach(old => { const note = state.studyNotes.find(item => item.id === old.id); if (note) { note.notebook = old.notebook; note.unit = old.unit; } }); }); renderList(); } });
+      selected.clear(); selecting = false; renderList(); renderChips();
+    });
+    remove.addEventListener('click', () => {
+      const saved = getState().studyNotes;
+      const gone = saved.filter(note => selected.has(note.id)).length;
+      update(state => { state.studyNotes = state.studyNotes.filter(note => !selected.has(note.id)); });
+      if (selected.has(currentId)) { currentId = null; renderEditor(); }
+      selected.clear(); selecting = false; renderList();
+      document.dispatchEvent(new CustomEvent('cards-changed'));
+      toast(`Deleted ${gone} note${gone === 1 ? '' : 's'}`, { actionLabel: 'Undo', duration: 6000, onAction: () => { update(state => { state.studyNotes = saved; }); renderList(); document.dispatchEvent(new CustomEvent('cards-changed')); } });
+    });
+    list.before(bar);
   }
   function createNote(template) {
     const notebook = filter === 'All' ? (getState().studyNotebooks[0] || 'General') : filter;
@@ -460,6 +511,8 @@ export function initNotes() {
     const remove = h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Delete note', title: 'Delete' }, '🗑');
     const body = h('textarea', { class: 'note-body', 'aria-label': 'Note text', placeholder: 'Start writing or paste your notes…\n\nFlashcards are made automatically from what you write.' });
     body.value = note.body;
+    // Select text in the note and a small toolbar appears: bold, italic, heading, list, flashcard.
+    requestAnimationFrame(() => { if (body.isConnected) selectionToolbar(body); });
     const status = h('span', { class: 'save-status', 'aria-live': 'polite' }, 'Saved');
     const meta = h('span', { class: 'note-meta' });
     const preview = h('div', { class: 'note-preview', hidden: true });
@@ -576,7 +629,6 @@ export function initNotes() {
     });
     pin.addEventListener('click', () => { update(state => { const item = state.studyNotes.find(entry => entry.id === note.id); item.pinned = !item.pinned; }); renderList(); renderEditor(); });
     remove.addEventListener('click', async () => {
-      if (!await confirmDialog({ title: 'Delete this note?', message: `“${note.title || 'Untitled'}” and any flashcards in it will be removed. You can undo for 5 seconds.`, confirmLabel: 'Delete note', danger: true })) return;
       const saved = notes().find(item => item.id === note.id);
       update(state => { state.studyNotes = state.studyNotes.filter(item => item.id !== note.id); });
       currentId = null;

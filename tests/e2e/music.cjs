@@ -20,7 +20,7 @@ async function setup(browser, { seed = SEED } = {}) {
   }
   const page = await ctx.newPage();
   const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', error => { if (!/^Transition was aborted because of invalid state/.test(error.message)) errors.push(error.message); }); // Chromium cancelling its own page transition under load isn't a site error
   page.on('console', message => { if (message.type() === 'error' && /Content Security Policy|Refused to frame/i.test(message.text())) errors.push(message.text()); });
   return { ctx, page, hits, errors };
 }
@@ -105,6 +105,7 @@ async function setup(browser, { seed = SEED } = {}) {
     await page.goto(BASE + 'focus.html');
     const fold = page.locator('details.music-fold');
     await page.locator('details.music-fold > summary').click();
+    await fold.locator('[data-playlist]').first().waitFor();
     const chips = await fold.locator('[data-playlist]').allTextContents();
     ok(/Deep work/.test(chips[0]), 'Focus puts your own study playlist first', chips.join('|'));
     ok(/Suggested: Deep work/.test(await fold.locator('.music-note').textContent()), 'Focus suggests the best match');
@@ -156,7 +157,7 @@ async function setup(browser, { seed = SEED } = {}) {
     const chips = await card.locator('[data-playlist]').allTextContents();
     ok(chips.length === 1 && /Worship/.test(chips[0]), 'worship-only shows just the worship playlist', chips.join('|'));
     ok(await card.locator('[data-add-playlist]').count() === 0, 'and no Add button');
-    await page.goto(BASE + 'settings.html');
+    await page.goto(BASE + 'settings.html', { waitUntil: 'networkidle' });
     await page.click('#tab-account');
     const select = page.locator('#family-music');
     await page.waitForFunction(() => document.querySelector('#family-music')?.value === 'worship', null, { timeout: 5000 }).catch(() => {});

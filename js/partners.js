@@ -5,7 +5,7 @@ import { mayHaveSession, supabaseConfigured } from './config.js';
 import { getDayKey, getState, socialLocked, subscribe } from './store.js';
 import { doneCount } from './daily-three.js';
 import { publishStatus, resetPublished } from './social.js';
-import { $, h, confirmDialog, toast } from './ui.js';
+import { $, h, confirmDialog, toast, skeleton } from './ui.js';
 
 export const INVITE_KEY = 'alterity-partner-invite';
 export const MAX_PARTNERS = 3;
@@ -221,7 +221,7 @@ export function mountPartners() {
       h('label', { for: 'invite-link' }, 'Invite link'), input, status,
       h('div', { class: 'dialog-actions' }, close, share, copy));
     copy.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(href); status.textContent = 'Copied. Paste it in a text or message to your partner.'; copy.textContent = 'Copied ✓'; }
+      try { await navigator.clipboard.writeText(href); status.textContent = 'Copied. Paste it in a text or message to your partner.'; copy.textContent = '✓ Copied'; copy.dataset.copied = 'true'; setTimeout(() => { copy.textContent = 'Copy link'; delete copy.dataset.copied; }, 1600); }
       catch { input.select(); status.textContent = 'Select the link above and copy it (Ctrl+C, or long-press on a phone).'; }
     });
     share?.addEventListener('click', async () => {
@@ -257,6 +257,7 @@ export function mountPartners() {
     user = nextUser;
     render();
     if (!user) return;
+    if (!data.partners.length) body.replaceChildren(skeleton(2, 'Loading partners'));
     await publish();
     await load();
     await handleInvite(pendingCode || localStorage.getItem(INVITE_KEY));

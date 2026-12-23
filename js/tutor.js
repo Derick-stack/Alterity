@@ -202,9 +202,10 @@ export function tutorSection({ root, back }) {
   review.addEventListener('click', () => runTutor({ root, back, subject: '', topic: '', reviewOnly: true }));
   const clear = h('button', { type: 'button', class: 'link-btn' }, 'Clear');
   clear.addEventListener('click', async () => {
-    if (!(await confirmDialog({ title: 'Clear all missed questions?', message: 'Your saved missed questions are removed. Scores and flashcards stay.', confirmLabel: 'Clear', danger: true }))) return;
+    const saved = getState().studyMissed;
     update(state => { state.studyMissed = []; });
     back();
+    toast('Missed questions cleared. Scores and flashcards stay.', { actionLabel: 'Undo', duration: 6000, onAction: () => { update(state => { state.studyMissed = saved; }); back(); } });
   });
   const when = time => new Date(time).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   return h('section', { class: 'card tutor', id: 'tutor' },

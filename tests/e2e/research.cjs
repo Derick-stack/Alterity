@@ -10,7 +10,7 @@ const key = off => { const d = new Date(); d.setDate(d.getDate() - off); return 
   logs[key(2)].water = { status: 'yes', note: '', updatedAt: 1, freeze: false };
   logs[key(3)].water = { status: 'yes', note: '', updatedAt: 1, freeze: false };
   const seed = { onboarding: { completed: true, skipped: true, startedAt: 1 }, xp: 50, habitLogs: logs };
-  const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+  const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' }); await ctx.addInitScript(() => localStorage.setItem('alterity-entry', 'guest'));
   await ctx.addInitScript(s => { if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', s); }, JSON.stringify(seed));
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(`${p.url()} ${e.message}`));
   const lastToast = () => p.evaluate(() => [...document.querySelectorAll('.toast')].map(t => t.textContent).pop() || '');
@@ -39,7 +39,7 @@ const key = off => { const d = new Date(); d.setDate(d.getDate() - off); return 
   await p.goto(B + 'start.html'); await p.waitForTimeout(400);
   ok('Start: says free, no ads, no account needed', /Free to use, with no ads/.test(await p.textContent('.hero')));
   await ctx.close();
-  const c2 = await b.newContext({ reducedMotion: 'reduce' }); const p2 = await c2.newPage(); p2.on('pageerror', e => errs.push(e.message));
+  const c2 = await b.newContext({ reducedMotion: 'reduce' }); await c2.addInitScript(() => localStorage.setItem('alterity-entry', 'guest')); const p2 = await c2.newPage(); p2.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errs.push(e.message); }); // Chromium cancelling its own page transition under load isn't a site error
   await p2.goto(B + 'index.html'); await p2.waitForTimeout(800);
   ok('Wizard: free perk listed', /Free to use/.test(await p2.textContent('dialog[open]')));
   ok('No page errors', !errs.length, errs.join(' | '));

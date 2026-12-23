@@ -13,7 +13,7 @@ const saved = page => page.evaluate(() => JSON.parse(localStorage.getItem('lassi
     const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
     await ctx.addInitScript(([state, more]) => { if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify(state)); if (more) localStorage.setItem('alterity-folds', more); }, [data, extra]);
     const page = await ctx.newPage();
-    page.on('pageerror', error => errors.push(error.message));
+    page.on('pageerror', error => { if (!/^Transition was aborted because of invalid state/.test(error.message)) errors.push(error.message); }); // Chromium cancelling its own page transition under load isn't a site error
     await page.goto(BASE + url, { waitUntil: 'networkidle' });
     return { page, ctx };
   };

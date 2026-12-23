@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://tkibyqkudkttsuruasyd.supabase.co wss://tkibyqkudkttsuruasyd.supabase.co; frame-src 'none'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'inline-speculation-rules'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://tkibyqkudkttsuruasyd.supabase.co wss://tkibyqkudkttsuruasyd.supabase.co; frame-src 'none'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="Alterity: a private daily routine for faith, fitness and focus.">
 <meta name="theme-color" content="#070a18">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -23,7 +23,10 @@
 <meta name="twitter:card" content="summary_large_image">
 <title>Start · Alterity</title>
 <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<script src="js/gate.js"></script>
+<script src="js/vt.js"></script>
 <link rel="stylesheet" href="style-luxury.css">
+<link rel="modulepreload" href="js/boot.js">
 <script type="module" src="js/app.js"></script>
 <link rel="modulepreload" href="js/pages/start.js">
 </head>
@@ -34,6 +37,114 @@
 <div class="grid"><section class="card" data-tour="first-week"><h2>Your first week</h2><div class="today-ring first-week-ring" id="week-progress-wrap" role="progressbar" aria-label="First-week checklist progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div><strong id="week-percent">0%</strong><span>steps complete</span></div></div><p id="week-count" aria-live="polite"></p><ul class="list" id="steps"></ul></section>
 <section class="card" data-tour="calendar"><h2>Add a calendar event</h2><form id="calendarEventForm"><label for="event-title">Event name</label><input id="event-title" type="text" maxlength="80" required><label for="event-date">Date</label><input id="event-date" type="date" required><label for="event-type">Type</label><select id="event-type"><option value="custom" selected>Other</option><option value="workout">Workout</option><option value="faith">Prayer or faith</option><option value="focus">Focus block</option></select><button>Save event</button></form><ul class="list" id="start-events" aria-live="polite"></ul></section>
 <section class="card"><h2>How it works</h2><p>Habits earn 5 XP once per day, focus sessions earn up to 45 XP once per day, and each 100 XP is a level. Your streak counts days in a row with at least one habit checked.</p><p>You can use Alterity two ways. In <strong>guest mode</strong> there is no account: everything is saved only in this browser, so clearing site data erases it; use Export in Settings to back it up. If you <strong>create an account</strong>, your data is also synced to the cloud so you can use it on other devices, and the app asks before uploading anything from guest mode.</p></section></div>
+<section class="card guide" id="guide" aria-labelledby="guide-title">
+<p class="eyebrow">How to use Alterity</p>
+<h2 id="guide-title">The guide</h2>
+<p>Alterity keeps your day in one place: your faith, your training, your study and your habits. Everything here is optional, so start with one thing and add more when it helps.</p>
+<nav class="guide-toc" aria-label="Guide sections">
+<a href="#guide-setup">Set up in 5 minutes</a><a href="#guide-day">A normal day</a><a href="#guide-pages">Every page</a><a href="#guide-moving">Moving around</a><a href="#guide-sync">Sync your devices</a><a href="#guide-install">Install it</a><a href="#guide-ai">AI helpers</a><a href="#guide-privacy">Privacy</a><a href="#guide-faq">Questions</a>
+</nav>
+
+<section class="guide-part" id="guide-setup" aria-labelledby="guide-setup-title">
+<h3 id="guide-setup-title">Set up in 5 minutes</h3>
+<ol class="guide-steps">
+<li><strong>Pick your Daily Three.</strong> In <a href="settings.html#profile">Settings → Profile</a>, choose three areas (Faith, Fitness, Focus or Study). They become your tabs and your score on Today.</li>
+<li><strong>Add two or three habits.</strong> On <a href="habits.html">Habits</a>, tap a preset or type your own. Small ones work best, like “Read 1 chapter”.</li>
+<li><strong>Put your week in Workouts.</strong> Paste the plan you already follow into the coach on <a href="workouts.html#coach">Workouts</a>, or equip a ready-made program. Your weights are remembered for each exercise.</li>
+<li><strong>Add your classes and tests.</strong> On <a href="focus.html#study">Study</a>, make a class, paste your notes, and add test dates. Flashcards are made from your notes.</li>
+<li><strong>Sign in if you use more than one device.</strong> <a href="login.html">Sign in</a> on each device (on iPhone, inside the home-screen app too). A green dot on your name means it’s synced.</li>
+</ol>
+</section>
+
+<section class="guide-part" id="guide-day" aria-labelledby="guide-day-title">
+<h3 id="guide-day-title">A normal day</h3>
+<div class="guide-day">
+<div><h4>Morning</h4><p>Open <a href="index.html">Today</a>. Read the verse or your reading plan on <a href="faith.html">Faith</a>, then check what’s on your <a href="calendar.html">Calendar</a>.</p></div>
+<div><h4>During the day</h4><p>Start a <a href="focus.html#timer">focus timer</a> for homework, review the flashcards that are due, and tap <strong>Yes</strong> on habits as you finish them.</p></div>
+<div><h4>Training</h4><p>On <a href="workouts.html">Workouts</a>, tap <strong>Start today’s workout</strong>. Log each set; rest timers start by themselves (1 min 30 between sets, 2 min between exercises).</p></div>
+<div><h4>Evening</h4><p>Finish your Daily Three, write one line of gratitude or prayer, and plan tomorrow on Today. Missed a day? Momentum drops a little, it doesn’t reset.</p></div>
+</div>
+</section>
+
+<section class="guide-part" id="guide-pages" aria-labelledby="guide-pages-title">
+<h3 id="guide-pages-title">Every page, in one line each</h3>
+<dl class="guide-pages">
+<div><dt><a href="index.html">Today</a></dt><dd>Your Daily Three score, quick habits, the Meridian coach, today’s workout and verse.</dd></div>
+<div><dt><a href="focus.html">Focus</a></dt><dd>Pomodoro timer with a growing plant, focus tasks, and a parking lot for stray thoughts.</dd></div>
+<div><dt><a href="focus.html#study">Study</a></dt><dd>Classes, notes, flashcards, practice tests, a tutor, grade calculator and test countdowns.</dd></div>
+<div><dt><a href="workouts.html">Workouts</a></dt><dd>Your weekly plan, guided sessions with rest timers, a coach, programs and an exercise library.</dd></div>
+<div><dt><a href="habits.html">Habits</a></dt><dd>Yes, No or Skip for each habit, momentum instead of fragile streaks, and floor reps for hard days.</dd></div>
+<div><dt><a href="faith.html">Faith</a></dt><dd>Bible reading plans, devotionals, prayer journal, prayer requests with partners, scripture cards and gratitude.</dd></div>
+<div><dt><a href="calendar.html">Calendar</a></dt><dd>Events and test dates. Type “Chem test Friday 3pm” and it fills in the details.</dd></div>
+<div><dt><a href="progress.html">Progress</a></dt><dd>Habit and lift charts, badges, and your year in review.</dd></div>
+<div><dt><a href="future.html">Future</a></dt><dd>Goals with targets and due dates, a quarter-by-quarter plan, a vision board and letters to your future self.</dd></div>
+<div><dt><a href="settings.html">Settings</a></dt><dd>Daily Three, sections to hide, theme, reminders, training options, and export or delete your data.</dd></div>
+</dl>
+</section>
+
+<section class="guide-part" id="guide-moving" aria-labelledby="guide-moving-title">
+<h3 id="guide-moving-title">Moving around</h3>
+<div class="guide-two">
+<div><h4>On a phone</h4><ul>
+<li><strong>Tap a tab</strong> in the floating bar. <strong>Swipe along the bar</strong> to slide between tabs.</li>
+<li><strong>Hold a tab</strong> for its shortcuts, like “Today’s reading” on Faith.</li>
+<li><strong>More</strong> opens every other page. The <strong>☰ button</strong> at the top opens the full page list.</li>
+<li><strong>🔍 Search</strong> finds pages, habits, notes, workouts and goals, and runs actions like “Switch light / dark mode”.</li>
+<li><strong>Swipe right</strong> anywhere on a page to go back. <strong>Swipe a sheet down</strong> to close it.</li>
+<li>On Habits, <strong>swipe a habit right</strong> for Yes or <strong>left</strong> for Skip.</li>
+</ul></div>
+<div><h4>On a computer</h4><ul>
+<li><kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>⌘</kbd> <kbd>K</kbd> on Mac) or <kbd>/</kbd> opens search and commands from any page.</li>
+<li><kbd>Ctrl</kbd> <kbd>Enter</kbd> saves from inside a text box. <kbd>Esc</kbd> closes menus and sheets.</li>
+<li>The <strong>?</strong> button opens help and a short tour of the page you’re on.</li>
+</ul></div>
+</div>
+<p class="field-note">Deleted something by mistake? Most deletes show an <strong>Undo</strong> button for a few seconds.</p>
+</section>
+
+<section class="guide-part" id="guide-sync" aria-labelledby="guide-sync-title">
+<h3 id="guide-sync-title">Sync your phone and laptop</h3>
+<ol class="guide-steps">
+<li>Create an account on <a href="login.html">Sign in</a>, using the same email on every device.</li>
+<li>Sign in on each device. <strong>On iPhone, the home-screen app has its own storage, separate from Safari</strong>, so open the app itself and sign in there once.</li>
+<li>If a device already has things on it, choose <strong>Combine with my account</strong> to keep both, or <strong>Use my account only</strong> to load what’s already in your account.</li>
+<li>Check the dot on your name: <span class="guide-dot" data-sync="ok"></span> green is synced, <span class="guide-dot" data-sync="syncing"></span> gold is syncing, <span class="guide-dot" data-sync="error"></span> red is a problem (it keeps retrying). <a href="account.html">Account</a> shows when this device last synced and has <strong>Sync now</strong>.</li>
+</ol>
+<p class="field-note">Coach chat history stays on each device on purpose. Everything else syncs.</p>
+</section>
+
+<section class="guide-part" id="guide-install" aria-labelledby="guide-install-title">
+<h3 id="guide-install-title">Install it like an app</h3>
+<div class="guide-two">
+<div><h4>iPhone or iPad</h4><p>In Safari, tap Share, then <strong>Add to Home Screen</strong>. Open it from the icon, then sign in inside it.</p></div>
+<div><h4>Android or a computer</h4><p>In Chrome or Edge, use <strong>Install app</strong> in the menu (or the install icon in the address bar). It works offline once opened.</p></div>
+</div>
+</section>
+
+<section class="guide-part" id="guide-ai" aria-labelledby="guide-ai-title">
+<h3 id="guide-ai-title">AI helpers</h3>
+<ul>
+<li><strong>Meridian</strong> on Today answers questions about your day and suggests a next step.</li>
+<li><strong>The workout coach</strong> turns a pasted plan into your week and swaps exercises for your equipment.</li>
+<li><strong>Study tools</strong> clean up notes, make flashcards and practice tests, and the tutor teaches step by step. They ask before sending your study text anywhere.</li>
+</ul>
+<p class="field-note">AI replies need you to be signed in; as a guest, Meridian uses its built-in coach. Health details and your vision board are never sent to an AI. See <a href="privacy.html">Privacy</a> for exactly what goes where.</p>
+</section>
+
+<section class="guide-part" id="guide-privacy" aria-labelledby="guide-privacy-title">
+<h3 id="guide-privacy-title">Privacy in one minute</h3>
+<p>As a guest, everything stays in this browser. When you sign in, your data syncs to your own account, which only you can read. There are no ads and nothing is sold. You can <a href="settings.html#data">export</a> or delete everything at any time.</p>
+</section>
+
+<section class="guide-part" id="guide-faq" aria-labelledby="guide-faq-title">
+<h3 id="guide-faq-title">Questions</h3>
+<details><summary>My phone and laptop show different things.</summary><p>Make sure both are signed in to the same account and the dot on your name is green. On iPhone, sign in inside the home-screen app, not only in Safari. Then tap <strong>Sync now</strong> on <a href="account.html">Account</a> on each device.</p></details>
+<details><summary>I missed a day. Did I lose my streak?</summary><p>Habits use momentum: a missed day lowers it a little instead of wiping it out. A rest day you pick in Settings doesn’t count against you, and one streak saver a month covers a bad day.</p></details>
+<details><summary>How do I change my workout weights?</summary><p>Type the new weight when you log a set. That exercise remembers it until you change it again.</p></details>
+<details><summary>Can I hide pages I don’t use?</summary><p>Yes. In <a href="settings.html#profile">Settings → Sections</a>, switch off what you don’t need. It leaves the menu, and you can turn it back on anytime.</p></details>
+<details><summary>Something isn’t working.</summary><p>Use <strong>Report a problem</strong> at the bottom of any page. Reports are anonymous, so add a way to reach you if you want a reply.</p></details>
+</section>
+</section>
 </main>
 </body>
 </html>

@@ -1,5 +1,6 @@
 import { getDayKey, getState, update } from '../store.js';
 import { $, $$, confirmDialog, h, saved, toast, unfold, emptyState } from '../ui.js';
+import { growInto, holdToConfirm } from '../interactions.js';
 import { initWorship } from '../worship.js';
 import { mountMusic, stopMusic } from '../music.js';
 import { initWorkoutCoach } from '../workout-coach.js';
@@ -58,7 +59,8 @@ export function initWorkouts() {
   $('#duplicate-routine').addEventListener('click', duplicateRoutine);
   $('#delete-routine').addEventListener('click', deleteRoutine);
   $('#start-workout').addEventListener('click', startWorkout);
-  $('#cancel-workout').addEventListener('click', cancelWorkout);
+  // Hold to end: no pop-up, and a stray tap mid-set can't end the workout.
+  holdToConfirm($('#cancel-workout'), () => cancelWorkout(true), { label: 'Hold to end the workout' });
   $('#post-form').addEventListener('submit', savePost);
   $('#post-photo').addEventListener('change', loadPhoto);
 
@@ -317,8 +319,7 @@ export function initWorkouts() {
 
   async function deleteRoutine() {
     if (!draft?.id) return;
-    const confirmed = await confirmDialog({ title: 'Delete routine?', message: 'You can restore it for five seconds.', confirmLabel: 'Delete', danger: true });
-    if (!confirmed) return;
+    // Undo instead of an "are you sure?" pop-up: it's on this device and comes back with one tap.
     const removed = getState().workoutRoutines.find(item => item.id === draft.id);
     update(state => { state.workoutRoutines = state.workoutRoutines.filter(item => item.id !== draft.id); });
     toast('Routine deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { update(state => state.workoutRoutines.push(removed)); renderRoutineSelect(); draft = removed; renderBuilder(); } });
@@ -334,10 +335,13 @@ export function initWorkouts() {
       return;
     }
     activeRun = { id: `session-${crypto.randomUUID()}`, routineId: draft.id, title: draft.title, startedAt: Date.now(), index: 0, warmUp: getState().workoutPrefs.warmUp, exercises: draft.exercises.map(item => ({ ...item, plannedSets: item.sets, sets: [] })) };
-    $('#active-workout').hidden = false;
-    $('#session-summary').hidden = true;
-    $('#session-title').textContent = draft.title;
-    renderSessionStage();
+    // Grows to screen: the Start button morphs into the guided session.
+    growInto($('#start-workout'), $('#active-workout'), () => {
+      $('#active-workout').hidden = false;
+      $('#session-summary').hidden = true;
+      $('#session-title').textContent = draft.title;
+      renderSessionStage();
+    });
     $('#active-workout').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
@@ -470,10 +474,9 @@ export function initWorkouts() {
     } catch { /* Sound is optional and may be blocked by the browser. */ }
   }
 
-  async function cancelWorkout() {
+  async function cancelWorkout(held = false) {
     if (!activeRun) return;
-    const confirmed = await confirmDialog({ title: 'End this workout?', message: 'Unfinished session sets will not be saved.', confirmLabel: 'End workout', danger: true });
-    if (!confirmed) return;
+    if (!held && !(await confirmDialog({ title: 'End this workout?', message: 'Unfinished session sets will not be saved.', confirmLabel: 'End workout', danger: true }))) return;
     window.clearInterval(restTimer);
     restTimer = null;
     activeRun = null;

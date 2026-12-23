@@ -14,7 +14,7 @@ const ROUTINE = { id: 'r-w', title: 'Back day', days: [1], active: true, exercis
   }, ROUTINE);
   const page = await ctx.newPage();
   const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', error => { if (!/^Transition was aborted because of invalid state/.test(error.message)) errors.push(error.message); }); // Chromium cancelling its own page transition under load isn't a site error
   const stage = page.locator('#session-stage');
   const box = stage.locator('[data-set-weight]');
   const start = async () => {

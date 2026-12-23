@@ -4,7 +4,25 @@
 const REVEAL_TARGETS = 'main .card, main .workout-section, main .setting-group, main .program-item, main .worship-series, main .deck, main .focus-stat, main .history-stat, main .exercise-item';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce';
 
+export const viewTransitions = () => typeof CSS !== 'undefined' && CSS.supports?.('selector(:active-view-transition)') && 'CSSViewTransitionRule' in window;
+
 export function initPageTransitions() {
+  // Pre-render the pages people open most (the tab and menu pages) when a finger or pointer settles on a
+  // link, so the tap opens an already-loaded page. Chrome and Edge support it; others ignore it.
+  if (HTMLScriptElement.supports?.('speculationrules') && !document.querySelector('script[type=speculationrules]')) {
+    const rules = h => { const script = document.createElement('script'); script.type = 'speculationrules'; script.textContent = JSON.stringify(h); document.head.append(script); };
+    rules({ prerender: [{ where: { and: [{ href_matches: '/*.html' }, { selector_matches: '.tabbar a, .nav-links a, .side-drawer a, .tab-shortcuts a' }] }, eagerness: 'moderate' }] });
+  }
+  // A pre-rendered page must not run until it is shown: it would read and write data that the page you
+  // are on is still changing. js/app.js waits for activation; reduced motion skips the view transition.
+  addEventListener('pageswap', event => { const t = event.viewTransition; if (t) [t.ready, t.finished, t.updateCallbackDone].forEach(promise => promise?.catch?.(() => {})); });
+  addEventListener('pagereveal', event => {
+    const transition = event.viewTransition;
+    if (!transition) return;
+    // A skipped or aborted transition rejects these promises; that's fine, the page just appears.
+    [transition.ready, transition.finished, transition.updateCallbackDone].forEach(promise => promise?.catch?.(() => {}));
+    if (reducedMotion()) transition.skipTransition();
+  });
   // Show the loading screen before leaving for another Alterity page.
   document.addEventListener('click', event => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -13,6 +31,8 @@ export function initPageTransitions() {
     const url = new URL(link.href, location.href);
     if (url.origin !== location.origin || !/\.html$|\/$/.test(url.pathname)) return;
     if (url.pathname === location.pathname && url.search === location.search) return;
+    // Browsers with cross-page view transitions animate the change themselves (styled in CSS): just go.
+    if (viewTransitions()) return;
     event.preventDefault();
     if (reducedMotion()) { location.href = url.href; return; }
     document.documentElement.classList.add('is-leaving');
@@ -23,6 +43,8 @@ export function initPageTransitions() {
   // The loading screen fades out with a CSS animation. Browsers can pause animations (background tabs,
   // power saving, some embedded views), which left a blank gradient covering the page, so remove it outright.
   const done = () => document.documentElement.classList.add('loader-done');
+  // Arriving from another Alterity page with a view transition: the transition is the loading cue.
+  try { if (viewTransitions() && document.referrer && new URL(document.referrer).origin === location.origin) done(); } catch { /* bad referrer */ }
   window.setTimeout(done, 900);
   addEventListener('load', () => window.setTimeout(done, 700), { once: true });
   // Coming back with the browser's Back button restores the page from cache; clear the overlay.
