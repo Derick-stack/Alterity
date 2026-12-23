@@ -345,8 +345,6 @@ export function initFocus() {
     renderTasks();
   }
   async function removeTask(task) {
-    const confirmed = await confirmDialog({ title: 'Delete task?', message: 'You can undo this for five seconds.', confirmLabel: 'Delete', danger: true });
-    if (!confirmed) return;
     const index = getState().focusTasks.findIndex(item => item.id === task.id);
     update(state => { state.focusTasks.splice(index, 1); });
     toast('Task deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { update(state => state.focusTasks.splice(index, 0, task)); renderTasks(); } });

@@ -80,9 +80,10 @@ export function masterySection({ root, back, cards }) {
     share?.addEventListener('click', () => showShareDialog(test));
     const remove = h('button', { type: 'button', class: 'link-btn' }, 'Delete');
     remove.addEventListener('click', async () => {
-      if (!(await confirmDialog({ title: `Delete “${test.title}”?`, message: 'Its questions and scores are removed. Your notes and flashcards stay.', confirmLabel: 'Delete', danger: true }))) return;
+      const index = getState().studyTests.findIndex(item => item.id === test.id);
       update(state => { state.studyTests = state.studyTests.filter(item => item.id !== test.id); });
       back();
+      toast(`Deleted “${test.title}”. Notes and flashcards stay.`, { actionLabel: 'Undo', duration: 6000, onAction: () => { update(state => { state.studyTests.splice(index, 0, test); }); back(); } });
     });
     return h('li', { class: 'mastery-item', 'data-test': test.id },
       h('div', {}, h('strong', {}, test.title), h('small', {}, `${test.deck} · ${LEVELS[test.difficulty]} · ${test.questions.length} question${test.questions.length === 1 ? "" : "s"}${test.source === 'ai' ? ' · AI' : test.source === 'shared' ? ' · shared' : ''}${test.timer ? ` · ⏱ ${test.timer}s a question` : ''}`),

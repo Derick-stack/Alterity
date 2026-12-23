@@ -75,6 +75,7 @@ const PRECACHE = [
   'js/store.js',
   'js/study.js',
   'js/sync.js',
+  'js/boot.js',
   'js/dock.js',
   'js/ui.js',
   'js/vendor/supabase-2.57.0.js',

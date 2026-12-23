@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://tkibyqkudkttsuruasyd.supabase.co wss://tkibyqkudkttsuruasyd.supabase.co; frame-src https://open.spotify.com https://www.youtube-nocookie.com https://embed.music.apple.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'inline-speculation-rules'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://tkibyqkudkttsuruasyd.supabase.co wss://tkibyqkudkttsuruasyd.supabase.co; frame-src https://open.spotify.com https://www.youtube-nocookie.com https://embed.music.apple.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="Build workout routines, log sets, and review private training history in Alterity.">
 <meta name="theme-color" content="#070a18">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -24,6 +24,7 @@
 <title>Workouts · Alterity</title>
 <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style-luxury.css">
+<link rel="modulepreload" href="js/boot.js">
 <script type="module" src="js/app.js"></script>
 <link rel="modulepreload" href="js/pages/workouts.js">
 <link rel="modulepreload" href="js/build-planner.js">

@@ -317,8 +317,7 @@ export function initWorkouts() {
 
   async function deleteRoutine() {
     if (!draft?.id) return;
-    const confirmed = await confirmDialog({ title: 'Delete routine?', message: 'You can restore it for five seconds.', confirmLabel: 'Delete', danger: true });
-    if (!confirmed) return;
+    // Undo instead of an "are you sure?" pop-up: it's on this device and comes back with one tap.
     const removed = getState().workoutRoutines.find(item => item.id === draft.id);
     update(state => { state.workoutRoutines = state.workoutRoutines.filter(item => item.id !== draft.id); });
     toast('Routine deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { update(state => state.workoutRoutines.push(removed)); renderRoutineSelect(); draft = removed; renderBuilder(); } });

@@ -2,7 +2,7 @@
 // a request answered later. Your private prayer list on this page never leaves this device.
 import { supabaseConfigured } from './config.js';
 import { socialLocked } from './store.js';
-import { $, h, confirmDialog, toast } from './ui.js';
+import { $, h, confirmDialog, toast, skeleton } from './ui.js';
 import { blockedPeople, displayName, reportContent, setBlocked, socialSession } from './social.js';
 
 export const MAX_OPEN = 10;
@@ -144,6 +144,6 @@ export function mountSharedPrayers() {
   void socialSession().then(async current => {
     session = current;
     render();
-    if (session) await load();
+    if (session) { body.replaceChildren(skeleton(3, 'Loading shared requests')); await load(); }
   });
 }

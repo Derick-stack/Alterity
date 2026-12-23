@@ -5,7 +5,7 @@ import { mayHaveSession, supabaseConfigured } from './config.js';
 import { getDayKey, getState, socialLocked, subscribe } from './store.js';
 import { doneCount } from './daily-three.js';
 import { publishStatus, resetPublished } from './social.js';
-import { $, h, confirmDialog, toast } from './ui.js';
+import { $, h, confirmDialog, toast, skeleton } from './ui.js';
 
 export const INVITE_KEY = 'alterity-partner-invite';
 export const MAX_PARTNERS = 3;
@@ -257,6 +257,7 @@ export function mountPartners() {
     user = nextUser;
     render();
     if (!user) return;
+    if (!data.partners.length) body.replaceChildren(skeleton(2, 'Loading partners'));
     await publish();
     await load();
     await handleInvite(pendingCode || localStorage.getItem(INVITE_KEY));

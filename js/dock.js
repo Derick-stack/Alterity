@@ -2,8 +2,8 @@
 // along it, pops its icons, opens shortcuts on a long press and grows into the More menu; a search
 // button beside it; a push-over drawer with every page; a large page title that collapses into the
 // header; and a swipe right anywhere to go back. Desktop keeps the header nav (search opens with "/").
-import { h, icon } from './ui.js';
-import { getState } from './store.js';
+import { h, icon, applyTheme } from './ui.js';
+import { getState, update } from './store.js';
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce';
 const page = href => href.split('#')[0];
@@ -18,8 +18,20 @@ export const SHORTCUTS = {
 };
 
 /** What the search sheet looks through: pages, shortcuts and the person's own things (all on this device). */
+// Things the command menu can do, not just places it can go.
+export const ACTIONS = [
+  { label: 'Start a focus timer', url: 'focus.html#timer', kind: 'Action', keywords: 'pomodoro timer' },
+  { label: 'Write a new note', url: 'focus.html#notes', kind: 'Action', keywords: 'study' },
+  { label: 'Add a habit', url: 'habits.html#habit-form-heading', kind: 'Action', keywords: 'new' },
+  { label: 'Add a calendar event', url: 'calendar.html#quick-add', kind: 'Action', keywords: 'new schedule' },
+  { label: 'Start today’s workout', url: 'workouts.html#plan', kind: 'Action', keywords: 'gym lift' },
+  { label: 'Switch light / dark mode', run: 'theme', kind: 'Action', keywords: 'theme appearance' },
+  { label: 'Export my data', url: 'settings.html#data', kind: 'Action', keywords: 'backup download' },
+  { label: 'Report a problem', run: 'report', kind: 'Action', keywords: 'bug help' }
+];
+
 export function searchIndex(state, pages) {
-  const items = pages.map(([url, label]) => ({ label, url, kind: 'Page' }));
+  const items = [...pages.map(([url, label]) => ({ label, url, kind: 'Page' })), ...ACTIONS];
   const seen = new Set(items.map(item => item.url));
   Object.values(SHORTCUTS).flat().forEach(([label, url]) => { if (!seen.has(url)) { seen.add(url); items.push({ label, url, kind: 'Shortcut' }); } });
   const add = (list, kind, url, label = item => item.title) => (list || []).forEach(item => { const text = String(label(item) || '').trim(); if (text) items.push({ label: text, url, kind }); });
@@ -35,9 +47,9 @@ export function searchIndex(state, pages) {
 
 export function searchMatches(items, query, limit = 30) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return items.filter(item => item.kind === 'Page').slice(0, limit);
+  if (!words.length) return items.filter(item => item.kind === 'Page' || item.kind === 'Action').slice(0, limit);
   const scored = items.map(item => {
-    const text = `${item.label} ${item.kind}`.toLowerCase();
+    const text = `${item.label} ${item.kind} ${item.keywords || ''}`.toLowerCase();
     if (!words.every(word => text.includes(word))) return null;
     return { item, score: (item.label.toLowerCase().startsWith(words[0]) ? 0 : 1) + (item.kind === 'Page' ? 0 : 0.5) };
   }).filter(Boolean);
@@ -160,12 +172,17 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   const results = h('ul', { id: 'site-search-results', class: 'search-results', 'aria-live': 'polite' });
   const closeSearch = h('button', { type: 'button', class: 'ghost search-close' }, 'Close');
   const form = h('form', { class: 'search-form', role: 'search' }, input, closeSearch);
-  const sheet = h('dialog', { class: 'search-sheet', 'aria-label': 'Search' }, results, form);
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const kbd = text => h('kbd', {}, text);
+  const hints = h('p', { class: 'search-hints' }, kbd('↵'), ' open · ', kbd('Esc'), ' close · ', kbd(isMac ? '⌘K' : 'Ctrl K'), ' or ', kbd('/'), ' from any page');
+  const sheet = h('dialog', { class: 'search-sheet', 'aria-label': 'Search and commands' }, h('span', { class: 'sheet-grabber', 'aria-hidden': 'true' }), results, form, hints);
   document.body.append(sheet);
   let index = [];
   const show = () => {
     const found = searchMatches(index, input.value);
-    results.replaceChildren(...(found.length ? found.map(item => h('li', {}, h('a', { href: item.url }, h('span', {}, item.label), h('small', {}, item.kind))))
+    results.replaceChildren(...(found.length ? found.map(item => h('li', {}, item.run
+      ? h('button', { type: 'button', class: 'search-action', 'data-run': item.run }, h('span', {}, item.label), h('small', {}, item.kind))
+      : h('a', { href: item.url }, h('span', {}, item.label), h('small', {}, item.kind))))
       : [h('li', { class: 'search-empty' }, `Nothing matches “${input.value.trim()}”.`)]));
   };
   const openSearch = () => {
@@ -179,10 +196,23 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   input.addEventListener('input', show);
   // Escape in a search box only clears it in some browsers; here it closes the sheet.
   input.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); sheet.close(); } });
-  form.addEventListener('submit', event => { event.preventDefault(); results.querySelector('a')?.click(); });
+  form.addEventListener('submit', event => { event.preventDefault(); results.querySelector('a, .search-action')?.click(); });
+  results.addEventListener('click', event => {
+    const action = event.target.closest('.search-action');
+    if (!action) return;
+    sheet.close();
+    if (action.dataset.run === 'theme') {
+      update(state => { state.appPrefs.mode = document.documentElement.dataset.mode === 'light' ? 'dark' : 'light'; });
+      applyTheme();
+    }
+    if (action.dataset.run === 'report') void import('./report.js').then(module => module.openReport());
+  });
   closeSearch.addEventListener('click', () => sheet.close());
   sheet.addEventListener('click', event => { if (event.target === sheet) sheet.close(); if (event.target.closest('a')) sheet.close(); });
   document.addEventListener('keydown', event => {
+    // ⌘K / Ctrl+K works everywhere, even while typing; "/" only when you aren't typing.
+    const commandKey = event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey) && !event.altKey;
+    if (commandKey) { event.preventDefault(); if (sheet.open) sheet.close(); else openSearch(); return; }
     if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.target.closest?.('input,textarea,select,[contenteditable],[contenteditable=""]') || document.querySelector('dialog[open]')) return;
     event.preventDefault();
@@ -225,6 +255,9 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   const scrim = h('div', { class: 'drawer-scrim', 'aria-hidden': 'true' });
   document.body.append(scrim, drawer);
   bar?.prepend(drawerButton);
+  const headerSearch = h('button', { type: 'button', class: 'ghost header-search', 'aria-label': 'Search and commands', 'aria-keyshortcuts': isMac ? 'Meta+K' : 'Control+K' }, icon('search'), h('span', {}, 'Search'), h('kbd', { 'aria-hidden': 'true' }, isMac ? '⌘K' : 'Ctrl K'));
+  headerSearch.addEventListener('click', openSearch);
+  header?.querySelector('.help-trigger')?.before(headerSearch);
   const setDrawer = open => {
     root.classList.toggle('drawer-open', open);
     drawerButton.setAttribute('aria-expanded', String(open));
@@ -239,7 +272,18 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && root.classList.contains('drawer-open')) setDrawer(false); });
 
   // 10 Swipe back anywhere: a right swipe from anywhere on the page (not just the edge) goes back.
-  const hint = h('div', { class: 'back-hint', 'aria-hidden': 'true' }, '‹');
+  const hint = h('div', { class: 'back-hint', 'aria-hidden': 'true' }, h('span', {}, '‹'), h('small', {}));
+  // Predictive back: while you swipe, the page slides with your finger and the hint names where Back goes.
+  const backLabel = () => {
+    try {
+      const ref = document.referrer && new URL(document.referrer);
+      if (!ref || ref.origin !== location.origin) return '';
+      const file = ref.pathname.split('/').pop() || 'index.html';
+      return (pages.find(([url]) => url === file) || [])[1] || '';
+    } catch { return ''; }
+  };
+  const moved = () => [document.querySelector('main'), header, document.querySelector('body > footer')].filter(Boolean);
+  const follow = dx => moved().forEach(element => { element.style.transition = dx ? 'none' : ''; element.style.transform = dx ? `translateX(${dx}px)` : ''; });
   document.body.append(hint);
   const scrollsSideways = element => {
     for (let node = element; node && node !== document.body; node = node.parentElement) {
@@ -271,6 +315,8 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
       if (dx > 14 && dx > Math.abs(dy) * 1.5) swipe.active = true; else return;
     }
     swipe.dx = dx;
+    if (!swipe.label) { swipe.label = true; hint.querySelector('small').textContent = backLabel(); }
+    follow(Math.min(dx * 0.45, 140));
     const pull = Math.min(dx, 110);
     hint.style.opacity = String(Math.min(1, pull / 90));
     hint.style.transform = `translateX(${pull * 0.6 - 40}px)`;
@@ -280,12 +326,56 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
     if (!swipe?.active) { swipe = null; return; }
     const { dx = 0, t } = swipe;
     swipe = null;
+    requestAnimationFrame(() => follow(0));
     hint.style.opacity = '0';
     hint.style.transform = '';
     delete hint.dataset.ready;
     if (dx > 90 || (dx > 50 && dx / (Date.now() - t) > 0.5)) history.back();
   });
-  document.addEventListener('touchcancel', () => { swipe = null; hint.style.opacity = '0'; hint.style.transform = ''; });
+  document.addEventListener('touchcancel', () => { swipe = null; follow(0); hint.style.opacity = '0'; hint.style.transform = ''; });
+
+  // Swipe-to-dismiss: drag a sheet down (the search sheet, the More menu, shortcuts, a dialog) and let go.
+  const sheets = () => [sheet.open && sheet, more.getAttribute('aria-expanded') === 'true' && document.getElementById('main-nav'), shortcuts?.menu, document.querySelector('dialog.dialog[open]')].filter(Boolean);
+  const dismiss = element => {
+    if (element === sheet || element.tagName === 'DIALOG') element.close?.();
+    else if (element.id === 'main-nav') more.click();
+    else closeShortcuts();
+  };
+  let drag = null;
+  document.addEventListener('touchstart', event => {
+    drag = null;
+    const element = sheets().find(candidate => candidate.contains(event.target));
+    if (!element || event.touches.length !== 1 || !matchMedia('(max-width:700px)').matches) return;
+    if (event.target.closest('input,textarea,select,[contenteditable]')) return;
+    const scroller = event.target.closest('.search-results') || element;
+    if (scroller.scrollTop > 0) return;
+    drag = { element, y: event.touches[0].clientY, x: event.touches[0].clientX, t: Date.now(), dy: 0 };
+  }, { passive: true });
+  document.addEventListener('touchmove', event => {
+    if (!drag) return;
+    const dy = event.touches[0].clientY - drag.y;
+    if (!drag.active) {
+      if (Math.abs(event.touches[0].clientX - drag.x) > Math.abs(dy) || dy < 8) { if (dy < -8 || Math.abs(event.touches[0].clientX - drag.x) > 12) drag = null; return; }
+      drag.active = true;
+    }
+    drag.dy = Math.max(0, dy);
+    drag.element.style.transition = 'none';
+    drag.element.style.translate = `0 ${drag.dy}px`;
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    if (!drag?.active) { drag = null; return; }
+    const { element, dy, t } = drag;
+    drag = null;
+    const fast = dy / Math.max(1, Date.now() - t) > 0.6;
+    element.style.transition = 'translate .22s ease-out';
+    if (dy > 90 || (dy > 40 && fast)) {
+      element.style.translate = '0 100vh';
+      setTimeout(() => { dismiss(element); element.style.translate = ''; element.style.transition = ''; }, 200);
+    } else {
+      element.style.translate = '';
+      setTimeout(() => { element.style.transition = ''; }, 240);
+    }
+  });
 
   return { dock, openSearch, setDrawer, openShortcuts };
 }

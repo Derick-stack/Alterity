@@ -49,7 +49,7 @@ const touch = (page, points) => page.evaluate(points => {
   const menu = await p.locator('#main-nav').boundingBox();
   const pill = await p.locator('.tabbar').boundingBox();
   ok(await p.locator('#main-nav').getAttribute('data-open') === 'true' && menu.y + menu.height >= pill.y + pill.height - 2 && menu.x <= pill.x + 1, 'More grows the bar into a menu around it');
-  ok(await p.locator('#main-nav').evaluate(el => getComputedStyle(el).animationName) === 'grow-menu', 'with the grow animation');
+  ok(await p.locator('#main-nav').evaluate(el => getComputedStyle(el).transitionProperty.includes('clip-path')), 'it grows with a transition');
   await p.waitForTimeout(450);
   ok(Math.abs((await p.locator('.tab-indicator').boundingBox()).x - (await p.locator('.tabbar button.tab-link').boundingBox()).x) < 3, 'the highlight moves to More');
   await p.keyboard.press('Escape');

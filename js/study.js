@@ -576,7 +576,6 @@ export function initNotes() {
     });
     pin.addEventListener('click', () => { update(state => { const item = state.studyNotes.find(entry => entry.id === note.id); item.pinned = !item.pinned; }); renderList(); renderEditor(); });
     remove.addEventListener('click', async () => {
-      if (!await confirmDialog({ title: 'Delete this note?', message: `“${note.title || 'Untitled'}” and any flashcards in it will be removed. You can undo for 5 seconds.`, confirmLabel: 'Delete note', danger: true })) return;
       const saved = notes().find(item => item.id === note.id);
       update(state => { state.studyNotes = state.studyNotes.filter(item => item.id !== note.id); });
       currentId = null;

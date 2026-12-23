@@ -254,6 +254,33 @@ export function mountShell() {
   subscribe(renderStats);
 }
 
+/** Grey placeholder rows that shimmer while something loads, shaped like the content that is coming. */
+export function skeleton(rows = 3, label = 'Loading') {
+  return h('div', { class: 'skeleton', role: 'status', 'aria-label': label }, Array.from({ length: rows }, (_, index) => h('span', { class: 'skeleton-line', style: `--w:${[92, 74, 84, 60][index % 4]}%` })));
+}
+
+// A double tap never does a thing twice: a second submit of the same form with the same values within
+// 600 ms (a double tap, or Enter pressed twice) is ignored, and so is a second press of a [data-once]
+// button. Entering something different, or the same thing again later, works as normal.
+if (typeof document !== 'undefined') {
+  const last = new WeakMap();
+  const tooSoon = (target, key) => {
+    const now = Date.now();
+    const before = last.get(target);
+    last.set(target, { at: now, key });
+    return Boolean(before) && before.key === key && now - before.at < 600;
+  };
+  document.addEventListener('click', event => {
+    const button = event.target.closest?.('[data-once]');
+    if (button && tooSoon(button, '')) { event.preventDefault(); event.stopImmediatePropagation(); }
+  }, true);
+  document.addEventListener('submit', event => {
+    const form = event.target;
+    const key = [...form.elements].map(field => `${field.name || field.id}=${field.type === 'checkbox' || field.type === 'radio' ? field.checked : field.value}`).join('&');
+    if (tooSoon(form, key)) { event.preventDefault(); event.stopImmediatePropagation(); }
+  }, true);
+}
+
 // In-text "Report a problem" buttons (privacy and terms pages) open the same form as the footer one.
 if (typeof document !== 'undefined') document.addEventListener('click', event => {
   if (event.target.closest?.('[data-open-report]')) void import('./report.js').then(module => module.openReport());

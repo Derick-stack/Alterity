@@ -3,7 +3,7 @@
 // The database rules (supabase/schema.sql) enforce all of this; this file only shows it.
 import { supabaseConfigured } from './config.js';
 import { getDayKey, getState, socialLocked, subscribe } from './store.js';
-import { $, h, confirmDialog, toast } from './ui.js';
+import { $, h, confirmDialog, toast, skeleton } from './ui.js';
 import { displayName, publishStatus, reportContent, showLinkDialog, socialSession } from './social.js';
 
 export const GROUP_KEY = 'alterity-group-code';
@@ -221,6 +221,7 @@ export function mountGroups() {
     session = current;
     render();
     if (!session) return;
+    body.replaceChildren(skeleton(2, 'Loading groups'));
     await publishStatus(session.client, session.user);
     await load();
     if (pending) await join(pending);

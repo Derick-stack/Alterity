@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://tkibyqkudkttsuruasyd.supabase.co wss://tkibyqkudkttsuruasyd.supabase.co; frame-src https://open.spotify.com https://www.youtube-nocookie.com https://embed.music.apple.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'inline-speculation-rules'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://tkibyqkudkttsuruasyd.supabase.co wss://tkibyqkudkttsuruasyd.supabase.co; frame-src https://open.spotify.com https://www.youtube-nocookie.com https://embed.music.apple.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="Alterity: a private daily routine for faith, fitness and focus.">
 <meta name="theme-color" content="#070a18">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -24,6 +24,7 @@
 <title>Today · Alterity</title>
 <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style-luxury.css">
+<link rel="modulepreload" href="js/boot.js">
 <script type="module" src="js/app.js"></script>
 <link rel="modulepreload" href="js/pages/home.js">
 <link rel="modulepreload" href="js/weekly-note.js">
@@ -48,7 +49,7 @@
 <section class="card" data-section="motivation"><h2>Motivation</h2><p class="big" id="quote"></p><button id="newQuote" class="ghost">Another quote</button></section>
 
 <section class="card" data-section="challenge"><h2>Daily challenge</h2><p class="big" id="chal"></p><button id="chalBtn">Mark complete (+20 XP)</button><small id="chalStatus" aria-live="polite"></small></section>
-<section class="card" data-section="music"><h2>Music</h2><div data-music-mount="home"><p class="empty-state">Loading playlists…</p></div></section>
+<section class="card" data-section="music"><h2>Music</h2><div data-music-mount="home"><div class="skeleton" role="status" aria-label="Loading playlists"><span class="skeleton-line" style="--w:80%"></span><span class="skeleton-line" style="--w:60%"></span></div></div></section>
 
 </div>
 </details>

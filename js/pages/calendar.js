@@ -105,11 +105,9 @@ export function initCalendar() {
   }
 
   async function deleteEvent(event) {
-    const confirmed = await confirmDialog({ title: 'Delete calendar event?', message: event.recurrence?.frequency !== 'none' ? 'This removes the recurring event series.' : 'This removes this event from your calendar.', confirmLabel: 'Delete', danger: true });
-    if (!confirmed) return;
     const saved = getState().calendarEvents.find(item => item.id === event.id);
     update(state => { state.calendarEvents = state.calendarEvents.filter(item => item.id !== event.id); });
-    toast('Calendar event deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { update(state => state.calendarEvents.push(saved)); render(); } });
+    toast(event.recurrence?.frequency && event.recurrence.frequency !== 'none' ? 'Repeating event deleted (every repeat).' : 'Calendar event deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { update(state => state.calendarEvents.push(saved)); render(); } });
     render();
   }
 
