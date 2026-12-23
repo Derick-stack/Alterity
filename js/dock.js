@@ -1,0 +1,291 @@
+// The phone navigation: a floating tab pill that shrinks on scroll, slides its highlight as you swipe
+// along it, pops its icons, opens shortcuts on a long press and grows into the More menu; a search
+// button beside it; a push-over drawer with every page; a large page title that collapses into the
+// header; and a swipe right anywhere to go back. Desktop keeps the header nav (search opens with "/").
+import { h, icon } from './ui.js';
+import { getState } from './store.js';
+
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce';
+const page = href => href.split('#')[0];
+
+// Long-press a tab for these.
+export const SHORTCUTS = {
+  'index.html': [['Your habits', 'index.html#quick-habits'], ['Ask the Meridian coach', 'index.html#nadir'], ['Today’s devotional', 'index.html#devotional']],
+  'faith.html': [['Today’s reading', 'faith.html#bible-plan'], ['Write a prayer', 'faith.html#prayer-entry-form'], ['Gratitude', 'faith.html#gratitude-form']],
+  'workouts.html': [['This week’s plan', 'workouts.html#plan'], ['Ask the coach', 'workouts.html#coach'], ['Exercise library', 'workouts.html#exercise-library-section']],
+  'focus.html': [['Start a focus timer', 'focus.html#timer'], ['Notes', 'focus.html#notes'], ['Study', 'focus.html#study']],
+  'focus.html#study': [['Study and flashcards', 'focus.html#study'], ['Notes', 'focus.html#notes'], ['Start a focus timer', 'focus.html#timer']]
+};
+
+/** What the search sheet looks through: pages, shortcuts and the person's own things (all on this device). */
+export function searchIndex(state, pages) {
+  const items = pages.map(([url, label]) => ({ label, url, kind: 'Page' }));
+  const seen = new Set(items.map(item => item.url));
+  Object.values(SHORTCUTS).flat().forEach(([label, url]) => { if (!seen.has(url)) { seen.add(url); items.push({ label, url, kind: 'Shortcut' }); } });
+  const add = (list, kind, url, label = item => item.title) => (list || []).forEach(item => { const text = String(label(item) || '').trim(); if (text) items.push({ label: text, url, kind }); });
+  add((state.habitDefinitions || []).filter(habit => !habit.archived), 'Habit', 'habits.html');
+  add(state.workoutRoutines, 'Workout', 'workouts.html#routine-builder');
+  add(state.studyNotes, 'Note', 'focus.html#notes');
+  Object.keys(state.studyCards || {}).forEach(deck => items.push({ label: deck, url: 'focus.html#study', kind: 'Flashcards' }));
+  add(state.goals, 'Goal', 'future.html');
+  add(state.calendarEvents, 'Event', 'calendar.html', event => `${event.title || ''}${event.date ? ` · ${event.date}` : ''}`);
+  add(state.prayerRequests, 'Prayer', 'faith.html#prayer-request-form');
+  return items;
+}
+
+export function searchMatches(items, query, limit = 30) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return items.filter(item => item.kind === 'Page').slice(0, limit);
+  const scored = items.map(item => {
+    const text = `${item.label} ${item.kind}`.toLowerCase();
+    if (!words.every(word => text.includes(word))) return null;
+    return { item, score: (item.label.toLowerCase().startsWith(words[0]) ? 0 : 1) + (item.kind === 'Page' ? 0 : 0.5) };
+  }).filter(Boolean);
+  return scored.sort((a, b) => a.score - b.score).slice(0, limit).map(entry => entry.item);
+}
+
+export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
+  const root = document.documentElement;
+  const indicator = h('span', { class: 'tab-indicator', 'aria-hidden': 'true' });
+  tabbar.prepend(indicator);
+  const search = h('button', { type: 'button', class: 'dock-search', 'aria-label': 'Search', 'aria-haspopup': 'dialog' }, icon('search'));
+  const dock = h('div', { class: 'dock' }, tabbar, search);
+  document.body.append(dock);
+  const items = [...tabLinks, more];
+
+  // 5 + highlight: a pill slides under the current tab (or wherever your finger is while swiping).
+  const placeIndicator = (target = more.getAttribute('aria-expanded') === 'true' ? more : items.find(item => item.getAttribute('aria-current') === 'page')) => {
+    if (!target) { indicator.style.opacity = '0'; return; }
+    indicator.style.opacity = '1';
+    indicator.style.width = `${target.offsetWidth}px`;
+    indicator.style.transform = `translateX(${target.offsetLeft}px)`;
+  };
+  const pop = item => { const svg = item.querySelector('svg'); if (!svg || reduced()) return; svg.classList.remove('pop'); void svg.getBoundingClientRect(); svg.classList.add('pop'); };
+  requestAnimationFrame(() => placeIndicator());
+  addEventListener('resize', () => placeIndicator());
+  addEventListener('hashchange', () => requestAnimationFrame(() => placeIndicator()));
+  tabbar.addEventListener('transitionend', () => placeIndicator());
+  new MutationObserver(() => placeIndicator()).observe(more, { attributes: true, attributeFilter: ['aria-expanded'] });
+  items.forEach(item => item.addEventListener('click', () => pop(item)));
+  // Links are draggable by default, and a link drag cancels the swipe along the bar.
+  tabLinks.forEach(link => { link.draggable = false; link.addEventListener('dragstart', event => event.preventDefault()); });
+
+  // 8 Hold for shortcuts, 4 swipe along the bar to switch tabs.
+  let press = null;
+  let swallowClick = false;
+  const itemAt = x => items.find(item => { const box = item.getBoundingClientRect(); return x >= box.left && x <= box.right; });
+  tabbar.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button > 0) return;
+    const item = event.target.closest('.tab-link');
+    if (!item) return;
+    press = { x: event.clientX, t: Date.now(), item, over: item, dragging: false, id: event.pointerId };
+    press.hold = item.tagName === 'A' ? setTimeout(() => { if (press && !press.dragging) { swallowClick = true; openShortcuts(item); press = null; } }, 480) : 0;
+  });
+  tabbar.addEventListener('pointermove', event => {
+    if (!press || event.pointerId !== press.id) return;
+    const dx = event.clientX - press.x;
+    if (!press.dragging && Math.abs(dx) > 12) {
+      press.dragging = true;
+      clearTimeout(press.hold);
+      try { tabbar.setPointerCapture(event.pointerId); } catch { /* pointer already gone */ }
+      tabbar.dataset.dragging = 'true';
+    }
+    if (press.dragging) {
+      const over = itemAt(event.clientX) || press.over;
+      if (over !== press.over) { press.over = over; pop(over); navigator.vibrate?.(5); }
+      placeIndicator(over);
+    }
+  });
+  const endPress = event => {
+    if (!press) return;
+    clearTimeout(press.hold);
+    const { dragging, item, x, t } = press;
+    let { over } = press;
+    press = null;
+    delete tabbar.dataset.dragging;
+    if (!dragging || event.type === 'pointercancel') { placeIndicator(); return; }
+    swallowClick = true;
+    // A quick flick that ends on the same tab moves one tab over.
+    const dx = event.clientX - x;
+    if (over === item && Math.abs(dx) > 30 && Date.now() - t < 300) over = items[Math.max(0, Math.min(items.length - 1, items.indexOf(item) + Math.sign(dx)))] || item;
+    placeIndicator(over);
+    if (over === more) more.click();
+    else if (over && over.getAttribute('aria-current') !== 'page') { swallowClick = false; over.click(); swallowClick = true; }
+    setTimeout(() => { swallowClick = false; }, 50);
+  };
+  tabbar.addEventListener('pointerup', endPress);
+  tabbar.addEventListener('pointercancel', endPress);
+  tabbar.addEventListener('click', event => { if (swallowClick) { event.preventDefault(); event.stopImmediatePropagation(); swallowClick = false; } }, true);
+  tabbar.addEventListener('contextmenu', event => {
+    const item = event.target.closest('a.tab-link');
+    if (!item) return;
+    event.preventDefault();
+    if (press) { clearTimeout(press.hold); press = null; }
+    openShortcuts(item);
+  });
+
+  let shortcuts = null;
+  const closeShortcuts = (focusBack = false) => { if (!shortcuts) return; const { menu, item } = shortcuts; shortcuts = null; menu.remove(); if (focusBack) item.focus(); };
+  function openShortcuts(item) {
+    closeShortcuts();
+    const href = item.getAttribute('href');
+    const list = SHORTCUTS[href] || SHORTCUTS[page(href)];
+    if (!list) return;
+    navigator.vibrate?.(12);
+    pop(item);
+    const label = item.textContent.trim();
+    const menu = h('div', { class: 'tab-shortcuts', role: 'menu', 'aria-label': `${label} shortcuts` },
+      h('p', { class: 'tab-shortcuts-title', 'aria-hidden': 'true' }, label),
+      list.map(([text, url]) => h('a', { href: url, role: 'menuitem' }, text)));
+    document.body.append(menu);
+    const box = item.getBoundingClientRect();
+    const width = menu.offsetWidth;
+    menu.style.left = `${Math.max(8, Math.min(innerWidth - width - 8, box.left + box.width / 2 - width / 2))}px`;
+    menu.style.bottom = `${innerHeight - dock.getBoundingClientRect().top + 8}px`;
+    shortcuts = { menu, item };
+    menu.querySelector('a')?.focus({ preventScroll: true });
+    menu.addEventListener('click', event => { if (event.target.closest('a')) closeShortcuts(); });
+  }
+  document.addEventListener('pointerdown', event => { if (shortcuts && !shortcuts.menu.contains(event.target)) closeShortcuts(); });
+  document.addEventListener('keydown', event => {
+    if (!shortcuts) return;
+    const links = [...shortcuts.menu.querySelectorAll('a')];
+    const at = links.indexOf(document.activeElement);
+    if (event.key === 'Escape') { event.preventDefault(); closeShortcuts(true); }
+    else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); links[(at + (event.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length].focus(); }
+  });
+
+  // 6 Search at the bottom: the box sits under your thumb, results above it.
+  const input = h('input', { type: 'search', id: 'site-search-input', placeholder: 'Search pages, habits, notes…', autocomplete: 'off', enterkeyhint: 'go', 'aria-label': 'Search Alterity', 'aria-controls': 'site-search-results' });
+  const results = h('ul', { id: 'site-search-results', class: 'search-results', 'aria-live': 'polite' });
+  const closeSearch = h('button', { type: 'button', class: 'ghost search-close' }, 'Close');
+  const form = h('form', { class: 'search-form', role: 'search' }, input, closeSearch);
+  const sheet = h('dialog', { class: 'search-sheet', 'aria-label': 'Search' }, results, form);
+  document.body.append(sheet);
+  let index = [];
+  const show = () => {
+    const found = searchMatches(index, input.value);
+    results.replaceChildren(...(found.length ? found.map(item => h('li', {}, h('a', { href: item.url }, h('span', {}, item.label), h('small', {}, item.kind))))
+      : [h('li', { class: 'search-empty' }, `Nothing matches “${input.value.trim()}”.`)]));
+  };
+  const openSearch = () => {
+    index = searchIndex(getState(), pages);
+    input.value = '';
+    show();
+    if (!sheet.open) sheet.showModal();
+    input.focus();
+  };
+  search.addEventListener('click', openSearch);
+  input.addEventListener('input', show);
+  // Escape in a search box only clears it in some browsers; here it closes the sheet.
+  input.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); sheet.close(); } });
+  form.addEventListener('submit', event => { event.preventDefault(); results.querySelector('a')?.click(); });
+  closeSearch.addEventListener('click', () => sheet.close());
+  sheet.addEventListener('click', event => { if (event.target === sheet) sheet.close(); if (event.target.closest('a')) sheet.close(); });
+  document.addEventListener('keydown', event => {
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target.closest?.('input,textarea,select,[contenteditable],[contenteditable=""]') || document.querySelector('dialog[open]')) return;
+    event.preventDefault();
+    openSearch();
+  });
+
+  // 1 Shrinks on scroll (down: icons only; up: back to full). 9 The page title collapses into the header.
+  const title = document.querySelector('main h1');
+  const bar = header?.querySelector('.bar');
+  const barTitle = h('span', { class: 'bar-title', 'aria-hidden': 'true' });
+  if (title && bar) { title.classList.add('large-title'); bar.append(barTitle); }
+  let lastY = scrollY;
+  let ticking = false;
+  const onScroll = () => {
+    ticking = false;
+    const y = scrollY;
+    if (y < 60 || y < lastY - 6) delete dock.dataset.compact;
+    else if (y > lastY + 6) dock.dataset.compact = 'true';
+    if (Math.abs(y - lastY) > 6 || y < 60) lastY = y;
+    if (title && bar) {
+      // How far until the title's bottom edge passes under the header (page coordinates, not offsetParent's).
+      const end = title.getBoundingClientRect().bottom + y - (header.offsetHeight || 0);
+      const progress = Math.max(0, Math.min(1, end > 0 ? y / end : 1));
+      title.style.setProperty('--title-p', progress.toFixed(3));
+      const collapsed = progress >= 0.98;
+      if (collapsed && header.dataset.collapsed !== 'true') barTitle.textContent = title.textContent.trim();
+      if (collapsed) header.dataset.collapsed = 'true'; else delete header.dataset.collapsed;
+    }
+  };
+  addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
+  onScroll();
+
+  // 7 Push-over drawer: every page, the content slides aside to make room.
+  const drawerButton = h('button', { type: 'button', class: 'drawer-btn ghost', 'aria-label': 'Open all pages', 'aria-expanded': 'false', 'aria-controls': 'side-drawer' }, icon('menu'));
+  const current = location.pathname.split('/').pop() || 'index.html';
+  const drawer = h('nav', { id: 'side-drawer', class: 'side-drawer', 'aria-label': 'All pages', inert: '' },
+    h('p', { class: 'drawer-title' }, 'Alterity'),
+    pages.map(([url, label, symbol]) => h('a', { href: url, ...(url === current ? { 'aria-current': 'page' } : {}) }, icon(symbol), h('span', {}, label))),
+    h('button', { type: 'button', class: 'ghost drawer-search' }, icon('search'), h('span', {}, 'Search')));
+  const scrim = h('div', { class: 'drawer-scrim', 'aria-hidden': 'true' });
+  document.body.append(scrim, drawer);
+  bar?.prepend(drawerButton);
+  const setDrawer = open => {
+    root.classList.toggle('drawer-open', open);
+    drawerButton.setAttribute('aria-expanded', String(open));
+    drawerButton.setAttribute('aria-label', open ? 'Close all pages' : 'Open all pages');
+    if (open) { drawer.removeAttribute('inert'); drawer.querySelector('a')?.focus({ preventScroll: true }); }
+    else { drawer.setAttribute('inert', ''); if (drawer.contains(document.activeElement)) drawerButton.focus(); }
+  };
+  drawerButton.addEventListener('click', () => setDrawer(!root.classList.contains('drawer-open')));
+  scrim.addEventListener('click', () => setDrawer(false));
+  drawer.querySelector('.drawer-search').addEventListener('click', () => { setDrawer(false); openSearch(); });
+  drawer.addEventListener('click', event => { if (event.target.closest('a')) setDrawer(false); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && root.classList.contains('drawer-open')) setDrawer(false); });
+
+  // 10 Swipe back anywhere: a right swipe from anywhere on the page (not just the edge) goes back.
+  const hint = h('div', { class: 'back-hint', 'aria-hidden': 'true' }, '‹');
+  document.body.append(hint);
+  const scrollsSideways = element => {
+    for (let node = element; node && node !== document.body; node = node.parentElement) {
+      if (node.scrollWidth > node.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(node).overflowX)) return true;
+    }
+    return false;
+  };
+  let swipe = null;
+  document.addEventListener('touchstart', event => {
+    swipe = null;
+    if (event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    const target = event.target;
+    // The left 20 px belong to the browser's own back gesture; drawers, dialogs, the dock and controls keep their touches.
+    if (touch.clientX < 20 || target.closest?.('input,textarea,select,[contenteditable],dialog,.dock,.tab-shortcuts,.side-drawer,.nav-links,[data-no-swipe]')) return;
+    if (scrollsSideways(target)) return;
+    if (root.classList.contains('drawer-open')) { swipe = { x: touch.clientX, y: touch.clientY, closeDrawer: true }; return; }
+    if (history.length < 2) return;
+    swipe = { x: touch.clientX, y: touch.clientY, t: Date.now(), active: false };
+  }, { passive: true });
+  document.addEventListener('touchmove', event => {
+    if (!swipe) return;
+    const touch = event.touches[0];
+    const dx = touch.clientX - swipe.x;
+    const dy = touch.clientY - swipe.y;
+    if (swipe.closeDrawer) { if (dx < -50 && Math.abs(dx) > Math.abs(dy)) { setDrawer(false); swipe = null; } return; }
+    if (!swipe.active) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { swipe = null; return; }
+      if (dx > 14 && dx > Math.abs(dy) * 1.5) swipe.active = true; else return;
+    }
+    swipe.dx = dx;
+    const pull = Math.min(dx, 110);
+    hint.style.opacity = String(Math.min(1, pull / 90));
+    hint.style.transform = `translateX(${pull * 0.6 - 40}px)`;
+    hint.dataset.ready = String(dx > 90);
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    if (!swipe?.active) { swipe = null; return; }
+    const { dx = 0, t } = swipe;
+    swipe = null;
+    hint.style.opacity = '0';
+    hint.style.transform = '';
+    delete hint.dataset.ready;
+    if (dx > 90 || (dx > 50 && dx / (Date.now() - t) > 0.5)) history.back();
+  });
+  document.addEventListener('touchcancel', () => { swipe = null; hint.style.opacity = '0'; hint.style.transform = ''; });
+
+  return { dock, openSearch, setDrawer, openShortcuts };
+}

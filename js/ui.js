@@ -2,6 +2,7 @@ import { getDayKey, getState, subscribe } from './store.js';
 import { initMesh } from './mesh.js';
 import { initPageTransitions, initReveal } from './motion.js';
 import { brandContents } from './brand.js';
+import { mountDock } from './dock.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -48,7 +49,9 @@ const iconPaths = {
   faith: 'M12 3v18m-7-11h14m-12-4h10',
   study: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Zm0 15A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5ZM9 7h7m-7 4h5',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
-  menu: 'M4 6h16M4 12h16M4 18h16'
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm9 16-4.2-4.2',
+  account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 9a7 7 0 0 1 14 0'
 };
 
 export function icon(name) {
@@ -235,7 +238,8 @@ export function mountShell() {
     };
     markTabs();
     addEventListener('hashchange', markTabs);
-    document.body.append(h('nav', { class: 'tabbar', 'aria-label': 'Quick navigation' }, tabLinks, more));
+    const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Quick navigation' }, tabLinks, more);
+    mountDock({ tabbar, tabLinks, tabs, more, header, pages: [...primaryItems, ...secondaryItems, ['account.html', 'Account', 'account']] });
     document.body.append(h('footer', {}, h('a', { href: 'settings.html#data' }, 'Your data: export, restore & sync'), ' · ', h('a', { href: 'privacy.html' }, 'Privacy'), ' · ', h('a', { href: 'terms.html' }, 'Terms'), ' · ', reportButton()));
   }
   document.addEventListener('keydown', handleEnterToSubmit);
