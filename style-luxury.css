@@ -1730,3 +1730,15 @@ main:focus{outline:none}
 /* Cards you work inside don't lift on hover: the lift could move a card's edge out from under the pointer,
    drop it back, and loop into a jiggle that also makes its buttons hard to click. */
 .card:has(input,select,textarea,.quiz-choice,form):hover{transform:none}
+/* Sync status: a dot on the account chip (green synced, gold syncing, red problem) and the home-screen notice. */
+.avatar-initial{position:relative}
+.sync-dot{position:absolute;right:-2px;bottom:-2px;width:10px;height:10px;border-radius:50%;border:2px solid var(--bg1);background:var(--muted)}
+.sync-dot[data-sync=ok]{background:#4caf7a}
+.sync-dot[data-sync=syncing]{background:var(--gold)}
+.sync-dot[data-sync=error]{background:#e0573f}
+.sync-line[data-sync=error]{color:#ff9b8a}
+[data-mode=light] .sync-line[data-sync=error]{color:#a8281c}
+.standalone-signin{display:flex;gap:.8rem;align-items:center;justify-content:space-between;flex-wrap:wrap;border-color:var(--gold);margin-bottom:1rem}
+.standalone-signin p{margin:0;flex:1 1 16rem}
+.standalone-actions{display:flex;gap:.5rem;align-items:center}
+@media(forced-colors:active){.sync-dot{forced-color-adjust:none}}
