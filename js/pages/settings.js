@@ -170,6 +170,11 @@ function setupAppearance() {
     save(state => { state.appPrefs.reduceMotion = motion.checked ? 'on' : 'system'; }, motion.checked ? 'Animations off' : 'Following your device');
     applyTheme();
   });
+  const haptics = $('#haptics');
+  haptics.checked = getState().appPrefs.haptics !== false;
+  haptics.addEventListener('change', () => {
+    save(state => { state.appPrefs.haptics = haptics.checked; }, haptics.checked ? 'Haptics on' : 'Haptics off');
+  });
 }
 
 function setupNotifications() {

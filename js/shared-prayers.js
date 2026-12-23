@@ -94,9 +94,9 @@ export function mountSharedPrayers() {
         h('div', { class: 'shared-actions' },
           h('small', {}, item.answered ? 'Answered ✓' : praying.length ? `${praying.length} praying` : 'Be the first to pray'), ...actions));
     });
-    body.replaceChildren(form, rows.length ? h('ul', { class: 'shared-list' }, ...rows) : h('p', { class: 'empty' }, 'No shared requests yet.'),
+    body.replaceChildren(...[form, rows.length ? h('ul', { class: 'shared-list' }, ...rows) : h('p', { class: 'empty' }, 'No shared requests yet.'),
       hiddenCount ? unhideButton(hiddenCount) : null,
-      h('p', { class: 'field-note' }, 'Partner requests are seen by your partners; group requests by that group. Text can’t be edited after sharing, only deleted. Anything wrong? Tap Report.'));
+      h('p', { class: 'field-note' }, 'Partner requests are seen by your partners; group requests by that group. Text can’t be edited after sharing, only deleted. Anything wrong? Tap Report.')].filter(Boolean));
   };
 
   function unhideButton(count) {

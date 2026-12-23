@@ -61,17 +61,18 @@ const touch = (page, points, selector) => page.evaluate(([points, selector]) => 
   // Swipe-to-dismiss.
   await p.waitForTimeout(350);
   const sheetBox = await p.locator('.search-sheet').boundingBox();
-  await touch(p, [[200, sheetBox.y + 10], [200, sheetBox.y + 40], [200, sheetBox.y + 120], [200, sheetBox.y + 200]], '.sheet-grabber');
+  const bottom = sheetBox.y + sheetBox.height;
+  await touch(p, [[200, bottom - 10], [200, bottom - 40], [200, bottom - 120], [200, bottom - 200]], '.sheet-grabber');
   await p.waitForTimeout(400);
-  ok(await p.locator('.search-sheet[open]').count() === 0, 'swiping the search sheet down dismisses it');
+  ok(await p.locator('.search-sheet[open]').count() === 0, 'swiping the search sheet up dismisses it (it drops from the top)');
 
-  // Interruptible More menu.
+  // Interruptible menu: More opens the drawer; tapping again mid-slide reverses it.
   const moreButton = p.locator('.tabbar button.tab-link');
-  await moreButton.click(); await p.waitForTimeout(90); await moreButton.click();
-  const mid = await p.locator('#main-nav').evaluate(el => ({ open: el.dataset.open, clip: getComputedStyle(el).clipPath }));
-  ok(mid.open === 'false', 'tapping More again mid-way reverses it');
-  await p.waitForTimeout(500);
-  ok(!(await p.locator('#main-nav').isVisible()), 'and it finishes closed');
+  await moreButton.click(); await p.waitForTimeout(90);
+  await p.locator('.drawer-scrim').click({ force: true });
+  ok(!(await p.evaluate(() => document.documentElement.classList.contains('drawer-open'))), 'closing the menu mid-way reverses it');
+  await p.waitForTimeout(550);
+  ok((await p.locator('#side-drawer').boundingBox()).x < -100, 'and it finishes closed');
 
   // Predictive back: the page follows the finger and names where Back goes.
   await p.evaluate(() => { location.href = 'habits.html'; }); await p.waitForURL(/habits/); await p.waitForTimeout(800);

@@ -15,6 +15,15 @@ export async function initAccount() {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { $('#account-status').textContent = 'Sign in to manage account settings. Guest mode is available without an account.'; bindExport(); return; }
     $('#account-email').textContent = user.email || 'Signed in';
+    // Sign out lives here (on phones the header only shows your avatar, which links to this page).
+    const signOut = $('#account-signout');
+    signOut.hidden = false;
+    signOut.addEventListener('click', async () => {
+      const { error } = await supabase.auth.signOut();
+      if (error) { $('#account-status').textContent = error.message; return; }
+      void import('../sync.js').then(module => module.stopAutoSync?.());
+      location.href = 'index.html';
+    });
     $('#account-name').value = user.user_metadata?.display_name || getState().name;
     $('#account-profile-form').addEventListener('submit', async event => {
       event.preventDefault();

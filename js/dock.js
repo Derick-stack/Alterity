@@ -2,6 +2,7 @@
 // along it, pops its icons, opens shortcuts on a long press and grows into the More menu; a search
 // button beside it; a push-over drawer with every page; a large page title that collapses into the
 // header; and a swipe right anywhere to go back. Desktop keeps the header nav (search opens with "/").
+import { tick } from './haptics.js';
 import { h, icon, applyTheme } from './ui.js';
 import { getState, update } from './store.js';
 
@@ -177,7 +178,7 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   const kbd = text => h('kbd', {}, text);
   const hints = h('p', { class: 'search-hints' }, kbd('↵'), ' open · ', kbd('Esc'), ' close · ', kbd(isMac ? '⌘K' : 'Ctrl K'), ' or ', kbd('/'), ' from any page');
-  const sheet = h('dialog', { class: 'search-sheet', 'aria-label': 'Search and commands' }, h('span', { class: 'sheet-grabber', 'aria-hidden': 'true' }), results, form, hints);
+  const sheet = h('dialog', { class: 'search-sheet', 'aria-label': 'Search and commands' }, h('span', { class: 'sheet-grabber', 'aria-hidden': 'true' }), form, results, hints);
   document.body.append(sheet);
   let index = [];
   // Recognition over recall: what you opened recently is listed first, so you don't have to remember it.
@@ -258,9 +259,10 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   const drawerButton = h('button', { type: 'button', class: 'drawer-btn ghost', 'aria-label': 'Open all pages', 'aria-expanded': 'false', 'aria-controls': 'side-drawer' }, icon('menu'));
   const current = location.pathname.split('/').pop() || 'index.html';
   const drawer = h('nav', { id: 'side-drawer', class: 'side-drawer', 'aria-label': 'All pages', inert: '' },
-    h('p', { class: 'drawer-title' }, 'Alterity'),
-    pages.map(([url, label, symbol]) => h('a', { href: url, ...(url === current ? { 'aria-current': 'page' } : {}) }, icon(symbol), h('span', {}, label))),
-    h('button', { type: 'button', class: 'ghost drawer-search' }, icon('search'), h('span', {}, 'Search')));
+    h('div', { class: 'drawer-inner' },
+      h('p', { class: 'drawer-title' }, 'Alterity'),
+      pages.map(([url, label, symbol], index) => h('a', { href: url, style: `--i:${index}`, ...(url === current ? { 'aria-current': 'page' } : {}) }, icon(symbol), h('span', {}, label))),
+      h('button', { type: 'button', class: 'ghost drawer-search', style: `--i:${pages.length}` }, icon('search'), h('span', {}, 'Search'))));
   const scrim = h('div', { class: 'drawer-scrim', 'aria-hidden': 'true' });
   document.body.append(scrim, drawer);
   bar?.prepend(drawerButton);
@@ -268,11 +270,13 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   headerSearch.addEventListener('click', openSearch);
   header?.querySelector('.help-trigger')?.before(headerSearch);
   const setDrawer = open => {
+    if (open !== root.classList.contains('drawer-open')) tick();
     root.classList.toggle('drawer-open', open);
+    more.setAttribute('aria-expanded', String(open));
     drawerButton.setAttribute('aria-expanded', String(open));
     drawerButton.setAttribute('aria-label', open ? 'Close all pages' : 'Open all pages');
     if (open) { drawer.removeAttribute('inert'); drawer.querySelector('a')?.focus({ preventScroll: true }); }
-    else { drawer.setAttribute('inert', ''); if (drawer.contains(document.activeElement)) drawerButton.focus(); }
+    else { drawer.setAttribute('inert', ''); if (drawer.contains(document.activeElement)) (matchMedia('(max-width:700px)').matches ? more : drawerButton).focus(); }
   };
   drawerButton.addEventListener('click', () => setDrawer(!root.classList.contains('drawer-open')));
   scrim.addEventListener('click', () => setDrawer(false));
@@ -358,27 +362,29 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
     if (event.target.closest('input,textarea,select,[contenteditable]')) return;
     const scroller = event.target.closest('.search-results') || element;
     if (scroller.scrollTop > 0) return;
-    drag = { element, y: event.touches[0].clientY, x: event.touches[0].clientX, t: Date.now(), dy: 0 };
+    // A sheet that drops from the top (search on phones) is pushed back up; the others are pulled down.
+    const up = element.getBoundingClientRect().top < 4 && element.getBoundingClientRect().bottom < innerHeight - 40;
+    drag = { element, up, y: event.touches[0].clientY, x: event.touches[0].clientX, t: Date.now(), dy: 0 };
   }, { passive: true });
   document.addEventListener('touchmove', event => {
     if (!drag) return;
-    const dy = event.touches[0].clientY - drag.y;
+    const dy = (event.touches[0].clientY - drag.y) * (drag.up ? -1 : 1);
     if (!drag.active) {
       if (Math.abs(event.touches[0].clientX - drag.x) > Math.abs(dy) || dy < 8) { if (dy < -8 || Math.abs(event.touches[0].clientX - drag.x) > 12) drag = null; return; }
       drag.active = true;
     }
     drag.dy = Math.max(0, dy);
     drag.element.style.transition = 'none';
-    drag.element.style.translate = `0 ${drag.dy}px`;
+    drag.element.style.translate = `0 ${drag.up ? -drag.dy : drag.dy}px`;
   }, { passive: true });
   document.addEventListener('touchend', () => {
     if (!drag?.active) { drag = null; return; }
-    const { element, dy, t } = drag;
+    const { element, dy, t, up } = drag;
     drag = null;
     const fast = dy / Math.max(1, Date.now() - t) > 0.6;
     element.style.transition = 'translate .22s ease-out';
     if (dy > 90 || (dy > 40 && fast)) {
-      element.style.translate = '0 100vh';
+      element.style.translate = up ? '0 -100vh' : '0 100vh';
       setTimeout(() => { dismiss(element); element.style.translate = ''; element.style.transition = ''; }, 200);
     } else {
       element.style.translate = '';
