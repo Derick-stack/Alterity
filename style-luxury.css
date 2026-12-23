@@ -1714,3 +1714,16 @@ main:focus{outline:none}
 .review-tile{border:1px solid var(--line);border-radius:14px;padding:.6rem .75rem}
 .review-tile dt{color:var(--muted);font-size:.82rem}
 .review-tile dd{margin:.15rem 0 0;font-size:1.35rem;font-weight:700}
+/* Logo: Jar of Clay coin and drawn lettering. Cream letters on dark, navy on light; gold seam; coral bloom. */
+.brand{display:inline-flex;align-items:center;gap:.5rem;text-shadow:none;line-height:1;min-height:44px}
+.brand-mark{width:34px;height:34px;flex:none;display:block}
+.brand-word{height:1.55rem;width:auto;display:block;overflow:visible}
+.brand-letters{fill:#f3e9d2}
+.brand-seam{stroke:#d9b25c}
+.brand-bloom{fill:#c9583e}
+[data-mode=light] .brand-letters{fill:#13203a}
+[data-mode=light] .brand-seam{stroke:#b8902f}
+.brand:hover .brand-letters{fill:#fff8e8}
+[data-mode=light] .brand:hover .brand-letters{fill:#070a18}
+@media(max-width:600px){.brand-mark{width:30px;height:30px}.brand-word{height:1.35rem}}
+@media(forced-colors:active){.brand-letters,.brand-bloom{fill:CanvasText}.brand-seam{stroke:Canvas}}
