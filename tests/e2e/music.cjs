@@ -156,7 +156,7 @@ async function setup(browser, { seed = SEED } = {}) {
     const chips = await card.locator('[data-playlist]').allTextContents();
     ok(chips.length === 1 && /Worship/.test(chips[0]), 'worship-only shows just the worship playlist', chips.join('|'));
     ok(await card.locator('[data-add-playlist]').count() === 0, 'and no Add button');
-    await page.goto(BASE + 'settings.html');
+    await page.goto(BASE + 'settings.html', { waitUntil: 'networkidle' });
     await page.click('#tab-account');
     const select = page.locator('#family-music');
     await page.waitForFunction(() => document.querySelector('#family-music')?.value === 'worship', null, { timeout: 5000 }).catch(() => {});
