@@ -585,7 +585,7 @@ export function mountNadir(root) {
     mode.title = signedIn ? 'Replies are written by AI. If it can’t be reached, the built-in coach answers.' : 'Replies come from the built-in coach, which runs in this browser.';
     if (!note) return;
     if (signedIn) note.replaceChildren('AI replies on. If AI can’t be reached, the built-in coach answers.');
-    else if (supabaseConfigured) note.replaceChildren('Using the built-in offline coach · ', h('a', { href: 'login.html' }, 'Sign in for AI replies'));
+    else if (supabaseConfigured) note.replaceChildren('Guest mode: Meridian gives basic built-in replies. ', h('a', { href: 'login.html' }, 'Sign in free for full AI answers'), ' that know your goals. Typed requests like “add a goal” work either way.');
     else note.replaceChildren('Using the built-in offline coach. Replies are written in this browser.');
   };
   showMode(false);

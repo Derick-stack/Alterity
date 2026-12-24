@@ -770,6 +770,7 @@ export function initStudy(onChange = () => {}) {
           h('p', {}, cards.length ? `${due} due · ${fresh} new · ${cards.length} total. Cards come back right before you’d forget them.` : 'Flashcards here are scheduled with spaced repetition, so you review each one right before you’d forget it.'),
           cards.length ? h('p', { class: 'study-tip' }, 'Best for grades: short daily reviews plus a practice test before the exam. Testing yourself beats rereading.') : null),
         h('div', { class: 'study-hero-actions' }, start, cards.length || getState().studyMissed.length || getState().studyTests.length ? dailyTenButton({ root, back: renderOverview }) : null, quiz, practice, cards.length ? pasteButton('ghost') : null)),
+      studyJumpRow(),
       tutorSection({ root, back: renderOverview }),
       studyToolsSection({ root, back: renderOverview, decks: deckList, dueCards: due, glossary: glossarySection() }),
       skillTreeSection(cards),
@@ -1125,3 +1126,19 @@ function glossarySection() {
   return fold;
 }
 let glossaryOpen = false;
+
+// A row of shortcuts at the top of Study, so folded parts (skill tree, glossary, tools) are easy to find.
+function studyJumpRow() {
+  const targets = [['Tutor', 'tutor'], ['Today’s plan', 'study-tools'], ['Skill tree', 'study-skills'], ['Glossary', 'glossary'], ['My classes', 'study-classes']];
+  return h('nav', { class: 'study-jump', 'aria-label': 'Jump to a part of Study' }, ...targets.map(([label, id]) => {
+    const button = h('button', { type: 'button', class: 'chip', 'data-jump': id }, label);
+    button.addEventListener('click', () => {
+      const target = document.getElementById(id) || (id === 'study-classes' ? document.querySelector('.deck-grid') : null);
+      if (!target) { toast(id === 'study-skills' ? 'Add a note or flashcards first, and your skill tree appears.' : 'Nothing here yet.'); return; }
+      const fold = target.matches('details') ? target : target.querySelector('details');
+      if (fold && id !== 'study-tools') fold.open = true;
+      target.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    });
+    return button;
+  }));
+}

@@ -164,7 +164,7 @@ function setupAppearance() {
     save(state => { state.theme = value; }, `${THEME_LABELS[value]} applied`);
     applyTheme();
   });
-  radioGroup($('#text-options'), 'text-size', [{ value: 'default', label: 'Default' }, { value: 'large', label: 'Large' }], getState().appPrefs.textSize, value => {
+  radioGroup($('#text-options'), 'text-size', [{ value: 'default', label: 'Default' }, { value: 'large', label: 'Large' }, { value: 'larger', label: 'Largest' }], getState().appPrefs.textSize, value => {
     save(state => { state.appPrefs.textSize = value; }, 'Text size updated');
     applyTheme();
   });
@@ -435,6 +435,12 @@ function setupMentor() {
 
 // Sounds, Private mode, smart reminders, home layout, profiles and the readable export.
 function setupExtras() {
+  if ($('#hide-xp')) {
+    bindSwitch('hide-xp', () => getState().appPrefs.hideXP, (state, on) => { state.appPrefs.hideXP = on; }, on => (on ? 'XP and levels hidden' : 'XP and levels shown'));
+    const start = $('#day-start');
+    start.value = getState().appPrefs.dayStart;
+    start.addEventListener('change', () => { if (/^\d{2}:\d{2}$/.test(start.value)) save(state => { state.appPrefs.dayStart = start.value; }, 'Saved'); });
+  }
   const theme = $('#sound-theme');
   if (theme) {
     theme.value = getState().appPrefs.soundTheme;

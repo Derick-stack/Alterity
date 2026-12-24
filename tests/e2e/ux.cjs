@@ -17,7 +17,7 @@ const key = off => { const d = new Date(); d.setDate(d.getDate() - off); return 
   ok('Meridian: warm first greeting', /glad you’re here/.test(first) && !/next best three/.test(first), first);
   ok('Meridian: three starter buttons', (await page.$$('[data-nadir-log] .nadir-action')).length === 3);
   ok('Meridian: badge says Built-in coach', (await page.textContent('[data-nadir-mode]')) === 'Built-in coach');
-  ok('Meridian: mode note explains offline', /built-in offline coach/.test(await page.textContent('[data-nadir-note]')), await page.textContent('[data-nadir-note]'));
+  ok('Meridian: mode note explains offline', /basic built-in replies/.test(await page.textContent('[data-nadir-note]')), await page.textContent('[data-nadir-note]'));
   await page.click('[data-nadir-log] .nadir-action:has-text("10-minute reset")'); await page.waitForTimeout(700);
   ok('Meridian: reset button answers', /Here’s a 10-minute reset/.test(await page.textContent('[data-nadir-log]')));
   await page.click('[data-nadir-log] .nadir-action:has-text("Set up my week")'); await page.waitForTimeout(700);

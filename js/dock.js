@@ -217,7 +217,7 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   const form = h('form', { class: 'search-form', role: 'search' }, input, closeSearch);
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   const kbd = text => h('kbd', {}, text);
-  const hints = h('p', { class: 'search-hints' }, kbd('↵'), ' open · ', kbd('Esc'), ' close · ', kbd(isMac ? '⌘K' : 'Ctrl K'), ' or ', kbd('/'), ' from any page');
+  const hints = h('div', { class: 'search-hints' }, h('p', { class: 'search-scope' }, 'Searches your own goals, notes, cards, glossary and reflections, plus the app’s pages. Not the web.'), h('p', { class: 'key-hint' }, kbd('↵'), ' open · ', kbd('Esc'), ' close · ', kbd(isMac ? '⌘K' : 'Ctrl K'), ' or ', kbd('/'), ' from any page'));
   const sheet = h('dialog', { class: 'search-sheet', 'aria-label': 'Search and commands' }, h('span', { class: 'sheet-grabber', 'aria-hidden': 'true' }), form, results, hints);
   document.body.append(sheet);
   let index = [];
@@ -231,7 +231,7 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
     results.replaceChildren(...(found.length ? found.map(item => h('li', {}, item.run
       ? h('button', { type: 'button', class: 'search-action', 'data-run': item.run }, h('span', {}, item.label), h('small', {}, item.kind))
       : h('a', { href: item.url }, h('span', {}, item.label), ...[searchSnippet(item, input.value) && h('em', { class: 'search-snippet' }, searchSnippet(item, input.value))].filter(Boolean), h('small', {}, item.kind))))
-      : [h('li', { class: 'search-empty' }, `Nothing matches “${input.value.trim()}”.`)]));
+      : [h('li', { class: 'search-empty' }, `Nothing of yours matches “${input.value.trim()}”. Search looks through what you’ve saved in Alterity, not the web.`)]));
   };
   const openSearch = () => {
     index = searchIndex(getState(), pages);
@@ -303,7 +303,8 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
       h('p', { class: 'drawer-title' }, 'Alterity'),
       pages.map(([url, label, symbol], index) => h('a', { href: url, style: `--i:${index}`, ...(url === current ? { 'aria-current': 'page' } : {}) }, icon(symbol), h('span', {}, label))),
       h('button', { type: 'button', class: 'ghost drawer-search', style: `--i:${pages.length}` }, icon('search'), h('span', {}, 'Search')),
-      h('button', { type: 'button', class: 'ghost drawer-search drawer-private', style: `--i:${pages.length + 1}`, 'aria-pressed': String(Boolean(getState().appPrefs.privateMode)) }, h('span', { 'aria-hidden': 'true' }, '◐'), h('span', {}, 'Private mode'))));
+      h('button', { type: 'button', class: 'ghost drawer-search drawer-private', style: `--i:${pages.length + 1}`, 'aria-pressed': String(Boolean(getState().appPrefs.privateMode)) }, h('span', { 'aria-hidden': 'true' }, '◐'), h('span', {}, 'Private mode')),
+      h('button', { type: 'button', class: 'ghost drawer-search drawer-text', style: `--i:${pages.length + 2}` }, h('span', { 'aria-hidden': 'true' }, 'Aa'), h('span', {}, 'Text size: ', h('b', { 'data-text-size': '' }, 'Default')))));
   const scrim = h('div', { class: 'drawer-scrim', 'aria-hidden': 'true' });
   document.body.append(scrim, drawer);
   bar?.prepend(drawerButton);
@@ -329,6 +330,19 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
     void import('./extras.js').then(module => module.setPrivateMode(on));
   });
   subscribe(() => privateButton.setAttribute('aria-pressed', String(Boolean(getState().appPrefs.privateMode))));
+  // Bigger text without hunting through Settings.
+  const SIZES = [['default', 'Default'], ['large', 'Large'], ['larger', 'Largest']];
+  const textButton = drawer.querySelector('.drawer-text');
+  const showSize = () => { textButton.querySelector('[data-text-size]').textContent = (SIZES.find(([id]) => id === getState().appPrefs.textSize) || SIZES[0])[1]; };
+  showSize();
+  textButton.addEventListener('click', () => {
+    const index = SIZES.findIndex(([id]) => id === getState().appPrefs.textSize);
+    const next = SIZES[(index + 1) % SIZES.length][0];
+    update(state => { state.appPrefs.textSize = next; });
+    applyTheme();
+    showSize();
+  });
+  subscribe(showSize);
   drawer.addEventListener('click', event => { if (event.target.closest('a')) setDrawer(false); });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && root.classList.contains('drawer-open')) setDrawer(false); });
 

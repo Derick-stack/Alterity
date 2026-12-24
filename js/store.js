@@ -109,7 +109,9 @@ function migrate(value) {
   const prefs = objectOrEmpty(next.appPrefs);
   next.appPrefs = {
     mode: ['system', 'dark', 'light'].includes(prefs.mode) ? prefs.mode : next.light ? 'light' : 'dark',
-    textSize: ['default', 'large'].includes(prefs.textSize) ? prefs.textSize : 'default',
+    textSize: ['default', 'large', 'larger'].includes(prefs.textSize) ? prefs.textSize : 'default',
+    hideXP: Boolean(prefs.hideXP),
+    dayStart: /^\d{2}:\d{2}$/.test(prefs.dayStart || '') ? prefs.dayStart : '06:00',
     reduceMotion: ['system', 'on'].includes(prefs.reduceMotion) ? prefs.reduceMotion : 'system',
     chatSound: Boolean(prefs.chatSound),
     haptics: prefs.haptics !== false,
@@ -737,3 +739,10 @@ export function exportData() {
 /** Family controls in Settings: a parent can turn off the AI coach or partners and groups. */
 export const aiLocked = () => getState().appPrefs.noAI;
 export const socialLocked = () => getState().appPrefs.noSocial;
+
+/** The hour of *your* day: if your day starts at 18:00 (night shift), 18:00 counts as 6 a.m. for greetings and evening reminders. */
+export function personalHour(state = getState(), now = new Date()) {
+  const [h, m] = (state.appPrefs?.dayStart || '06:00').split(':').map(Number);
+  const shift = (h + m / 60) - 6;
+  return ((now.getHours() + now.getMinutes() / 60 - shift) % 24 + 24) % 24;
+}

@@ -1,4 +1,4 @@
-import { clearHabitLog, completeChallenge, getDayKey, getState, logHabit, markDevotionalRead, recordWorkout, subscribe } from '../store.js';
+import { clearHabitLog, completeChallenge, getDayKey, getState, logHabit, markDevotionalRead, personalHour, recordWorkout, subscribe } from '../store.js';
 import { isScheduled, parseHabitDate } from '../habit-utils.js';
 import { EQUIPMENT_LABELS } from '../fitness.js';
 import { $, $$, activeDayCount, h, toast } from '../ui.js';
@@ -96,7 +96,7 @@ export function initHome() {
   const goalLabels = { faith: 'Faith', fitness: 'Fitness', focus: 'Focus', habits: 'Habits' };
   const renderProfile = () => {
     const profile = getState();
-    const hour = new Date().getHours();
+    const hour = personalHour(profile);
     const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
     $('#greet').textContent = profile.name ? `${hello}, ${profile.name}` : hello;
     // A row of zeros on day one reads as failure; show one friendly next step until there's progress to show.
@@ -162,12 +162,12 @@ export function initHome() {
   const renderChallenge = () => {
     const done = Boolean(getState().chal[getDayKey()]);
     challengeButton.disabled = done;
-    challengeButton.textContent = done ? 'Completed' : 'Mark complete (+20 XP)';
+    challengeButton.textContent = done ? 'Completed' : getState().appPrefs.hideXP ? 'Mark complete' : 'Mark complete (+20 XP)';
     $('#chalStatus').textContent = done ? 'Nice work. Come back tomorrow for a new one.' : '';
   };
   renderChallenge();
   challengeButton.addEventListener('click', () => {
-    if (completeChallenge()) toast('Challenge completed. +20 XP');
+    if (completeChallenge()) toast(getState().appPrefs.hideXP ? 'Challenge completed.' : 'Challenge completed. +20 XP');
     renderChallenge();
   });
 
