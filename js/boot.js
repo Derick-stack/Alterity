@@ -4,12 +4,14 @@ if (window.top !== window.self) {
   document.documentElement.style.display = 'none';
   try { window.top.location.replace(location.href); } catch { /* the framing site blocks navigation; stay hidden */ }
 }
+import { mountLock } from './app-lock.js';
 import { mountShell } from './ui.js';
 import { initHelp } from './pages/help.js';
 import { showOnboardingIfNeeded, startReminderScheduler } from './pages/onboarding.js';
 import { initAuthHeader } from './auth-ui.js';
 
 captureErrors();
+mountLock();
 mountShell();
 void import('./extras.js').then(module => module.mountExtras());
 initHelp();

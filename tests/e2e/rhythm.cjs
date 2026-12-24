@@ -29,9 +29,9 @@ const saved = page => page.evaluate(() => JSON.parse(localStorage.getItem('lassi
     ok(/10 minutes/.test(await card.innerText()), 'plan picker explains the daily load');
     await card.getByRole('button', { name: 'Start this plan' }).click();
     ok((await card.locator('[data-bible-ref]').innerText()) === 'Matthew 1–2', 'day 1 passage shown', await card.locator('[data-bible-ref]').innerText());
-    const link = await card.getByRole('link', { name: /Open passage/ }).getAttribute('href');
+    const link = await card.getByRole('link', { name: /Open on BibleGateway/ }).getAttribute('href');
     ok(/biblegateway\.com\/passage\/\?search=Matthew%201-2&version=KJV/.test(link), 'Open passage links to the KJV text', link);
-    ok(await card.getByRole('link', { name: /Open passage/ }).getAttribute('target') === '_blank', 'passage opens in a new tab');
+    ok(await card.getByRole('link', { name: /Open on BibleGateway/ }).getAttribute('target') === '_blank', 'passage opens in a new tab');
     await card.getByRole('button', { name: 'Mark day 1 read' }).click();
     let state = await saved(page);
     ok(state.biblePlan.done['1'] === '2026-12-16' && state.devotionalRead['2026-12-16'], 'reading saves the day and counts as the devotional');

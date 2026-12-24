@@ -4,6 +4,7 @@ import { chatMessageCount, chatTranscript, clearChatHistory } from '../nadir.js'
 import { $, $$, applyTheme, confirmDialog, h, toast } from '../ui.js';
 import { activeProfile, addProfile, deleteProfile, homeLayout, profiles, renameProfile, setPrivateMode, signedIn, switchProfile } from '../extras.js';
 import { playCue } from '../sounds.js';
+import { checkPin, lockEnabled, lockNow, removeLock, setLock } from '../app-lock.js';
 import { readableExport } from '../export-text.js';
 import { slideToConfirm } from '../interactions.js';
 import { TRACKS, trackOf } from '../daily-three.js';
@@ -13,6 +14,7 @@ const THEME_LABELS = { midnight: 'Midnight gold', emerald: 'Emerald', royal: 'Ro
 const THEME_SWATCH = { midnight: '#d9b25c', emerald: '#58d6a0', royal: '#6f97ff', ocean: '#5cc8e8', sunset: '#ff9a5c', rose: '#f08aa8', violet: '#b48cff' };
 const GOALS = [['faith', 'Faith'], ['fitness', 'Fitness'], ['focus', 'Focus'], ['habits', 'Habits']];
 const SECTION_LABELS = {
+  faith: ['Faith', 'The Faith page, the devotional on Today, and faith in your Daily Three. Meridian won’t bring up faith unless you do.'],
   music: ['Music', 'Playlists under “More for today”.'], challenge: ['Daily challenge', 'The bonus challenge under “More for today”.'],
   motivation: ['Motivation quotes', 'The quote card under “More for today”.'], partners: ['Partners', 'The accountability card on Today.'], groups: ['Groups', 'The small-groups card on Today.'],
   calendar: ['Calendar', 'The Calendar page in the menu.'], future: ['Future', 'The Future page (goals and vision) in the menu.']
@@ -114,6 +116,11 @@ function setupProfile() {
     input.checked = !getState().hiddenSections.includes(id);
     input.addEventListener('change', () => save(state => {
       state.hiddenSections = input.checked ? state.hiddenSections.filter(item => item !== id) : [...state.hiddenSections, id];
+      // Hiding Faith also swaps it out of the Daily Three (and so out of the bottom bar).
+      if (id === 'faith' && !input.checked && state.dailyPicks.includes('faith')) {
+        const spare = ['study', 'focus', 'fitness'].find(area => !state.dailyPicks.includes(area));
+        state.dailyPicks = state.dailyPicks.map(area => area === 'faith' ? spare : area);
+      }
     }, `${label} ${input.checked ? 'shown' : 'hidden'}`));
     return h('div', { class: 'setting-row' }, h('div', { class: 'setting-text' }, h('label', { for: `section-${id}` }, label), h('p', {}, detail)), input);
   }));
@@ -435,6 +442,14 @@ function setupMentor() {
 
 // Sounds, Private mode, smart reminders, home layout, profiles and the readable export.
 function setupExtras() {
+  document.querySelectorAll('#avoid-joints input').forEach(input => {
+    input.checked = (getState().workoutPrefs.avoid || []).includes(input.value);
+    input.addEventListener('change', () => save(state => {
+      const avoid = new Set(state.workoutPrefs.avoid || []);
+      if (input.checked) avoid.add(input.value); else avoid.delete(input.value);
+      state.workoutPrefs = { ...state.workoutPrefs, avoid: [...avoid] };
+    }, input.checked ? `Plans will go easy on your ${input.parentElement.textContent.trim().toLowerCase()}` : 'Saved'));
+  });
   if ($('#hide-xp')) {
     bindSwitch('hide-xp', () => getState().appPrefs.hideXP, (state, on) => { state.appPrefs.hideXP = on; }, on => (on ? 'XP and levels hidden' : 'XP and levels shown'));
     const start = $('#day-start');
@@ -450,6 +465,24 @@ function setupExtras() {
     const privateSwitch = $('#private-mode');
     privateSwitch.checked = getState().appPrefs.privateMode;
     privateSwitch.addEventListener('change', () => setPrivateMode(privateSwitch.checked));
+    const lockButton = $('#app-lock');
+    const showLock = () => { lockButton.textContent = lockEnabled() ? 'Remove PIN' : 'Set a PIN'; $('#lock-now').hidden = !lockEnabled(); };
+    showLock();
+    lockButton.addEventListener('click', async () => {
+      if (lockEnabled()) {
+        const pin = await askPin('Enter your app-lock PIN to remove it');
+        if (pin && await checkPin(pin)) { removeLock(); toast('App lock removed'); } else if (pin) toast('That PIN isn’t right.');
+      } else {
+        const pin = await askPin('Choose an app-lock PIN');
+        if (!pin) return;
+        const again = await askPin('Type the PIN again');
+        if (again !== pin) { toast('The PINs didn’t match. Nothing changed.'); return; }
+        await setLock(pin);
+        toast('App lock on. Use “Lock now” before you step away.', { duration: 5000 });
+      }
+      showLock();
+    });
+    $('#lock-now').addEventListener('click', lockNow);
   }
   if ($('#smart-habits')) {
     const rule = key => (state, on) => { state.appPrefs.smartReminders = { ...state.appPrefs.smartReminders, [key]: on }; };

@@ -117,6 +117,7 @@ export function mentorContext(state = getState(), now = new Date()) {
     upcoming,
     used,
     progressShared: access.progress !== false,
+    faithHidden: (state.hiddenSections || []).includes('faith'),
     memory: state.appPrefs.aiMemory === false ? [] : (state.studyMemory || []).map(fact => fact.text).slice(-12),
     corrections: (state.meridianCorrections || []).map(item => item.text).slice(-5)
   };
@@ -132,6 +133,7 @@ export function describeContext(context) {
     : `Day ${context.daysWithApp} with Alterity (connect past projects and finished goals to new ambitions)`;
   const mentor = [
     stage,
+    context.faithHidden && 'They turned off the Faith section: don’t bring up faith, prayer or scripture unless they do',
     context.dailyPicks?.length && `Areas they chose to focus on: ${context.dailyPicks.join(', ')}`,
     STYLE_NOTE[context.style] && `Reply style: ${STYLE_NOTE[context.style]}`,
     context.openGoals?.length && `Open goals: ${context.openGoals.join('; ')}`,
@@ -584,7 +586,15 @@ export function mountNadir(root) {
     if (signedIn) mode.dataset.mode = 'ai'; else delete mode.dataset.mode;
     mode.title = signedIn ? 'Replies are written by AI. If it can’t be reached, the built-in coach answers.' : 'Replies come from the built-in coach, which runs in this browser.';
     if (!note) return;
-    if (signedIn) note.replaceChildren('AI replies on. If AI can’t be reached, the built-in coach answers.');
+    if (signedIn) {
+      // Say exactly what the AI gets, in one tap, so nobody has to read the privacy page to find out.
+      const access = getState().appPrefs.aiAccess || {};
+      const shared = [['goals', 'goals'], ['progress', 'today’s progress'], ['study', 'test dates and study counts'], ['workouts', 'workouts'], ['calendar', 'calendar']].filter(([id]) => access[id] !== false).map(([, label]) => label);
+      note.replaceChildren('AI replies on. ', h('details', { class: 'ai-sees' }, h('summary', {}, 'What the AI sees'),
+        h('p', {}, `Your messages here, recent chat, and ${shared.length ? shared.join(', ') : 'nothing else'}. Sent to the AI service (Groq, or Claude as a backup) only to write each reply.`),
+        h('p', {}, 'Never sent: your journal, prayers, gratitude, the words of your study notes, your vision board, or height and weight.'),
+        h('a', { href: 'settings.html#chat' }, 'Change what Meridian can see')));
+    }
     else if (supabaseConfigured) note.replaceChildren('Guest mode: Meridian gives basic built-in replies. ', h('a', { href: 'login.html' }, 'Sign in free for full AI answers'), ' that know your goals. Typed requests like “add a goal” work either way.');
     else note.replaceChildren('Using the built-in offline coach. Replies are written in this browser.');
   };

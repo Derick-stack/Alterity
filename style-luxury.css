@@ -2213,3 +2213,31 @@ html.lite-glass :is(.card,.hero,.dock,#site-header,.side-drawer,.search-sheet,di
 nav.study-jump{flex-wrap:nowrap}
 .study-jump .chip{margin:0;padding:.35rem .8rem;min-height:40px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--text);box-shadow:none;font-weight:600;font-size:.9rem}
 @media (max-width:700px){.study-hero .study-tip{display:none}}
+.bible-reader{margin-top:.6rem;max-height:60vh;overflow:auto;padding-right:.3rem}
+.bible-reader:empty{display:none}
+.reader-chapter{margin:.8rem 0 .3rem;font-size:1rem;color:var(--gold)}
+.reader-text{line-height:1.7;font-size:1.02rem}
+.reader-text sup{color:var(--muted);font-size:.7em;margin-left:.15rem}
+.traditional-prayers details{border-top:1px solid var(--line);padding:.5rem 0}
+.traditional-prayers summary{cursor:pointer;font-weight:600}
+.traditional-prayers p{line-height:1.6}
+.cardio-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.6rem;align-items:end;margin:.6rem 0}
+.cardio-form label{display:grid;gap:.25rem;font-size:.9rem}
+.cardio-form .input-unit{display:flex;gap:.3rem}.cardio-form .input-unit input{flex:1;min-width:0}
+.cardio-item{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.4rem 1rem;align-items:center}
+.orm-table{width:100%;border-collapse:collapse;margin:.4rem 0}
+.orm-table th,.orm-table td{text-align:left;padding:.35rem .5rem;border-bottom:1px solid var(--line)}
+.orm-table th{font-size:.82rem;color:var(--muted);font-weight:600}
+.beginner-hint{margin:.2rem 0 1rem;padding:.6rem .8rem;border:1px dashed var(--line);border-radius:12px;font-size:.92rem;color:var(--muted)}.beginner-hint strong{color:var(--text)}
+.agenda-send{position:relative}
+.agenda-send>summary{list-style:none;cursor:pointer;font-size:.82rem;color:var(--muted);padding:.3rem .45rem;border-radius:8px}
+.agenda-send>summary::-webkit-details-marker{display:none}
+.agenda-send[open]>span{position:absolute;right:0;top:100%;z-index:5;display:flex;gap:.3rem;padding:.35rem;border:1px solid var(--line);border-radius:12px;background:var(--card-solid,var(--card));box-shadow:0 8px 24px rgba(0,0,0,.3)}
+html.app-locked body>*:not(.lock-screen){visibility:hidden}
+.lock-screen{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;padding:1.5rem;background:var(--bg,#0b0b10)}
+.lock-card{display:grid;gap:.6rem;justify-items:center;text-align:center;max-width:22rem;width:100%}
+.lock-card h1{font-size:1.4rem;margin:.4rem 0 0}
+.lock-card input{width:100%;font-size:1.4rem;letter-spacing:.4em;text-align:center}
+.lock-card button{width:100%}
+.lock-error{min-height:1.2em;color:var(--danger,#ff8a80);margin:0}
+.ai-sees{display:inline}.ai-sees summary{display:inline;cursor:pointer;text-decoration:underline}.ai-sees[open]{display:block;margin-top:.3rem}.ai-sees p{margin:.3rem 0}

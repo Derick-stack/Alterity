@@ -1,7 +1,7 @@
-import { clearHabitLog, completeChallenge, getDayKey, getState, logHabit, markDevotionalRead, personalHour, recordWorkout, subscribe } from '../store.js';
+import { clearHabitLog, completeChallenge, exportData, getDayKey, getState, logHabit, markDevotionalRead, personalHour, recordWorkout, subscribe } from '../store.js';
 import { isScheduled, parseHabitDate } from '../habit-utils.js';
 import { EQUIPMENT_LABELS } from '../fitness.js';
-import { $, $$, activeDayCount, h, toast } from '../ui.js';
+import { $, $$, activeDayCount, h, saved, toast } from '../ui.js';
 import { plusMenu } from '../interactions.js';
 import { mountNadir } from '../nadir.js';
 import { announceWorkout } from '../workout-habit.js';
@@ -54,6 +54,12 @@ function renderBackupNudge() {
   $('span', nudge).textContent = risky
     ? 'On iPhone, Safari can erase this site’s data after 7 days without a visit. Add Alterity to your Home Screen (Share, then Add to Home Screen) or sign in to keep your progress.'
     : 'Your progress only lives in this browser. Clearing it, or switching phones, erases it.';
+  // On iPhone without an account, the risk is real: after 3 days of progress with no backup, say it
+  // plainly and offer a one-tap backup file (it goes to Files and can be restored from Settings).
+  const stale = Date.now() - backedUp > 7 * 864e5;
+  if (risky && days >= 3 && stale) $('span', nudge).textContent = `Your ${days} days of progress could be erased by Safari if you don’t open Alterity for a week. Add it to your Home Screen (Share, then Add to Home Screen), sign in, or save a backup file now.`;
+  const quick = $('[data-quick-backup]', nudge);
+  if (quick) quick.hidden = !(risky && stale);
   $('a', nudge).textContent = risky ? 'Sign in to keep it' : 'Back up or sync';
   $('a', nudge).setAttribute('href', risky ? 'login.html' : 'settings.html#data');
   nudge.hidden = risky
@@ -111,6 +117,15 @@ export function initHome() {
   subscribe(renderProfile);
   renderBackupNudge();
   subscribe(renderBackupNudge);
+  $('[data-quick-backup]')?.addEventListener('click', () => {
+    const url = URL.createObjectURL(new Blob([exportData()], { type: 'application/json' }));
+    const link = h('a', { href: url, download: `alterity-backup-${getDayKey()}.json` });
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    localStorage.setItem(BACKUP_AT_KEY, String(Date.now()));
+    saved('Backup saved. Restore it any time from Settings › Data.');
+    renderBackupNudge();
+  });
   $('[data-dismiss-backup]').addEventListener('click', () => {
     localStorage.setItem(BACKUP_SNOOZE_KEY, String(Date.now() + (storageAtRisk() ? 3 : 14) * 864e5));
     renderBackupNudge();
@@ -176,7 +191,7 @@ export function initHome() {
   const moreList = $('[data-more-list]');
   if (moreList) {
     const hidden = getState().hiddenSections;
-    moreList.textContent = ['coach', 'devotional', 'workout idea', ['challenge', 'challenge'], ['motivation', 'quote'], ['music', 'music']]
+    moreList.textContent = ['coach', ['faith', 'devotional'], 'workout idea', ['challenge', 'challenge'], ['motivation', 'quote'], ['music', 'music']]
       .filter(item => !Array.isArray(item) || !hidden.includes(item[0])).map(item => (Array.isArray(item) ? item[1] : item)).join(', ');
   }
   mountNadir($('#nadir'));

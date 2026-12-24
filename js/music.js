@@ -130,8 +130,8 @@ export function musicPlayer(place = 'home') {
       draw();
       if (!stop.dataset.quiet) root.querySelector('.music-chip')?.focus();
     });
-    const open = h('a', { class: 'btn small', href: openUrl(item), target: '_blank', rel: 'noopener noreferrer', 'data-music-open': '' }, `Open in ${SERVICES[item.service]} ↗`);
-    stage.replaceChildren(h('div', { class: 'music-bar' }, open, size, stop, skip), frame, after);
+    const open = h('a', { class: 'link-btn', href: openUrl(item), target: '_blank', rel: 'noopener noreferrer', 'data-music-open': '' }, `Open in ${SERVICES[item.service]} ↗`);
+    stage.replaceChildren(h('div', { class: 'music-bar' }, size, stop, skip, open), frame, after);
     status.textContent = `${item.name} loaded below: a ${SERVICES[item.service]} player with its own controls. Use Skip past player to move on.`;
     draw();
   }

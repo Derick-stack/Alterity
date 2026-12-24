@@ -193,7 +193,7 @@ async function setup(browser, { seed = SEED } = {}) {
   {
     const root = path.join(__dirname, '..', '..');
     const pages = fs.readdirSync(root).filter(name => name.endsWith('.html'));
-    const players = ['index.html', 'focus.html', 'workouts.html'];
+    const players = ['index.html', 'focus.html', 'workouts.html', 'faith.html'];
     for (const name of pages) {
       const html = fs.readFileSync(path.join(root, name), 'utf8');
       const rule = (html.match(/frame-src ([^;]+);/) || [])[1] || '';

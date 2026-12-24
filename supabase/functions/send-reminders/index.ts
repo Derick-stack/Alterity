@@ -43,7 +43,7 @@ Deno.serve(async request => {
   webpush.setVapidDetails(subject, publicKey, privateKey);
   const admin = createClient(projectUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
 
-  const { data: rows, error } = await admin.from('push_subscriptions').select('id, endpoint, p256dh, auth, reminder_time, timezone, areas, last_sent_date').limit(5000);
+  const { data: rows, error } = await admin.from('push_subscriptions').select('id, user_id, endpoint, p256dh, auth, reminder_time, timezone, areas, last_sent_date').limit(5000);
   if (error) return Response.json({ error: 'Could not read subscriptions.' }, { status: 500 });
 
   const now = new Date();
@@ -55,8 +55,16 @@ Deno.serve(async request => {
     const [hours, minutes] = String(row.reminder_time).split(':').map(Number);
     const due = hours * 60 + minutes;
     if (local.minutes < due || local.minutes - due > WINDOW_MINUTES) continue;
-    const areas = String(row.areas || '').split(',').map(area => LABELS[area]).filter(Boolean);
-    const body = areas.length === 3 ? `Your Daily Three: ${areas[0]}, ${areas[1]} and ${areas[2]}. One small step each.` : 'Take a moment for your routine today.';
+    // Smart: if the app reported today's progress, skip a finished day and name only what's left.
+    const { data: status } = await admin.from('daily_status').select('done_areas').eq('user_id', row.user_id).eq('day', local.date).maybeSingle();
+    const done = new Set((status?.done_areas as string[] | undefined) || []);
+    const wanted = String(row.areas || '').split(',').filter(area => LABELS[area]);
+    const left = wanted.filter(area => !done.has(area)).map(area => LABELS[area]);
+    if (wanted.length && !left.length) { await admin.from('push_subscriptions').update({ last_sent_date: local.date }).eq('id', row.id); continue; }
+    const list = left.length === 1 ? left[0] : `${left.slice(0, -1).join(', ')} and ${left[left.length - 1]}`;
+    const body = !wanted.length ? 'Take a moment for your routine today.'
+      : done.size ? `${left.length} left today: ${list}. One small step finishes it.`
+      : `Your Daily Three: ${list}. One small step each.`;
     const payload = JSON.stringify({ title: 'Alterity', body, url: siteUrl ? `${siteUrl}/index.html` : 'index.html' });
     try {
       await webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, payload, { TTL: 3600 });

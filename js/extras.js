@@ -256,6 +256,7 @@ export function mountExtras() {
   const switched = sessionStorage.getItem('alterity-profile-switched');
   if (switched) { sessionStorage.removeItem('alterity-profile-switched'); setTimeout(() => toast(`Switched to ${switched}`), 300); }
   if (['loginPage', 'accountPage'].includes(document.body.dataset.page)) return;
+  void import('./push.js').then(module => module.keepPushStatus()).catch(() => {});
   setTimeout(checkNudges, 4000);
   setInterval(checkNudges, 60_000);
 }

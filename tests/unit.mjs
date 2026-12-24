@@ -741,7 +741,22 @@ test('Meridian commands: understood on the device, proposed for review', async (
   assert.match(shown.text, /Learning electrical circuits/);
   assert.equal(parseCommand('Add a habit: read 10 pages', now).kind, 'habit');
   assert.equal(parseCommand('How do circuits work?', now), null, 'questions go to Meridian, not commands');
-  assert.equal(parseCommand('I want to add more protein to my diet', now), null);
+  assert.equal(parseCommand('I want to know how protein works?', now), null);
+  assert.equal(parseCommand('I want to talk about my week', now), null, 'talking goes to Meridian');
+  assert.equal(parseCommand('I want to give up', now), null, 'never turned into a goal');
+  const wish = parseCommand('I want to learn guitar by friday', now);
+  assert.deepEqual([wish.kind, /Learn guitar/.test(wish.summary), /Mar 12/.test(wish.summary)], ['goal', true, true]);
+  const chem = parseCommand('Schedule chem for Friday at 3pm', now);
+  assert.equal(chem.kind, 'event'); assert.match(chem.summary, /“Chem”.*Friday, Mar 12 at 3:00/);
+  const remind = parseCommand('Remind me to call grandma tomorrow at 6', now);
+  assert.match(remind.summary, /“Call grandma”.*Mar 11 at 6:00/);
+  remind.apply();
+  assert.ok(store.getState().calendarEvents.some(event => event.title === 'Call grandma' && event.reminder && event.time === '18:00'));
+  assert.match(parseCommand('Put dentist on the 12th at 9am', now).summary, /“Dentist”/);
+  assert.equal(parseCommand('Mark learning electrical circuits done', now).kind, 'goal-done');
+  assert.equal(parseCommand('Start a focus session', now).kind, 'show');
+  assert.equal(parseCommand('Add sugar to my coffee', now), null, 'no day, no calendar: not a command');
+  for (const chat of ['Remind me what a mole is', 'Schedule my day tomorrow', 'Plan my week', 'I want to quit', 'Can you help me study for friday']) assert.equal(parseCommand(chat, now), null, `${chat} stays a chat`);
 });
 
 test('Meridian context: respects what it may see, never sends faith journals', async () => {
@@ -820,4 +835,48 @@ test('premium details: greeting, memories, smart reminders, readable export', as
   assert.match(text, /- \[x\] Buy parts/);
   assert.doesNotMatch(text, /private thought/, 'reflections only when asked');
   assert.match(readableExport(state, { now, reflections: true }), /private thought/);
+});
+
+test('feedback fixes: cardio, 1RM, joints, calendar link, Bible reader, Rosary', async () => {
+  const cardio = await import(new URL('js/cardio.js', root));
+  assert.equal(cardio.formatPace(28.5, 5), '5:42');
+  assert.equal(cardio.formatPace(30, 5), '6:00');
+  assert.equal(Math.round(cardio.oneRepMax(100, 5)), 117);
+  assert.equal(cardio.oneRepMax(100, 1), 100);
+  assert.equal(cardio.oneRepMax(0, 5), 0);
+  const bests = cardio.cardioBests([{ id: 'a', type: 'Run', distanceKm: 5, minutes: 30 }, { id: 'b', type: 'Run', distanceKm: 5, minutes: 27 }, { id: 'c', type: 'Walk', distanceKm: 0, minutes: 40 }]);
+  assert.deepEqual(Object.keys(bests), ['Run']); assert.equal(bests.Run.log.id, 'b');
+
+  const { jointSafe } = await import(new URL('js/joints.js', root));
+  assert.equal(jointSafe({ name: 'Goblet squat' }, ['knees']), false);
+  assert.equal(jointSafe({ name: 'Glute bridge' }, ['knees']), true);
+  assert.equal(jointSafe({ name: 'Overhead press' }, ['shoulders']), false);
+  assert.equal(jointSafe({ name: 'Romanian deadlift' }, ['back']), false);
+  assert.equal(jointSafe({ name: 'Push-up' }, []), true);
+  const planner = await import(new URL('js/build-planner.js', root));
+  const library = JSON.parse(readFileSync(new URL('data/exercises.json', root), 'utf8'));
+  const list = Array.isArray(library) ? library : library.exercises;
+  const easy = planner.usableExercises(list, 'gym', ['knees']);
+  assert.ok(easy.length > 50 && easy.every(item => !/squat|lunge/i.test(item.name)), 'knee-friendly pool has no squats or lunges');
+
+  const { googleCalendarUrl } = await import(new URL('js/calendar-utils.js', root));
+  const timed = new URL(googleCalendarUrl({ title: 'Chem study', date: '2026-03-12', time: '15:30' }));
+  assert.equal(timed.hostname, 'calendar.google.com');
+  assert.equal(timed.searchParams.get('text'), 'Chem study');
+  assert.equal(timed.searchParams.get('dates'), '20260312T153000/20260312T163000');
+  assert.equal(new URL(googleCalendarUrl({ title: 'Trip', date: '2026-03-31', time: '' })).searchParams.get('dates'), '20260331/20260401');
+
+  const reader = await import(new URL('js/bible-reader.js', root));
+  assert.deepEqual(reader.chaptersFor([['Genesis', 1, 3]]), ['Genesis 1', 'Genesis 2', 'Genesis 3']);
+  assert.equal(reader.chaptersFor([['Psalms', 1, 10]]).length, 6, 'one day is capped');
+  assert.equal(reader.readsInApp('DRA'), true); assert.equal(reader.readsInApp('NIV'), false);
+  const bible = await import(new URL('js/bible-plans.js', root));
+  assert.match(bible.passageUrl([['John', 3, 3]], 'NABRE'), /version=NABRE$/);
+  store.update(draft => { draft.appPrefs = { ...draft.appPrefs, bibleVersion: 'RSVCE' }; });
+  assert.equal(store.getState().appPrefs.bibleVersion, 'RSVCE');
+  assert.ok(store.HIDEABLE.includes('faith'));
+
+  store.update(draft => { draft.workoutPrefs = { ...draft.workoutPrefs, avoid: ['knees', 'elbows'] }; draft.cardioLogs = [{ type: 'Run', minutes: 30, distanceKm: 5, date: '2026-03-10' }, { type: 'Run', minutes: -1, date: 'x' }]; });
+  assert.deepEqual(store.getState().workoutPrefs.avoid, ['knees'], 'unknown joints are dropped');
+  assert.equal(store.getState().cardioLogs.length, 1, 'bad cardio rows are dropped');
 });

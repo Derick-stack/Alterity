@@ -2,6 +2,8 @@ import { getDayKey, getState, markDevotionalRead, update } from '../store.js';
 import { $, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
 import { mountSharedPrayers } from '../shared-prayers.js';
 import { BIBLE_PLANS, formatRanges, passageUrl, planStatus } from '../bible-plans.js';
+import { readPassage, readsInApp } from '../bible-reader.js';
+import { mountMusic } from '../music.js';
 
 export function initFaith() {
   let readings = [];
@@ -70,7 +72,13 @@ export function initFaith() {
       return;
     }
     const reference = formatRanges(status.ranges);
-    const open = h('a', { class: 'btn ghost', href: passageUrl(status.ranges, getState().appPrefs.bibleVersion), target: '_blank', rel: 'noopener noreferrer' }, `Open passage (${getState().appPrefs.bibleVersion})`);
+    const version = getState().appPrefs.bibleVersion;
+    const inApp = readsInApp(version);
+    const open = h('a', { class: inApp ? 'link-btn' : 'btn ghost', href: passageUrl(status.ranges, version), target: '_blank', rel: 'noopener noreferrer' }, inApp ? 'Open on BibleGateway' : `Open passage (${version})`);
+    // Public-domain translations read right here; the text loads when you ask for it.
+    const reader = h('div', { class: 'bible-reader', 'data-bible-reader': '', 'aria-live': 'polite' });
+    const read = inApp ? h('button', { type: 'button', class: 'ghost', 'data-bible-read': '' }, `Read here (${version})`) : null;
+    read?.addEventListener('click', async () => { read.disabled = true; await readPassage(reader, status.ranges, version); read.remove(); });
     const mark = h('button', { type: 'button', 'data-bible-mark': '' }, `Mark day ${status.next} read`);
     mark.addEventListener('click', () => {
       const day = status.next;
@@ -82,8 +90,8 @@ export function initFaith() {
     body.replaceChildren(...head,
       h('p', { class: 'eyebrow' }, status.readToday ? 'Read today ✓ · read ahead if you like' : `Day ${status.next}`),
       h('p', { class: 'big', 'data-bible-ref': '' }, reference),
-      h('p', { class: 'field-note' }, `About ${status.plan.minutes} minutes. Opens BibleGateway, another website, in a new tab.`),
-      h('div', { class: 'dialog-actions bible-actions' }, open, mark), stop);
+      h('p', { class: 'field-note' }, readsInApp(getState().appPrefs.bibleVersion) ? `About ${status.plan.minutes} minutes. Read it here, or on BibleGateway.` : `About ${status.plan.minutes} minutes. ${getState().appPrefs.bibleVersion} is copyrighted, so it opens on BibleGateway in a new tab.`),
+      h('div', { class: 'dialog-actions bible-actions' }, ...[read, mark, open].filter(Boolean)), reader, stop);
   }
 
   async function choosePlan(event) {
@@ -304,3 +312,20 @@ function dateAtNoon(key) {
   const [year, month, day] = key.split('-').map(Number);
   return new Date(year, month - 1, day, 12);
 }
+
+// Rosary: the mysteries traditionally prayed on each day of the week.
+export const ROSARY = {
+  Joyful: ['The Annunciation', 'The Visitation', 'The Nativity', 'The Presentation', 'Finding Jesus in the Temple'],
+  Sorrowful: ['The Agony in the Garden', 'The Scourging at the Pillar', 'The Crowning with Thorns', 'The Carrying of the Cross', 'The Crucifixion'],
+  Glorious: ['The Resurrection', 'The Ascension', 'The Descent of the Holy Spirit', 'The Assumption', 'The Coronation of Mary'],
+  Luminous: ['The Baptism of Jesus', 'The Wedding at Cana', 'The Proclamation of the Kingdom', 'The Transfiguration', 'The Institution of the Eucharist']
+};
+export const rosaryFor = (day = new Date().getDay()) => ['Glorious', 'Joyful', 'Sorrowful', 'Glorious', 'Luminous', 'Sorrowful', 'Joyful'][day];
+function renderRosary() {
+  const today = $('#rosary-today');
+  if (!today) return;
+  const set = rosaryFor();
+  today.textContent = `Today: the ${set} Mysteries`;
+  $('#rosary-list').textContent = ROSARY[set].map((name, index) => `${index + 1}. ${name}`).join(' · ');
+}
+if (typeof document !== "undefined") { renderRosary(); mountMusic(); }
