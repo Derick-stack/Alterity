@@ -2269,3 +2269,9 @@ html.app-locked body>*:not(.lock-screen){visibility:hidden}
 .nadir-plan-row input[type=text]{flex:1 1 9rem;min-width:7rem}
 .nadir-plan-row input[type=date],.nadir-plan-row input[type=time]{flex:0 1 auto;width:auto}
 .nadir-plan-row input[type=checkbox]{width:1.2rem;height:1.2rem}
+/* Settings tabs on phones: the row runs to the screen edge and the tabs are compact, so part of the
+   next tab always shows and it's clear the row scrolls sideways. */
+@media (max-width:700px){
+	.settings-tabs{margin-right:calc(50% - 50vw);padding-right:1rem;scroll-padding-inline:0 1rem}
+	.settings-tabs [role=tab]{padding:.5rem .8rem;font-size:.95rem}
+}
