@@ -41,6 +41,9 @@ function mountSkillTree() {
   subscribe(draw);
 }
 
+// The real length of a workout, timed from Start to Finish (warm-up, sets and rests all count): "42 min 15 s".
+const exactTime = seconds => { const total = Math.max(1, Math.round(seconds)); const m = Math.floor(total / 60); const sec = total % 60; return m ? `${m} min${sec ? ` ${sec} s` : ''}` : `${sec} s`; };
+
 function mountJumpRow() {
   const row = $('.page-jump');
   if (!row) return;
@@ -580,7 +583,7 @@ export function initWorkouts() {
     const summary = $('#session-summary');
     summary.hidden = false;
     summary.className = 'workout-section session-summary';
-    summary.replaceChildren(h('h2', {}, 'Workout complete'), h('p', {}, `${Math.max(1, Math.round(session.durationSeconds / 60))} min · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'} · ${session.volume ? `${formatVolume(session.volume)} total volume` : `${totalReps(session)} total reps (bodyweight)`}`), h('p', {}, session.prs.length ? `New personal best: ${session.prs.join(', ')}` : 'No new best set today. Consistency counts.'), h('button', { type: 'button', class: 'ghost' }, 'Dismiss'));
+    summary.replaceChildren(h('h2', {}, 'Workout complete'), h('p', { 'data-workout-time': '' }, `${exactTime(session.durationSeconds)} · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'} · ${session.volume ? `${formatVolume(session.volume)} total volume` : `${totalReps(session)} total reps (bodyweight)`}`), h('p', {}, session.prs.length ? `New personal best: ${session.prs.join(', ')}` : 'No new best set today. Consistency counts.'), h('button', { type: 'button', class: 'ghost' }, 'Dismiss'));
     summary.querySelector('button').addEventListener('click', () => { summary.hidden = true; });
     summary.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }

@@ -3,7 +3,7 @@
 // (a devotional, a logged workout, a focus session, a study review), or by a manual check-off.
 import { getDayKey, getState } from './store.js';
 import { daysUntilTest, dueCount } from './study.js';
-import { estimateMinutes, weeklyPlan } from './workout-plan.js';
+import { weeklyPlan } from './workout-plan.js';
 import { formatRanges, planStatus } from './bible-plans.js';
 
 const HABIT_HINTS = {
@@ -100,7 +100,7 @@ export function suggestion(area, state = getState(), now = new Date()) {
     const today = weeklyPlan(state.workoutRoutines).find(entry => entry.day === now.getDay());
     if (today?.type === 'train') {
       const routine = today.sessions[0];
-      return { title: routine.title, detail: `${routine.exercises.length} exercises · about ${estimateMinutes(routine)} min`, href: 'workouts.html#plan', action: 'Start workout' };
+      return { title: routine.title, detail: `${routine.exercises.length} exercise${routine.exercises.length === 1 ? '' : 's'}`, href: 'workouts.html#plan', action: 'Start workout' };
     }
     if (today?.type === 'recovery') return { title: 'Active recovery', detail: 'A 15-minute walk or stretch counts today.', href: 'workouts.html#plan', action: 'See ideas' };
     return { title: '10-minute movement', detail: 'Any workout, walk or stretch you log counts.', href: '#workout', action: 'Pick a workout' };
