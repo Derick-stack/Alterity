@@ -1,6 +1,6 @@
 import { addCalendarEvent, getDayKey, getState, update, updateCalendarEvent } from '../store.js';
 import { $, $$, confirmDialog, h, saved, toast } from '../ui.js';
-import { addDays, dateKey, dayCodes, fromKey, occursOn, parseICS, routinesForDate, serializeICS, startOfWeek } from '../calendar-utils.js';
+import { addDays, dateKey, dayCodes, fromKey, googleCalendarUrl, occursOn, parseICS, routinesForDate, serializeICS, startOfWeek } from '../calendar-utils.js';
 import { STUDY_TIMES, WEIGHTS, guessWeight, parseQuickAdd, planStudy } from '../study-plan.js';
 
 const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -93,7 +93,12 @@ export function initCalendar() {
       edit.addEventListener('click', () => openEventDialog(event.date, event));
       const remove = h('button', { type: 'button', class: 'x', 'aria-label': `Delete ${event.title}` }, '×');
       remove.addEventListener('click', () => deleteEvent(event));
-      item.append(h('span', { class: 'agenda-actions' }, edit, remove));
+      // Send it to the calendar you already use: Google opens prefilled; Apple and Outlook get a .ics file.
+      const google = h('a', { class: 'ghost small-btn btn', href: googleCalendarUrl(event), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Add ${event.title} to Google Calendar` }, 'Google');
+      const apple = h('button', { type: 'button', class: 'ghost small-btn', 'aria-label': `Add ${event.title} to Apple or Outlook calendar` }, '.ics');
+      apple.addEventListener('click', () => downloadFile(`${(event.title || 'event').replace(/[^\w-]+/g, '-').slice(0, 40)}.ics`, serializeICS([getState().calendarEvents.find(item => item.id === event.id) || event]), 'text/calendar;charset=utf-8'));
+      const send = h('details', { class: 'agenda-send' }, h('summary', { 'aria-label': `Add ${event.title} to another calendar` }, 'Add to…'), h('span', {}, google, apple));
+      item.append(h('span', { class: 'agenda-actions' }, send, edit, remove));
     }
     item.dataset.date = dateKey(date);
     return item;

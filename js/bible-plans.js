@@ -66,7 +66,7 @@ export function formatRanges(ranges) {
 /** Opens the day's reading on BibleGateway in the translation chosen in Settings (KJV by default). */
 export function passageUrl(ranges, version = 'KJV') {
   const search = ranges.map(([book, first, last]) => `${book} ${first === last ? first : `${first}-${last}`}`).join('; ');
-  return `https://www.biblegateway.com/passage/?search=${encodeURIComponent(search)}&version=${['KJV', 'WEB', 'NIV', 'ESV', 'NLT'].includes(version) ? version : 'KJV'}`;
+  return `https://www.biblegateway.com/passage/?search=${encodeURIComponent(search)}&version=${['KJV', 'WEB', 'NIV', 'ESV', 'NLT', 'NABRE', 'RSVCE', 'DRA'].includes(version) ? version : 'KJV'}`;
 }
 
 const dayNumber = key => { const [year, month, day] = key.split('-').map(Number); return Math.round(Date.UTC(year, month - 1, day) / 864e5); };

@@ -87,7 +87,7 @@ export function showOnboardingIfNeeded() {
   const render = () => {
     const title = ['Welcome to Alterity', 'Your starter habits', 'Your rhythm'][step];
     const description = [
-      'A calm daily space for faith, fitness and focus. Setup takes about a minute, and you can change everything later.',
+      'Alterity helps you do three small things each day, one each for faith, fitness and focus or study, and shows you growing over time. Setup takes about a minute, and you can change everything later.',
       'We picked these from your priorities. Keep them, or choose up to three.',
       'Tell us how you like to train. Every field has a sensible default.'
     ][step];

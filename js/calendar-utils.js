@@ -98,3 +98,22 @@ export function parseICS(text) {
   }
   return events;
 }
+
+/** A link that opens Google Calendar with this event filled in, ready to save. */
+export function googleCalendarUrl(event, minutes = 60) {
+  const day = String(event.date || '').replace(/-/g, '');
+  let dates;
+  if (event.time) {
+    const [hours, mins] = event.time.split(':').map(Number);
+    const start = new Date(`${event.date}T00:00`); start.setHours(hours, mins);
+    const end = new Date(start.getTime() + minutes * 60000);
+    const stamp = date => `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}T${String(date.getHours()).padStart(2, '0')}${String(date.getMinutes()).padStart(2, '0')}00`;
+    dates = `${stamp(start)}/${stamp(end)}`;
+  } else {
+    const next = new Date(`${event.date}T12:00`); next.setDate(next.getDate() + 1);
+    dates = `${day}/${next.getFullYear()}${String(next.getMonth() + 1).padStart(2, '0')}${String(next.getDate()).padStart(2, '0')}`;
+  }
+  const params = new URLSearchParams({ action: 'TEMPLATE', text: event.title || 'Alterity event', dates, details: 'Added from Alterity' });
+  try { params.set('ctz', Intl.DateTimeFormat().resolvedOptions().timeZone); } catch { /* local time */ }
+  return `https://calendar.google.com/calendar/render?${params}`;
+}

@@ -133,7 +133,105 @@ export function parseCommand(input, now = new Date()) {
       }
     };
   }
+
+  // Mark a goal done: "mark build a radio done", "I finished my essay goal".
+  const finished = /^(?:mark|set)\s+(.+?)\s+(?:as\s+)?(?:done|finished|complete)$/i.exec(text) || /^i\s+(?:finished|completed|did)\s+(?:my\s+)?(.+?)(?:\s+goal)?$/i.exec(text);
+  if (finished) {
+    const wanted = tidy(finished[1]).toLowerCase().replace(/^(the|my)\s+/, '').replace(/\s+goal$/, '');
+    const goal = unfinishedGoals().find(item => item.title.toLowerCase() === wanted) || unfinishedGoals().find(item => item.title.toLowerCase().includes(wanted) && wanted.length >= 3);
+    if (goal) return {
+      kind: 'goal-done',
+      summary: `Mark the goal “${goal.title}” as finished.`,
+      confirm: 'Mark finished',
+      href: 'future.html',
+      apply() {
+        update(state => { const item = state.goals.find(entry => entry.id === goal.id); if (item) { item.done = true; item.doneAt = getDayKey(); } });
+        return `Nice work. “${goal.title}” is finished.`;
+      }
+    };
+  }
+
+  // "I want to learn guitar", "My goal is to run a 5K by June".
+  const want = /^(?:i\s+want\s+to|i'd\s+like\s+to|my\s+(?:new\s+)?goal\s+is\s+to|i\s+wanna)\s+(.+?)(\s+by\s+.+)?$/i.exec(text);
+  // Not for questions or talking ("I want to know…", "I want to talk about…"): those go to Meridian.
+  if (want && want[1].split(' ').length <= 10 && !/\?/.test(text) && !/^(?:know|understand|ask|talk|chat|vent|say|tell|see|share|figure|get\s+help|quit|give\s+up|die|hurt|kill)\b/i.test(want[1])) {
+    const title = capital(tidy(want[1]));
+    const dueDate = want[2] ? parseDay(want[2], now) || '' : '';
+    return {
+      kind: 'goal',
+      summary: `Save “${title}” as a goal${dueDate ? `, due ${nice(dueDate)}` : ''}? Then ask me to help plan the first step.`,
+      confirm: 'Save as goal',
+      href: 'future.html',
+      apply() {
+        update(state => state.goals.push({ id: `goals-${crypto.randomUUID()}`, title, done: false, date: getDayKey(), dueDate, target: 0, unit: '', log: [], steps: [], source: 'meridian' }));
+        return `Saved “${title}” as a goal.`;
+      }
+    };
+  }
+
+  // Reminders: "remind me to call grandma tomorrow at 6", "remind me friday to pay the fee".
+  // "Remind me what a mole is" is a question, not a reminder.
+  const remind = /^(?:please\s+)?remind\s+me\s+(?:to\s+|about\s+)?(.+)$/i.exec(text);
+  if (remind && !/^(?:what|how|why|who|when|where|which|of)\b/i.test(remind[1])) {
+    const date = parseDay(remind[1], now) || key(now);
+    const time = parseTime(remind[1]) || (parseDay(remind[1], now) ? '09:00' : '');
+    const title = capital(stripWhen(remind[1])) || 'Reminder';
+    return {
+      kind: 'event',
+      summary: `Remind you: “${title}” on ${nice(date, time || '18:00')}${time ? '' : ' (no time given, so 6 pm)'}.`,
+      confirm: 'Set reminder',
+      href: 'calendar.html',
+      apply() {
+        addCalendarEvent({ title, date, time: time || '18:00', type: 'custom', recurrence: { frequency: 'none', interval: 1, days: [], until: '' }, reminder: true, remindedFor: '', source: 'meridian' });
+        return `Reminder set for ${nice(date, time || '18:00')}. You’ll get it while Alterity is open, or by notification if you allowed them.`;
+      }
+    };
+  }
+
+  // Any event with a day: "schedule chem for friday", "put dentist on the 12th at 3pm", "add youth group to my calendar tuesday 7pm".
+  const event = /^(?:please\s+)?(?:schedule|plan|put|add|block(?:\s+out)?|set)\s+(.+)$/i.exec(text);
+  // "Plan my day tomorrow" is asking for help planning: leave it to Meridian.
+  if (event && !/^(?:out\s+)?(?:my|the|a)\s+(?:day|week|weekend|morning|evening|night|schedule|time|life|month)\b/i.test(event[1]) && (parseDay(event[1], now) || /\b(?:to|on|in)\s+(?:my\s+)?calendar\b/i.test(event[1]))) {
+    const raw = event[1].replace(/\b(?:to|on|in)\s+(?:my\s+)?calendar\b/i, '');
+    const date = parseDay(raw, now) || key(now);
+    const time = parseTime(raw);
+    let title = capital(stripWhen(raw));
+    if (!title) return null;
+    const classes = [...new Set([...(getState().studyNotebooks || []), ...Object.keys(getState().studyExams || {})])].map(name => name.toLowerCase());
+    const studyish = classes.includes(title.toLowerCase()) || /\b(study|homework|review|revision|exam prep|reading)\b/i.test(title);
+    if (classes.includes(title.toLowerCase())) title = `${title} study`;
+    return {
+      kind: 'event',
+      summary: `Add “${title}” to your calendar on ${nice(date, time)}${time ? '' : ' (all day)'}.`,
+      confirm: 'Add to calendar',
+      href: 'calendar.html',
+      apply() {
+        addCalendarEvent({ title, date, time, type: studyish ? 'focus' : 'custom', recurrence: { frequency: 'none', interval: 1, days: [], until: '' }, reminder: false, remindedFor: '', source: 'meridian' });
+        return `Added “${title}” on ${nice(date, time)}.`;
+      }
+    };
+  }
+
+  // Shortcuts to the right page.
+  if (/^(?:start|begin|open)\s+(?:a\s+)?(?:focus|pomodoro)(?:\s+(?:session|timer))?$/i.test(text)) return { kind: 'show', text: 'Here’s the focus timer. Pick what you’re working on and press Start.', links: [{ label: 'Open the focus timer', href: 'focus.html#timer' }] };
+  if (/^(?:log|record|start)\s+(?:a\s+|my\s+|today'?s\s+)?(?:workout|run|lift|gym session)$/i.test(text)) return { kind: 'show', text: 'Open Workouts to start today’s session or log one you did.', links: [{ label: 'Open Workouts', href: 'workouts.html#plan' }] };
+  if (/^(?:what'?s|show(?:\s+me)?)\s+(?:on\s+)?(?:my\s+)?(?:calendar|schedule)(?:\s+today|\s+this week)?$/i.test(text)) {
+    const today = key(now);
+    const soon = (getState().calendarEvents || []).filter(item => item.date >= today).sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)).slice(0, 6);
+    return { kind: 'show', text: soon.length ? `Coming up:\n${soon.map(item => `• ${item.title} · ${nice(item.date, item.time)}`).join('\n')}` : 'Nothing on your calendar yet. Try “Schedule chem for Friday at 4”.', links: [{ label: 'Open calendar', href: 'calendar.html' }] };
+  }
   return null;
+}
+
+// Removes the "when" words, leaving what the thing is: "call grandma tomorrow at 6" → "call grandma".
+function stripWhen(text) {
+  return tidy(text
+    .replace(/\b(?:on\s+|this\s+|next\s+)?(?:today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi, '')
+    .replace(/\b(?:on\s+)?the\s+\d{1,2}(?:st|nd|rd|th)\b|\b\d{1,2}(?:st|nd|rd|th)\b/gi, '')
+    .replace(/\b(?:at\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)\b|\bat\s+\d{1,2}(?::\d{2})?\b/gi, '')
+    .replace(/\b(?:for|on|at)\s*$/i, '')
+    .replace(/^(?:a|an|the|my)\s+/i, '')
+    .replace(/\s+(?:for|on|at)$/i, ''));
 }
 
 export const COMMAND_EXAMPLES = ['Create a physics study session for tomorrow at 4pm', 'Add learning electrical circuits to my goals', 'Show me the goals I haven’t finished', 'Add a habit: read 10 pages'];

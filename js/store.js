@@ -7,7 +7,7 @@ const SCHEMA_VERSION = 6;
 const listeners = new Set();
 export const DAILY_AREAS = ['faith', 'fitness', 'focus', 'study'];
 // Sections a person can hide in Settings when they never use them.
-export const HIDEABLE = ['music', 'calendar', 'future', 'challenge', 'motivation', 'partners', 'groups'];
+export const HIDEABLE = ['faith', 'music', 'calendar', 'future', 'challenge', 'motivation', 'partners', 'groups'];
 export const THEMES = ['midnight', 'emerald', 'royal', 'ocean', 'sunset', 'rose', 'violet'];
 
 // Rest timer lengths in seconds: whole numbers from 0 (no rest) to 10 minutes.
@@ -22,6 +22,7 @@ const defaults = () => ({
   appPrefs: { mode: 'dark', textSize: 'default', reduceMotion: 'system', chatSound: false, haptics: true, chatAutoScroll: true, chatTimestamps: true, grace: false, bibleVersion: 'KJV', noAI: false, noSocial: false, music: 'on', familyPin: '', aiStyle: 'balanced', aiMemory: true, privateMode: false, soundTheme: 'soft', checkSounds: false, homeOrder: [], homePinned: [], smartReminders: { habits: true, tests: true, goals: true, time: '20:00' }, aiAccess: { goals: true, progress: true, study: true, workouts: true, calendar: true } },
   meridianCorrections: [],
   glossary: [],
+  cardioLogs: [],
   profileGoals: [],
   starterHabits: [],
   workoutExperience: 'beginner',
@@ -109,14 +110,16 @@ function migrate(value) {
   const prefs = objectOrEmpty(next.appPrefs);
   next.appPrefs = {
     mode: ['system', 'dark', 'light'].includes(prefs.mode) ? prefs.mode : next.light ? 'light' : 'dark',
-    textSize: ['default', 'large'].includes(prefs.textSize) ? prefs.textSize : 'default',
+    textSize: ['default', 'large', 'larger'].includes(prefs.textSize) ? prefs.textSize : 'default',
+    hideXP: Boolean(prefs.hideXP),
+    dayStart: /^\d{2}:\d{2}$/.test(prefs.dayStart || '') ? prefs.dayStart : '06:00',
     reduceMotion: ['system', 'on'].includes(prefs.reduceMotion) ? prefs.reduceMotion : 'system',
     chatSound: Boolean(prefs.chatSound),
     haptics: prefs.haptics !== false,
     chatAutoScroll: prefs.chatAutoScroll !== false,
     chatTimestamps: prefs.chatTimestamps !== false,
     grace: Boolean(prefs.grace),
-    bibleVersion: ['KJV', 'WEB', 'NIV', 'ESV', 'NLT'].includes(prefs.bibleVersion) ? prefs.bibleVersion : 'KJV',
+    bibleVersion: ['KJV', 'WEB', 'NIV', 'ESV', 'NLT', 'NABRE', 'RSVCE', 'DRA'].includes(prefs.bibleVersion) ? prefs.bibleVersion : 'KJV',
     noAI: Boolean(prefs.noAI),
     noSocial: Boolean(prefs.noSocial),
     music: ['on', 'builtin', 'worship', 'off'].includes(prefs.music) ? prefs.music : 'on',
@@ -134,6 +137,7 @@ function migrate(value) {
   // Corrections you gave Meridian on past answers (👎 + what was wrong). Up to 10, newest last.
   // Your own glossary: terms and definitions, optionally by class.
   next.glossary = arrayOrEmpty(next.glossary).filter(item => item && typeof item.term === 'string' && item.term.trim()).slice(0, 1000).map((item, index) => ({ id: typeof item.id === 'string' ? item.id : `term-${index}`, term: item.term.trim().slice(0, 80), definition: String(item.definition || '').slice(0, 600), deck: typeof item.deck === 'string' ? item.deck.slice(0, 60) : '', at: Number(item.at) || 0 }));
+  next.cardioLogs = arrayOrEmpty(next.cardioLogs).filter(log => log && typeof log.type === 'string' && Number(log.minutes) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(log.date || '')).slice(0, 500).map((log, index) => ({ id: typeof log.id === 'string' ? log.id : `cardio-${index}`, type: log.type.slice(0, 20), distanceKm: Math.max(0, Number(log.distanceKm) || 0), minutes: Number(log.minutes), date: log.date }));
   next.meridianCorrections = arrayOrEmpty(next.meridianCorrections).filter(item => item && typeof item.text === 'string').slice(-10).map(item => ({ text: item.text.slice(0, 300), at: Number(item.at) || 0 }));
   next.profileGoals = arrayOrEmpty(next.profileGoals);
   next.starterHabits = arrayOrEmpty(next.starterHabits);
@@ -279,7 +283,7 @@ function migrate(value) {
     };
   });
   const workoutPrefs = { ...defaults().workoutPrefs, ...objectOrEmpty(next.workoutPrefs) };
-  next.workoutPrefs = { sound: Boolean(workoutPrefs.sound), vibration: Boolean(workoutPrefs.vibration), equipment: ['gym', 'dumbbells', 'bodyweight'].includes(workoutPrefs.equipment) ? workoutPrefs.equipment : 'bodyweight', unit: workoutPrefs.unit === 'lb' ? 'lb' : 'kg', warmUp: workoutPrefs.warmUp !== false, autoHabit: workoutPrefs.autoHabit !== false, setRest: restSeconds(workoutPrefs.setRest, 90), exerciseRest: restSeconds(workoutPrefs.exerciseRest, 120) };
+  next.workoutPrefs = { sound: Boolean(workoutPrefs.sound), vibration: Boolean(workoutPrefs.vibration), equipment: ['gym', 'dumbbells', 'bodyweight'].includes(workoutPrefs.equipment) ? workoutPrefs.equipment : 'bodyweight', unit: workoutPrefs.unit === 'lb' ? 'lb' : 'kg', warmUp: workoutPrefs.warmUp !== false, autoHabit: workoutPrefs.autoHabit !== false, setRest: restSeconds(workoutPrefs.setRest, 90), exerciseRest: restSeconds(workoutPrefs.exerciseRest, 120), avoid: arrayOrEmpty(workoutPrefs.avoid).filter(joint => ['knees', 'shoulders', 'back', 'wrists'].includes(joint)) };
   next.devotionalRead = objectOrEmpty(next.devotionalRead);
   next.prayer = objectOrEmpty(next.prayer);
   next.faithPlan = { ...defaults().faithPlan, ...objectOrEmpty(next.faithPlan), completedDays: arrayOrEmpty(next.faithPlan?.completedDays) };
@@ -737,3 +741,10 @@ export function exportData() {
 /** Family controls in Settings: a parent can turn off the AI coach or partners and groups. */
 export const aiLocked = () => getState().appPrefs.noAI;
 export const socialLocked = () => getState().appPrefs.noSocial;
+
+/** The hour of *your* day: if your day starts at 18:00 (night shift), 18:00 counts as 6 a.m. for greetings and evening reminders. */
+export function personalHour(state = getState(), now = new Date()) {
+  const [h, m] = (state.appPrefs?.dayStart || '06:00').split(':').map(Number);
+  const shift = (h + m / 60) - 6;
+  return ((now.getHours() + now.getMinutes() / 60 - shift) % 24 + 24) % 24;
+}

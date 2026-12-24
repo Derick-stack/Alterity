@@ -1,4 +1,4 @@
-// Small groups: up to 40 people (a youth group, a Bible study) who join with a code. The group sees
+// Small groups: up to 150 people (a youth group, a Bible study) who join with a code. The group sees
 // how many members finished their Daily Three today (a count, never who) and shared prayer requests.
 // The database rules (supabase/schema.sql) enforce all of this; this file only shows it.
 import { supabaseConfigured } from './config.js';
@@ -9,7 +9,7 @@ import { displayName, publishStatus, reportContent, showLinkDialog, socialSessio
 
 export const GROUP_KEY = 'alterity-group-code';
 export const MAX_GROUPS = 3;
-export const GROUP_SIZE = 40;
+export const GROUP_SIZE = 150;
 
 /** Reads ?group=CODE off the address and keeps it until the person can join. */
 export function captureGroupCode(location = window.location) {
@@ -44,7 +44,7 @@ export function mountGroups() {
 
   // Without a pending invite, the partners card already carries a one-line pointer for guests.
   const renderGuest = () => { card.hidden = !localStorage.getItem(GROUP_KEY); body.replaceChildren(
-    h('p', {}, localStorage.getItem(GROUP_KEY) ? 'You were invited to a group. Sign in or create a free account to join.' : 'A youth group or Bible study of up to 40. You’ll see how many finished their Daily Three today, never who, plus prayer requests shared with the group.'),
+    h('p', {}, localStorage.getItem(GROUP_KEY) ? 'You were invited to a group. Sign in or create a free account to join.' : 'A youth group, Bible study or church of up to 150. You’ll see how many finished their Daily Three today, never who, plus prayer requests shared with the group.'),
     h('a', { class: 'btn small', href: 'login.html' }, localStorage.getItem(GROUP_KEY) ? 'Sign in to join' : 'Sign in to start or join')); };
 
   const render = () => {
@@ -85,7 +85,7 @@ export function mountGroups() {
     const start = h('button', { type: 'button', class: groups.length ? 'ghost small' : 'small' }, 'Start a group');
     start.addEventListener('click', createGroup);
     body.replaceChildren(...[
-      groups.length ? h('ul', { class: 'group-list' }, ...rows) : h('p', {}, 'Start a group for your youth group, team or Bible study (up to 40), or join one with a code.'),
+      groups.length ? h('ul', { class: 'group-list' }, ...rows) : h('p', {}, 'Start a group for your youth group, team or Bible study (up to 150), or join one with a code.'),
       groups.length ? h('a', { class: 'link-btn', href: 'faith.html#shared-prayers' }, 'Shared prayer requests') : null,
       groups.length < MAX_GROUPS ? h('div', { class: 'group-start' }, start, joinForm()) : h('small', {}, `You’re in ${MAX_GROUPS} groups, the most allowed.`),
       h('p', { class: 'field-note' }, 'Groups see only a count of who finished today and requests you choose to share. Never your notes, journal or habits.')].filter(Boolean));

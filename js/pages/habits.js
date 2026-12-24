@@ -144,7 +144,8 @@ export function initHabits() {
     const list = $('#habit-list');
     list.replaceChildren();
     $('#habit-empty').hidden = active.length > 0;
-    $('#habit-freeze-summary').textContent = state.habitFreezeWeeks[weekKey(new Date())] ? 'Weekly freeze used.' : 'Weekly freeze available.';
+    // A freeze protects one missed day a week, so one slip doesn't break a chain. Say what it is.
+    $('#habit-freeze-summary').textContent = state.habitFreezeWeeks[weekKey(new Date())] ? 'Weekly freeze used: this week’s one missed day was covered.' : 'Weekly freeze ready: one missed day this week won’t break your chains.';
 
     active.forEach((habit, index) => {
       const entry = logs[logKey]?.[habit.id];
@@ -158,7 +159,7 @@ export function initHabits() {
       const trend = momentum.trend > 0 ? ` · up ${momentum.trend} this week` : momentum.trend < 0 ? ` · down ${-momentum.trend} this week` : '';
       const meter = h('div', { class: 'momentum', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(momentum.charge), 'aria-label': `${habit.title} momentum`, 'aria-valuetext': `${momentum.charge} of 100, ${chargeWord(momentum.charge)}` },
         h('span', { class: 'momentum-track', 'aria-hidden': 'true' }, h('span', { class: 'momentum-fill', style: `width:${momentum.charge}%` })),
-        h('span', { class: 'momentum-label', 'aria-hidden': 'true' }, `Momentum ${momentum.charge} · ${chargeWord(momentum.charge)}${trend}`));
+        h('span', { class: 'momentum-label', 'aria-hidden': 'true' }, momentum.charge || total ? `Momentum ${momentum.charge} · ${chargeWord(momentum.charge)}${trend}` : 'Tap Yes when you do it. Momentum builds from there.'));
       const isFloor = Boolean(state.floorLogs[logKey]?.[habit.id]);
       const statusButtons = h('div', { class: 'habit-status-controls', role: 'group', 'aria-label': `Log ${habit.title} for ${dayWord}` });
       [['yes', 'Yes'], ['no', 'No'], ['skip', 'Skip']].forEach(([value, label]) => {

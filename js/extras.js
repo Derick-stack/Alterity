@@ -1,6 +1,6 @@
 // Small touches that make Alterity feel like yours: Private mode, app sounds, smart reminders,
 // profiles, home layout, a greeting that follows your priorities, and milestone memories.
-import { getDayKey, getState, subscribe, update } from './store.js';
+import { getDayKey, getState, personalHour, subscribe, update } from './store.js';
 import { h, toast } from './ui.js';
 
 /* ---------- Private mode: blur journals, prayers, notes and chats until tapped ---------- */
@@ -43,7 +43,7 @@ const dayKeyAhead = (days, from = new Date()) => { const date = new Date(from); 
 export function smartNudges(state = getState(), now = new Date()) {
   const rules = state.appPrefs.smartReminders || {};
   const today = getDayKey(now);
-  const minutes = now.getHours() * 60 + now.getMinutes();
+  const minutes = Math.floor(personalHour(state, now) * 60);
   const [hour, minute] = (rules.time || '20:00').split(':').map(Number);
   const evening = minutes >= hour * 60 + minute;
   const nudges = [];
@@ -128,7 +128,7 @@ const LABELS = { faith: 'faith', fitness: 'fitness', focus: 'focus', habits: 'ha
 /** One line under the greeting, chosen from what you said matters most and what today holds. */
 export function greetingLine(state = getState(), now = new Date()) {
   const today = getDayKey(now);
-  const hour = now.getHours();
+  const hour = personalHour(state, now);
   const picks = [...new Set([...(state.dailyPicks || []), ...(state.profileGoals || [])])];
   const soonTest = Object.entries(state.studyExams || {}).filter(([, date]) => date >= today).sort((a, b) => a[1].localeCompare(b[1]))[0];
   const days = soonTest ? Math.round((new Date(`${soonTest[1]}T12:00`) - new Date(`${today}T12:00`)) / 864e5) : null;
@@ -167,9 +167,20 @@ export function applyHomeLayout() {
   const fold = document.getElementById('more-today');
   const grid = fold?.querySelector('.grid');
   if (!fold || !grid) return;
+  const prefs = getState().appPrefs;
+  // The page's own order is the default; only rearrange when you've customised it.
+  if (!prefs.homeOrder?.length && !prefs.homePinned?.length) return;
   const layout = homeLayout();
-  const anchor = document.querySelector('#memory-card') || fold;
-  layout.filter(card => card.shown).forEach(card => { const element = document.querySelector(card.selector); if (element) { anchor.before(element); element.classList.toggle('is-pinned', !card.top); } });
+  const shown = layout.filter(card => card.shown).map(card => ({ card, element: document.querySelector(card.selector) })).filter(item => item.element);
+  // Start where the first of them sits now, then place each one after the last.
+  const first = shown.map(item => item.element).filter(element => !fold.contains(element)).sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))[0];
+  let after = null;
+  shown.forEach(({ card, element }) => {
+    if (!after) (first && first !== element ? first.before(element) : fold.before(element));
+    else after.after(element);
+    element.classList.toggle('is-pinned', !card.top);
+    after = element;
+  });
   layout.filter(card => !card.shown).forEach(card => { const element = document.querySelector(card.selector); if (element) { grid.append(element); element.classList.remove('is-pinned'); } });
 }
 
@@ -205,16 +216,47 @@ export function mountHomeExtras() {
   const render = () => { const text = greetingLine(); line.textContent = text; line.hidden = !text; };
   render();
   subscribe(render);
-  renderMemories();
   applyHomeLayout();
+  renderMemories();
+  renderWhatsNew();
 }
 
 /** Every page: Private mode, smart reminders, and a note after switching profiles. */
+// Older or low-memory phones get solid panels instead of glass blur, which can stutter there.
+export function liteGlass(nav = navigator) {
+  return (Number(nav.deviceMemory) > 0 && Number(nav.deviceMemory) <= 2) || (Number(nav.hardwareConcurrency) > 0 && Number(nav.hardwareConcurrency) <= 2);
+}
+
+/* ---------- What's new: a short note after an update, once ---------- */
+export const WHATS_NEW = {
+  version: '2026-12-24',
+  items: [
+    'Meridian knows your goals, and you can type “Add a goal” or “Schedule Chem Friday”.',
+    'Search finds words inside your notes, cards and glossary.',
+    'Private mode, smart reminders, profiles and home layout in Settings.',
+    'Cardio log and 1-rep max in Workouts. Faith can be hidden.'
+  ]
+};
+function renderWhatsNew() {
+  const state = getState();
+  const seen = localStorage.getItem('alterity-whats-new');
+  // Brand-new people don't need a changelog: remember the version quietly.
+  const newcomer = !state.onboarding?.startedAt || Date.now() - Number(state.onboarding.startedAt) < 864e5;
+  if (seen === WHATS_NEW.version) return;
+  if (newcomer) { localStorage.setItem('alterity-whats-new', WHATS_NEW.version); return; }
+  const close = h('button', { type: 'button', class: 'ghost', 'data-whats-new-close': '' }, 'Got it');
+  const card = h('section', { class: 'card whats-new', id: 'whats-new', 'aria-labelledby': 'whats-new-title' }, h('h2', { id: 'whats-new-title' }, '✦ What’s new'), h('ul', {}, ...WHATS_NEW.items.map(item => h('li', {}, item))), close);
+  close.addEventListener('click', () => { localStorage.setItem('alterity-whats-new', WHATS_NEW.version); card.remove(); });
+  (document.getElementById('memory-card') || document.getElementById('today'))?.after(card);
+}
+
 export function mountExtras() {
+  if (liteGlass()) document.documentElement.classList.add('lite-glass');
   mountPrivateMode();
   const switched = sessionStorage.getItem('alterity-profile-switched');
   if (switched) { sessionStorage.removeItem('alterity-profile-switched'); setTimeout(() => toast(`Switched to ${switched}`), 300); }
   if (['loginPage', 'accountPage'].includes(document.body.dataset.page)) return;
+  void import('./push.js').then(module => module.keepPushStatus()).catch(() => {});
   setTimeout(checkNudges, 4000);
   setInterval(checkNudges, 60_000);
 }

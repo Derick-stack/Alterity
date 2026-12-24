@@ -543,7 +543,7 @@ begin
   perform public.note_code_attempt();
   return query select g.name, (select count(*)::integer from public.group_members m where m.group_id = g.id),
     case when public.in_group(g.id, auth.uid()) then 'member'
-      when (select count(*) from public.group_members m where m.group_id = g.id) >= 40 then 'full' else 'ok' end
+      when (select count(*) from public.group_members m where m.group_id = g.id) >= 150 then 'full' else 'ok' end
   from public.groups g where g.join_code = upper(trim(p_code));
 end;
 $$;
@@ -559,7 +559,7 @@ begin
   select * into target from public.groups where join_code = upper(trim(p_code)) for update;
   if not found then raise exception 'No group has that code.'; end if;
   if public.in_group(target.id, me) then raise exception 'You are already in this group.'; end if;
-  if (select count(*) from public.group_members where group_id = target.id) >= 40 then raise exception 'This group is full (40 people).'; end if;
+  if (select count(*) from public.group_members where group_id = target.id) >= 150 then raise exception 'This group is full (150 people).'; end if;
   if public.group_count(me) >= 3 then raise exception 'You are already in 3 groups.'; end if;
   insert into public.group_members (group_id, user_id, display_name) values (target.id, me, left(coalesce(trim(p_display), ''), 40));
   return target.id;

@@ -1,3 +1,4 @@
+import { jointSafe } from './joints.js';
 // "Plan for my goal": a weekly routine that trains the muscles behind a build (a V-taper, an
 // hourglass, athletic, strength…) from your height, weight, experience, equipment and schedule.
 // Signed in, the coach AI writes it (Groq or Claude, never Gemini, because these are health
@@ -22,7 +23,7 @@ const ALLOWED = {
 };
 const LEVEL_ORDER = { beginner: ['Beginner', 'Intermediate', 'Advanced'], intermediate: ['Intermediate', 'Beginner', 'Advanced'], advanced: ['Advanced', 'Intermediate', 'Beginner'] };
 
-export const usableExercises = (library, equipment) => library.filter(item => equipment === 'gym' || (ALLOWED[equipment] || ALLOWED.bodyweight).includes(item.equipment));
+export const usableExercises = (library, equipment, avoid = []) => library.filter(item => (equipment === 'gym' || (ALLOWED[equipment] || ALLOWED.bodyweight).includes(item.equipment)) && jointSafe(item, avoid));
 
 function prescription(build, muscle, age) {
   const teen = age === 'under-16' || age === '16-17';
@@ -37,7 +38,7 @@ function prescription(build, muscle, age) {
 export function localPlan(profile, library) {
   const build = BUILDS[profile.build] ? profile.build : 'toned';
   const info = BUILDS[build];
-  const pool = usableExercises(library, profile.equipment);
+  const pool = usableExercises(library, profile.equipment, profile.avoid || []);
   const perDay = { 30: 4, 45: 5, 60: 6 }[profile.minutes] || 5;
   const levels = LEVEL_ORDER[profile.experience] || LEVEL_ORDER.beginner;
   const ranked = muscle => pool.filter(item => item.muscle === muscle || (muscle === 'Back' && item.muscle === 'Upper back'))
@@ -83,7 +84,7 @@ export function describeProfile(profile) {
   return [
     `Goal build: ${profile.build} (${BUILDS[profile.build]?.blurb || ''})`,
     `Age: ${ages[profile.age] || 'not given'}. Height: ${profile.height || 'not given'}. Weight: ${profile.weight || 'not given'}.`,
-    `Experience: ${profile.experience}. Equipment: ${profile.equipment}. Days per week: ${profile.days}. Minutes per session: ${profile.minutes}.`
+    `Experience: ${profile.experience}. Equipment: ${profile.equipment}. Days per week: ${profile.days}. Minutes per session: ${profile.minutes}.${profile.avoid?.length ? ` Go easy on: ${profile.avoid.join(', ')} (avoid exercises that load these joints).` : ''}`
   ].join('\n');
 }
 
@@ -93,7 +94,7 @@ async function aiPlan(profile, library) {
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return null;
-    const pool = usableExercises(library, profile.equipment);
+    const pool = usableExercises(library, profile.equipment, profile.avoid || []);
     const catalog = pool.map(item => `${item.id} | ${item.muscle} | ${item.equipment}`).join('\n');
     const { data, error } = await supabase.functions.invoke('nadir-coach', { body: { task: 'plan', profile: describeProfile(profile), catalog } });
     if (error || !Array.isArray(data?.days)) return null;
@@ -148,7 +149,7 @@ export function mountBuildPlanner({ container, getLibrary, equip }) {
     const profile = {
       build: form.querySelector('input[name="goal-build"]:checked')?.value || 'toned', age: age.value,
       height: height.value.trim().slice(0, 12), weight: weight.value.trim().slice(0, 12), days: Number(days.value), minutes: Number(minutes.value),
-      experience: getState().workoutExperience, equipment: getState().workoutPrefs.equipment
+      experience: getState().workoutExperience, equipment: getState().workoutPrefs.equipment, avoid: getState().workoutPrefs.avoid || []
     };
     update(draft => { draft.buildProfile = { build: profile.build, age: profile.age, height: profile.height, weight: profile.weight, days: profile.days, minutes: profile.minutes }; });
     make.disabled = true; make.setAttribute('aria-busy', 'true');

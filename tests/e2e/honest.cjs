@@ -25,7 +25,7 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m); if(!c) fails++;};
   await p.fill('#exercise-search','squat'); const n=await p.locator('.exercise-item').count(); ok(n>0 && n<=12,'filter resets paging ('+n+')');
   ok(/match/.test(await p.locator('#exercise-count').innerText()),'count says match');
   await p.fill('#exercise-search','');
-  ok(await p.locator('.page-jump a').count()===6,'jump nav has 6 links');
+  ok(await p.locator('.page-jump a').count()===8,'jump nav has 8 links (with Cardio and 1RM)');
   for (const href of await p.locator('.page-jump a').evaluateAll(a=>a.map(x=>x.getAttribute('href')))) ok(await p.locator(href).count()===1,'jump target '+href);
   const hgt = await p.evaluate(()=>document.documentElement.scrollHeight/844); ok(hgt<15,'workouts page now '+hgt.toFixed(1)+' screens');
   ok(errs.length===0,'no console errors '+errs.join('|'));

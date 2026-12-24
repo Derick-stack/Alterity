@@ -1,4 +1,5 @@
 import { getState, update } from './store.js';
+import { jointSafe } from './joints.js';
 import { $, confirmDialog, h, toast } from './ui.js';
 import { MUSCLE_GROUPS, WEEKDAYS, equipmentSwaps, estimateMinutes, parseRoutineText, weeklyPlan } from './workout-plan.js';
 
@@ -165,7 +166,8 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     const equipment = getState().workoutPrefs.equipment;
     const allowed = equipment === 'bodyweight' ? ['Bodyweight', 'Wall', 'Outdoors'] : equipment === 'dumbbells' ? ['Dumbbell', 'Bodyweight', 'Bench', 'Wall'] : null;
     // Lead with the tool the person chose (dumbbells first when "Dumbbells only"), then mix difficulty.
-    const picks = getLibrary().filter(exercise => group.muscles.includes(exercise.muscle) && (!allowed || allowed.includes(exercise.equipment)))
+    const avoid = getState().workoutPrefs.avoid || [];
+    const picks = getLibrary().filter(exercise => group.muscles.includes(exercise.muscle) && (!allowed || allowed.includes(exercise.equipment)) && jointSafe(exercise, avoid))
       .sort((a, b) => Number(Boolean(allowed) && b.equipment === allowed[0]) - Number(Boolean(allowed) && a.equipment === allowed[0]) || ['Beginner', 'Intermediate', 'Advanced'].indexOf(a.difficulty) - ['Beginner', 'Intermediate', 'Advanced'].indexOf(b.difficulty))
       .slice(0, 6);
     return {

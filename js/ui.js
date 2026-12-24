@@ -374,6 +374,7 @@ export function applyTheme(state = getState(), { instant = false } = {}) {
   root.dataset.text = prefs.textSize;
   if (prefs.reduceMotion === 'on') root.dataset.motion = 'reduce'; else delete root.dataset.motion;
   if (prefs.grace) root.dataset.grace = 'on'; else delete root.dataset.grace;
+  if (prefs.hideXP) root.dataset.noxp = ''; else delete root.dataset.noxp;
   if (!followingSystem && systemDark) {
     followingSystem = true;
     systemDark.addEventListener('change', () => { if (getState().appPrefs.mode === 'system') applyTheme(); });

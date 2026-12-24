@@ -7,6 +7,7 @@ import { initWorkoutCoach } from '../workout-coach.js';
 import { mountBuildPlanner } from '../build-planner.js';
 import { announceWorkout } from '../workout-habit.js';
 import { MUSCLE_GROUPS } from '../workout-plan.js';
+import { mountCardio } from '../cardio.js';
 import { EQUIPMENT_LABELS, WARM_UP, bestSet, compareScores, describeBest, formCues, formatSet, formatVolume, fromDisplayWeight, toDisplayWeight, weightUnit } from '../fitness.js';
 
 const weekdays = [['Sun', 0], ['Mon', 1], ['Tue', 2], ['Wed', 3], ['Thu', 4], ['Fri', 5], ['Sat', 6]];
@@ -57,6 +58,13 @@ function mountJumpRow() {
 }
 
 export function initWorkouts() {
+  mountCardio();
+  // Four tabs can be a lot on day one: a short "where to start" for beginners until they log a workout.
+  const hint = $('#beginner-hint');
+  if (hint && !getState().workoutLogs.length && getState().workoutExperience === 'beginner' && !localStorage.getItem('alterity-beginner-hint')) {
+    hint.hidden = false;
+    hint.querySelector('[data-hide-hint]').addEventListener('click', () => { localStorage.setItem('alterity-beginner-hint', '1'); hint.hidden = true; });
+  }
   mountJumpRow();
   let library = [];
   let draft = null;
