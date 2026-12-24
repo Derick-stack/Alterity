@@ -2275,3 +2275,23 @@ html.app-locked body>*:not(.lock-screen){visibility:hidden}
 	.settings-tabs{margin-right:calc(50% - 50vw);padding-right:1rem;scroll-padding-inline:0 1rem}
 	.settings-tabs [role=tab]{padding:.5rem .8rem;font-size:.95rem}
 }
+/* Narrow phones with large text: rows wrap instead of pushing the page wider than the screen. */
+.home-order li{grid-template-columns:minmax(0,1fr) auto;row-gap:.2rem}
+.home-order li .field-note{grid-column:1;grid-row:2}
+.home-order li .home-order-moves{grid-column:2;grid-row:1/span 2}
+.home-order-name{overflow-wrap:anywhere}
+.section-heading{flex-wrap:wrap}
+.section-heading>*{min-width:0}
+.timer-card{grid-template-columns:minmax(0,1fr)}
+.timer-card>*{min-width:0}
+/* Bottom bar on narrow phones: labels keep their size when you pick larger text, so they never run
+   into each other (the rest of the page still grows). */
+@media(max-width:400px){
+	[data-text] .tab-link{font-size:11px}
+	.tab-link>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+	.timer-controls{gap:.5rem;flex-wrap:wrap}
+}
+/* Very narrow screens, or large text on a small phone: just the jar mark, so the header buttons never cover the name. */
+@media(max-width:359px){.brand-word{display:none}}
+@media(max-width:400px){[data-text=larger] .brand-word{display:none}}
+.brand{min-width:0;overflow:hidden}
