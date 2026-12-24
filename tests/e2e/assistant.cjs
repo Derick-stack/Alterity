@@ -103,6 +103,18 @@ const SEED = { onboarding: { completed: true, skipped: true, startedAt: 1 }, goa
   await ask('What should I study?');
   await settle();
   ok(await lastBot().locator('button.nadir-action:has-text("Try again with AI")').count() === 1, 'AI failure: built-in reply plus Try again');
+  ok(/Why: The AI service didn’t answer \(error 503: x\)/.test(await lastBot().innerText()), 'and says why', await lastBot().innerText());
+  const before = calls.length;
+  await ask('What’s 2 + 2');
+  await settle();
+  ok(/2 \+ 2 = 4/.test(await lastBot().innerText()) && calls.length === before, '2 + 2 is answered on the device, no AI call');
+  // Tutor mode: an AI failure says so honestly instead of "sign in".
+  await page.click('[data-tutor-toggle]');
+  await ask('Teach me Newton’s second law');
+  await settle();
+  const tutorSays = await lastBot().innerText();
+  ok(/couldn’t reach the AI/.test(tutorSays) && !/Sign in/.test(tutorSays) && /Why:/.test(tutorSays), 'tutor failure explains itself, no “sign in” when signed in', tutorSays);
+  await page.click('[data-tutor-toggle]');
 
   // 9. Asking for shorter answers twice offers to make it the default.
   reply = () => ({ body: 'Shorter.' });

@@ -3,7 +3,7 @@ import { aiLocked, getDayKey, getState, markDevotionalRead, setWater, update } f
 import { habitChain, isScheduled, parseHabitDate } from './habit-utils.js';
 import { $, h, toast } from './ui.js';
 import { richText } from './rich-text.js';
-import { resolveCalc } from './calc.js';
+import { evaluate, resolveCalc } from './calc.js';
 import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
 import { parseCommand } from './commands.js';
 import { allowedTools, buildAction, connections, earlierSummary, logAction, relevantFacts, splitReply, styleSuggestion } from './meridian-actions.js';
@@ -24,6 +24,28 @@ const SEND_TURNS = 20;
 const TUTOR_PLACEHOLDER = 'Name a class and topic, paste a problem, or send your steps…';
 export const tutorChatOn = () => { try { return localStorage.getItem(TUTOR_KEY) === '1'; } catch { return false; } };
 // Tutor mode needs AI; without it, say so instead of answering study questions with the habit coach.
+/** "What's 2 + 2", "12*7=", "calculate (3+4)^2" → "2 + 2 = 4". Plain arithmetic is answered on the
+ *  device: instant, always right, and it works even when the AI can't be reached. Anything else → null. */
+export function quickMath(text) {
+  const expression = String(text).trim().replace(/^(what(['’]s| is)|whats|calculate|compute|work out|solve)\s+/i, '').replace(/\s*(=|\?)+\s*$/, '').trim();
+  if (/^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/.test(expression)) return null; // a date, not a sum
+  if (!/\d/.test(expression) || !/[-+*/×÷^%x]|sqrt|\(/.test(expression) || /[a-wyz]{3,}/i.test(expression.replace(/sqrt|sin|cos|tan|log|pi/gi, ''))) return null;
+  const value = evaluate(expression);
+  if (value === null || !Number.isFinite(value)) return null;
+  const shown = Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(10)));
+  return `${expression} = ${shown}`;
+}
+
+// Why the AI didn't answer, in words someone can act on (shown under the built-in reply).
+export function failureReason(answer) {
+  const said = answer?.error ? ` (${answer.error})` : '';
+  if (answer?.status === 401) return 'Your sign-in has expired. Sign out and sign back in.';
+  if (answer?.status === 429) return `The AI is busy or today’s limit was reached${said}. Try again in a little while.`;
+  if (answer?.status === 500) return `The AI isn’t set up on the server${said}.`;
+  if (answer?.status) return `The AI service didn’t answer (error ${answer.status}${answer.error ? `: ${answer.error}` : ''}).`;
+  return 'Couldn’t reach the AI server. Check your connection and try again.';
+}
+
 export function tutorOfflineReply() {
   return { text: 'Tutor mode needs AI replies. Sign in, and check that AI is allowed in Settings › Family controls. Meanwhile, flashcards and practice tests in Study work offline.', actions: [link('Open Study', 'focus.html#study')] };
 }
@@ -326,7 +348,7 @@ async function aiReply(history, context, tutor = false, onText = null, signal = 
       body: JSON.stringify(body),
       signal
     });
-    if (!response.ok) return { failed: true, status: response.status };
+    if (!response.ok) { let error = ''; try { error = String((await response.json())?.error || '').slice(0, 120); } catch { /* No reason given. */ } return { failed: true, status: response.status, error }; }
     if (/^text\/plain/.test(response.headers.get('content-type') || '') && response.body) {
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
       let first = 0;
@@ -338,11 +360,11 @@ async function aiReply(history, context, tutor = false, onText = null, signal = 
         onText?.(text);
       }
       noteSpeed(first, performance.now() - started);
-      return text.trim() ? { text: text.trim(), actions: [], ai: true } : { failed: true };
+      return text.trim() ? { text: text.trim(), actions: [], ai: true } : { failed: true, status: 502, error: 'Empty reply' };
     }
     const data = await response.json();
     noteSpeed(0, performance.now() - started);
-    if (typeof data?.reply !== 'string' || !data.reply.trim()) return { failed: true };
+    if (typeof data?.reply !== 'string' || !data.reply.trim()) return { failed: true, status: 502, error: 'Empty reply' };
     return { text: data.reply, actions: [], ai: true };
   } catch (error) {
     if (signal?.aborted) return { stopped: true, text: text.trim() };
@@ -479,6 +501,7 @@ export function mountNadir(root) {
       } else bubble.append(h('p', { class: 'nadir-proposal-result' }, item.proposal.result || (status === 'done' ? 'Done.' : 'Cancelled.')));
     }
     if (item.blocked) bubble.append(h('p', { class: 'field-note', 'data-blocked': '' }, `I suggested a change the app didn’t allow: ${item.blocked} Nothing was changed.`));
+    if (item.aiError) bubble.append(h('p', { class: 'field-note', 'data-ai-error': '' }, `Why: ${item.aiError}`));
     if (item.stopped) bubble.append(h('p', { class: 'field-note' }, 'Stopped.'));
     if (item.styleOffer) {
       const names = { short: 'short answers', simple: 'simple words', detailed: 'detailed answers' };
@@ -571,6 +594,8 @@ export function mountNadir(root) {
       setBusy(false);
       return;
     }
+    const math = quickMath(text);
+    if (math) { add('assistant', math); chime(false); setBusy(false); return; }
     const typing = h('div', { class: 'ai-typing-indicator', role: 'status', 'aria-label': 'Meridian is typing' }, h('span', { class: 'dot' }), h('span', { class: 'dot' }), h('span', { class: 'dot' }));
     log.append(typing);
     scrollToEnd();
@@ -590,7 +615,7 @@ export function mountNadir(root) {
     live?.remove();
     typing.remove();
     const ai = answer && !answer.failed && (answer.ai || answer.stopped);
-    const result = ai ? answer : (tutor ? tutorOfflineReply() : offlineReply(text, context));
+    const result = ai ? answer : answer?.failed && tutor ? { text: 'I couldn’t reach the AI to answer that, so tutor mode can’t help right now.', actions: [link('Open Study', 'focus.html#study')] } : (tutor ? tutorOfflineReply() : offlineReply(text, context));
     const extra = answer?.ai ? { ai: true, ...(tutor ? { tutor: true } : {}) } : {};
     const replyActions = [...(result.actions || [])];
     let reply = resolveCalc(result.text || '');
@@ -617,7 +642,7 @@ export function mountNadir(root) {
       reply = answer.text ? splitReply(splitRemember(answer.text).text).text : '';
       if (!reply) reply = 'Stopped before I answered.';
     }
-    if (answer?.failed) replyActions.push({ label: 'Try again with AI', ask: text.trim() });
+    if (answer?.failed) { replyActions.push({ label: 'Try again with AI', ask: text.trim() }); extra.aiError = failureReason(answer); }
     // Asked for shorter (or simpler, or more detailed) answers a few times? Offer to make it the default.
     const style = !tutor && styleSuggestion(history, getState().appPrefs.aiStyle || 'balanced');
     let offered = '';
