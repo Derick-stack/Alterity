@@ -1,5 +1,6 @@
 // Skill trees: your progress drawn as branches of nodes that light up as you reach milestones.
-// Focus has one tree (sessions, hours, deep work, consistency). Study has one per class (notes,
+// Focus has one tree (sessions, hours, deep work, consistency), Workouts one (training, time, strength,
+// personal bests, cardio, steady weeks). Study has one per class (notes,
 // flashcards, memory, tests). Each branch unlocks in order, and some branches open only after
 // another branch's first step, so new paths appear as you go. Everything is worked out from data
 // the app already keeps; nothing new is stored.
@@ -28,6 +29,50 @@ export function focusTree(state) {
       { name: 'Hours', icon: '◷', have: Math.floor(minutes / 60), unit: 'hour', steps: [1, 5, 20, 50], show: () => `${Math.floor(minutes / 60)} h ${minutes % 60} min` },
       { name: 'Deep work', icon: '◆', have: deep, unit: 'session of 45+ min', steps: [1, 5, 20], after: ['Sessions', 0] },
       { name: 'Consistency', icon: '✦', have: days, unit: 'day', steps: [3, 7, 30, 100], after: ['Sessions', 1] }
+    ]
+  };
+}
+
+// Workouts: training, time, strength, personal bests, cardio and steady weeks. Strength opens after
+// your first workout; personal bests after your first strength session; steady weeks after five workouts.
+export function workoutTree(state) {
+  const logs = state.workoutLogs || [];
+  const minutes = logs.reduce((sum, item) => sum + (Number(item.minutes) || 0), 0);
+  const sessions = [...(state.workoutSessions || [])].sort((a, b) => String(a.date).localeCompare(String(b.date)) || (a.finishedAt || 0) - (b.finishedAt || 0));
+  let strength = 0;
+  let records = 0;
+  const best = new Map();
+  sessions.forEach(session => {
+    const sets = (session.exercises || []).flatMap(exercise => (exercise.sets || []).map(set => ({ ...set, key: exercise.id || exercise.name })));
+    if (sets.some(set => Number(set.weight) > 0)) strength += 1;
+    // A personal best: an exercise done heavier (or for more reps, if bodyweight) than ever before.
+    const top = new Map();
+    sets.forEach(set => {
+      const score = Number(set.weight) > 0 ? 1000 + Number(set.weight) : Number(set.reps) || 0;
+      if (score > (top.get(set.key) || 0)) top.set(set.key, score);
+    });
+    top.forEach((score, key) => { if (best.has(key) && score > best.get(key)) records += 1; if (!best.has(key) || score > best.get(key)) best.set(key, score); });
+  });
+  const cardio = (state.cardioLogs || []).length;
+  // Weeks (Monday to Sunday) with at least two workouts.
+  const perWeek = new Map();
+  logs.forEach(item => {
+    const date = new Date(`${item.date}T12:00`);
+    if (Number.isNaN(date.getTime())) return;
+    date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+    const week = date.toISOString().slice(0, 10);
+    perWeek.set(week, (perWeek.get(week) || 0) + 1);
+  });
+  const steady = [...perWeek.values()].filter(count => count >= 2).length;
+  return {
+    title: 'Fitness',
+    hub: '⚡',
+    branches: [
+      { name: 'Workouts', icon: '●', have: logs.length, unit: 'workout', steps: [1, 5, 15, 40, 100] },
+      { name: 'Hours', icon: '◷', have: Math.floor(minutes / 60), unit: 'hour', steps: [1, 5, 20, 50] },
+      { name: 'Strength', icon: '▲', have: strength, unit: 'session with weights', steps: [1, 5, 20], after: ['Workouts', 0], extra: { at: 1, have: records, unit: 'record (beat your best)', steps: [1, 5, 15] } },
+      { name: 'Cardio', icon: '〜', have: cardio, unit: 'session of cardio', steps: [1, 5, 20, 50] },
+      { name: 'Steady weeks', icon: '✦', have: steady, unit: 'week with 2+ workouts', steps: [1, 4, 12, 26], after: ['Workouts', 1] }
     ]
   };
 }

@@ -1,4 +1,5 @@
-import { getDayKey, getState, update } from '../store.js';
+import { getDayKey, getState, subscribe, update } from '../store.js';
+import { renderSkillTree, workoutTree } from '../skill-tree.js';
 import { $, $$, confirmDialog, h, saved, toast, unfold, emptyState } from '../ui.js';
 import { glide, growInto, holdToConfirm } from '../interactions.js';
 import { initWorship } from '../worship.js';
@@ -23,6 +24,23 @@ const programs = [
 
 // "Jump to" row: stays at the top while you scroll, its pill slides to the section you're in,
 // and you can drag a finger along it to glide between sections.
+// The fitness skill tree: redrawn only when a count it shows changes (a workout, a session, a cardio log).
+function mountSkillTree() {
+  const slot = $('#workout-tree');
+  if (!slot) return;
+  let drawn = '';
+  const draw = () => {
+    const tree = workoutTree(getState());
+    const key = tree.branches.map(branch => `${branch.have}/${branch.extra?.have ?? ''}`).join(',');
+    if (key === drawn) return;
+    drawn = key;
+    slot.replaceChildren(renderSkillTree(tree, { id: 'workout-tree-map' }));
+    if (!getState().workoutLogs.length) slot.append(emptyState('p', 'Finish or log your first workout to light up the first skill.', 'Start with a program', '#programs'));
+  };
+  draw();
+  subscribe(draw);
+}
+
 function mountJumpRow() {
   const row = $('.page-jump');
   if (!row) return;
@@ -67,6 +85,7 @@ export function initWorkouts() {
     hint.querySelector('[data-hide-hint]').addEventListener('click', () => { localStorage.setItem('alterity-beginner-hint', '1'); hint.hidden = true; });
   }
   mountJumpRow();
+  mountSkillTree();
   let library = [];
   let draft = null;
   let activeRun = null;

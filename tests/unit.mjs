@@ -945,3 +945,21 @@ test('chat: plain arithmetic is answered on the device', async () => {
   assert.match(failureReason({ status: 502, error: 'Coach is unavailable: the AI service refused the API key' }), /refused the API key/);
   assert.match(failureReason({}), /Couldn’t reach/);
 });
+
+test('workout skill tree: counts workouts, hours, weights, records, cardio and steady weeks', async () => {
+  const { workoutTree, layoutTree } = await import(new URL('js/skill-tree.js', root));
+  const session = (date, weight, reps = 5) => ({ date, finishedAt: Date.parse(`${date}T12:00`), exercises: [{ id: 'squat', name: 'Squat', sets: [{ weight, reps }] }] });
+  const tree = workoutTree({
+    workoutLogs: [{ date: '2027-03-01', minutes: 40 }, { date: '2027-03-03', minutes: 30 }, { date: '2027-03-09', minutes: 20 }],
+    workoutSessions: [session('2027-03-01', 60), session('2027-03-03', 70), session('2027-03-09', 65), session('2027-03-10', 0, 12)],
+    cardioLogs: [{ type: 'Run', minutes: 20, date: '2027-03-02' }]
+  });
+  const have = Object.fromEntries(tree.branches.map(branch => [branch.name, branch.have]));
+  assert.deepEqual(have, { Workouts: 3, Hours: 1, Strength: 3, Cardio: 1, 'Steady weeks': 1 });
+  assert.equal(tree.branches.find(branch => branch.name === 'Strength').extra.have, 1, 'one new record (70 after 60); 65 is not one');
+  const laid = layoutTree(tree);
+  assert.equal(laid.branches.find(branch => branch.name === 'Steady weeks').unlocked, false, 'steady weeks open after 5 workouts');
+  assert.equal(laid.branches.find(branch => branch.name === 'Strength').nodes[0].label, '1 session with weights');
+  assert.equal(laid.branches.find(branch => branch.name === 'Strength').nodes[2].label, '5 records (beat your best)');
+  assert.equal(workoutTree({}).branches[0].have, 0, 'empty state works');
+});
