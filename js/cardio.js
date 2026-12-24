@@ -12,7 +12,14 @@ export function formatPace(minutes, distance) {
   const seconds = Math.round((pace - whole) * 60);
   return seconds === 60 ? `${whole + 1}:00` : `${whole}:${String(seconds).padStart(2, '0')}`;
 }
-export const toKm = (distance, unit) => (unit === 'mi' ? distance * KM_PER_MI : distance);
+export const toKm = (distance, unit) => (unit === 'mi' ? distance * KM_PER_MI : unit === 'm' ? distance / 1000 : distance);
+/** Swims read in meters, with pace per 100 m; everything else in km or mi. */
+export function describeDistance(log, show) {
+  if (!log.distanceKm) return { distance: '', pace: '' };
+  if (log.type === 'Swim') return { distance: `${Math.round(log.distanceKm * 1000)} m`, pace: `${formatPace(log.minutes, log.distanceKm * 10)}/100 m` };
+  const value = show === 'mi' ? log.distanceKm / KM_PER_MI : log.distanceKm;
+  return { distance: `${Math.round(value * 100) / 100} ${show}`, pace: `${formatPace(log.minutes, value)}/${show}` };
+}
 
 /** Best (fastest-pace) effort per activity, at a similar distance or longer. */
 export function cardioBests(logs) {
@@ -38,19 +45,21 @@ export function mountCardio() {
     const unit = $('#cardio-unit');
     unit.value = getState().workoutPrefs.unit === 'lb' ? 'mi' : 'km';
     $('#cardio-date').value = getDayKey();
+    $('#cardio-type').addEventListener('change', event => { if (event.target.value === 'Swim') unit.value = 'm'; else if (unit.value === 'm') unit.value = getState().workoutPrefs.unit === 'lb' ? 'mi' : 'km'; });
     const render = () => {
       const logs = getState().cardioLogs;
       const show = getState().workoutPrefs.unit === 'lb' ? 'mi' : 'km';
       const dist = km => (show === 'mi' ? km / KM_PER_MI : km);
       const bests = cardioBests(logs);
       $('#cardio-summary').textContent = logs.length
-        ? `${logs.length} logged · ${Math.round(dist(logs.reduce((sum, log) => sum + (log.distanceKm || 0), 0)) * 10) / 10} ${show} in all${Object.keys(bests).length ? ` · best pace: ${Object.entries(bests).map(([type, { log }]) => `${type} ${formatPace(log.minutes, dist(log.distanceKm))}/${show}`).join(', ')}` : ''}`
+        ? `${logs.length} logged · ${Math.round(dist(logs.reduce((sum, log) => sum + (log.distanceKm || 0), 0)) * 10) / 10} ${show} in all${Object.keys(bests).length ? ` · best pace: ${Object.entries(bests).map(([type, { log }]) => `${type} ${describeDistance(log, show).pace}`).join(', ')}` : ''}`
         : 'Log a run, walk or ride. It also counts as your workout for the day.';
       $('#cardio-list').replaceChildren(...logs.slice(0, 12).map(log => {
         const remove = h('button', { type: 'button', class: 'link-btn', 'aria-label': `Delete ${log.type} on ${log.date}` }, 'Delete');
         remove.addEventListener('click', () => { update(state => { state.cardioLogs = state.cardioLogs.filter(item => item.id !== log.id); }); render(); toast('Deleted'); });
         const isBest = bests[log.type]?.log.id === log.id;
-        return h('li', { class: 'cardio-item' }, h('span', {}, h('strong', {}, `${log.type}${isBest ? ' ★' : ''}`), ` · ${log.date}`), h('span', {}, [log.distanceKm ? `${Math.round(dist(log.distanceKm) * 100) / 100} ${show}` : '', `${log.minutes} min`, log.distanceKm ? `${formatPace(log.minutes, dist(log.distanceKm))}/${show}` : ''].filter(Boolean).join(' · ')), remove);
+        const shown = describeDistance(log, show);
+        return h('li', { class: 'cardio-item' }, h('span', {}, h('strong', {}, `${log.type}${isBest ? ' ★' : ''}`), ` · ${log.date}`), h('span', {}, [shown.distance, `${log.minutes} min`, shown.pace].filter(Boolean).join(' · ')), remove);
       }));
     };
     render();

@@ -2241,3 +2241,31 @@ html.app-locked body>*:not(.lock-screen){visibility:hidden}
 .lock-card button{width:100%}
 .lock-error{min-height:1.2em;color:var(--danger,#ff8a80);margin:0}
 .ai-sees{display:inline}.ai-sees summary{display:inline;cursor:pointer;text-decoration:underline}.ai-sees[open]{display:block;margin-top:.3rem}.ai-sees p{margin:.3rem 0}
+/* Phone calendar: the event buttons get their own row, so the title keeps its full width. */
+@media (max-width:700px){.agenda-item>.agenda-actions{grid-column:2/-1;justify-self:start;flex-wrap:wrap}}
+.agenda-send{display:inline-flex;align-items:center;gap:.3rem}
+.agenda-send[open]>span{position:static;display:inline-flex;gap:.3rem;padding:0;border:0;box-shadow:none;background:none}
+.agenda-send[open]>summary{color:var(--text)}
+/* Workouts: a section heading isn't hidden under the sticky tab row after a jump. */
+.workout-section,#cardio,#strength-tools{scroll-margin-top:10rem}
+/* Cardio: the distance box keeps room next to the unit menu. */
+.cardio-form .input-unit select{flex:0 0 auto;width:auto;min-width:4.2rem}
+.cardio-form .input-unit input{flex:1 1 5rem;min-width:4rem}
+.settings-find{display:grid;gap:.35rem;margin:0 0 1rem;max-width:32rem}
+.settings-find input{width:100%}
+.settings-layout.finding .settings-tabs{display:none}
+.settings-layout.finding .find-miss{display:none!important}
+.settings-layout.finding .settings-panel{margin-bottom:1rem}
+.nadir-mic{min-width:44px;padding-inline:.6rem;font-size:1.1rem}.nadir-mic[aria-pressed=true]{color:var(--danger,#ff8a80);border-color:currentColor}
+/* Small hint text: a touch larger, lighter and taller lines, so it's readable without zooming. */
+.field-note{font-size:.9rem;line-height:1.5;color:color-mix(in srgb,var(--muted) 80%,var(--text))}
+/* Gold text on dark: a little heavier so thin strokes don't fade. */
+:root:not([data-mode=light]) .eyebrow{font-weight:700;letter-spacing:.06em}
+.agenda-send>summary{white-space:nowrap}
+/* Meridian: Stop button, editable study plan */
+.nadir-form button.is-stop{background:color-mix(in srgb,var(--text) 14%,transparent);color:var(--text)}
+.nadir-plan{list-style:none;margin:.5rem 0;padding:0;display:grid;gap:.4rem}
+.nadir-plan-row{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem}
+.nadir-plan-row input[type=text]{flex:1 1 9rem;min-width:7rem}
+.nadir-plan-row input[type=date],.nadir-plan-row input[type=time]{flex:0 1 auto;width:auto}
+.nadir-plan-row input[type=checkbox]{width:1.2rem;height:1.2rem}

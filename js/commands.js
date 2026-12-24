@@ -2,7 +2,7 @@
 // "Add learning electrical circuits to my goals", "Show me the goals I haven't finished",
 // "Add a habit: read 10 pages". These are understood on this device (no AI, nothing sent anywhere),
 // and nothing changes until you review the proposal and tap to confirm.
-import { addCalendarEvent, getDayKey, getState, update } from './store.js';
+import { addCalendarEvent, getDayKey, getState, logHabit, update } from './store.js';
 
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const key = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -148,6 +148,21 @@ export function parseCommand(input, now = new Date()) {
         update(state => { const item = state.goals.find(entry => entry.id === goal.id); if (item) { item.done = true; item.doneAt = getDayKey(); } });
         return `Nice work. “${goal.title}” is finished.`;
       }
+    };
+    // No goal by that name: a habit with that name gets checked off for today instead.
+    const habit = (getState().habitDefinitions || []).filter(item => !item.archived).find(item => item.title.toLowerCase() === wanted || (wanted.length >= 4 && item.title.toLowerCase().includes(wanted)) || (item.title.length >= 4 && wanted.includes(item.title.toLowerCase())));
+    if (habit) return {
+      kind: 'habit-done',
+      summary: `Check off your habit “${habit.title}” for today.`,
+      confirm: 'Check it off',
+      href: 'habits.html',
+      apply() { logHabit(habit.id, 'yes'); return `“${habit.title}” is checked off for today.`; }
+    };
+    // Still worth celebrating, and saying what was looked for, so it never seems ignored.
+    if (/^(?:i\s+)?(?:finished|completed)\b/i.test(text) && wanted.length >= 3 && !/^(?:it|that|this|them|everything)$/.test(wanted)) return {
+      kind: 'show',
+      text: `Nice work finishing ${wanted}! I didn’t find a goal or habit called “${wanted}”, so nothing was changed. Want to track it? Try “Add ${wanted} to my goals”.`,
+      links: [{ label: 'Open goals', href: 'future.html' }]
     };
   }
 

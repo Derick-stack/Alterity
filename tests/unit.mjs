@@ -880,3 +880,56 @@ test('feedback fixes: cardio, 1RM, joints, calendar link, Bible reader, Rosary',
   assert.deepEqual(store.getState().workoutPrefs.avoid, ['knees'], 'unknown joints are dropped');
   assert.equal(store.getState().cardioLogs.length, 1, 'bad cardio rows are dropped');
 });
+
+test('meridian actions: only known tools, checked arguments, confirm before saving', async () => {
+  const act = await import(new URL('js/meridian-actions.js', root));
+  const now = new Date(2027, 2, 10, 9);
+  store.update(draft => { draft.goals = [{ id: 'g1', title: 'Learn electrical circuits', done: false, dueDate: '', steps: [], log: [] }]; draft.appPrefs.aiAccess = {}; draft.appPrefs.aiLevel = 'personalized'; });
+  const split = act.splitReply('Here is a plan.\nACTION: {"tool":"add_goal","args":{"title":"Run a 5k"}}\nNEXT: Make it harder | Add a habit');
+  assert.equal(split.text, 'Here is a plan.');
+  assert.equal(split.action.tool, 'add_goal');
+  assert.deepEqual(split.next, ['Make it harder', 'Add a habit']);
+  assert.equal(act.buildAction({ tool: 'delete_everything', args: {} }, store.getState(), now).error.includes('isn’t allowed'), true, 'unknown tools are refused');
+  assert.ok(act.buildAction({ tool: 'add_event', args: { title: 'x', date: '1999-01-01' } }, store.getState(), now).error, 'past dates are refused');
+  assert.ok(act.buildAction({ tool: 'add_event', args: { title: 'x', date: '2029-01-01' } }, store.getState(), now).error, 'dates over a year ahead are refused');
+  const goal = act.buildAction({ tool: 'add_goal', args: { title: 'Run a 5k <script>', due: '2027-04-01' } }, store.getState(), now);
+  assert.ok(!goal.summary.includes('<'), 'markup is stripped');
+  assert.equal(store.getState().goals.length, 1, 'nothing is saved before confirming');
+  assert.match(goal.apply(), /Saved/);
+  assert.equal(store.getState().goals.length, 2);
+  const edit = act.buildAction({ tool: 'update_goal', args: { title: 'electrical circuits', due: 'friday' } }, store.getState(), now);
+  assert.match(edit.summary, /deadline/);
+  edit.apply();
+  assert.equal(store.getState().goals.find(item => item.id === 'g1').dueDate, '2027-03-12', '"friday" becomes a real date');
+  const plan = act.buildAction({ tool: 'study_plan', args: { name: 'Physics', sessions: [{ title: 'Ch 1', date: '2027-03-11', time: '16:00', minutes: 30 }, { title: 'Ch 2', date: 'bad' }, { title: 'Ch 3', date: '2027-03-12', minutes: 999 }] } }, store.getState(), now);
+  assert.equal(plan.sessions.length, 2, 'sessions without a real date are dropped');
+  assert.equal(plan.sessions[1].minutes, 120, 'minutes are capped');
+  const before = store.getState().calendarEvents.length;
+  assert.match(plan.apply([{ ...plan.sessions[0], keep: false }, plan.sessions[1]]), /Saved 1 study session/);
+  assert.equal(store.getState().calendarEvents.length, before + 1, 'unticked sessions are not saved');
+  store.update(draft => { draft.appPrefs.aiAccess = { goals: false }; });
+  assert.match(act.buildAction({ tool: 'add_goal', args: { title: 'x' } }, store.getState(), now).error, /turned off/, 'hidden areas cannot be changed');
+  assert.ok(!act.allowedTools().includes('add_goal'));
+  store.update(draft => { draft.appPrefs.aiAccess = {}; draft.appPrefs.aiLevel = 'minimal'; });
+  assert.deepEqual(act.allowedTools(), ['open_page'], 'minimal personalization: no changes at all');
+  store.update(draft => { draft.appPrefs.aiLevel = 'personalized'; });
+  const log = act.readLog();
+  assert.ok(log.some(entry => entry.status === 'rejected' && entry.tool === 'delete_everything'), 'refusals are logged');
+});
+
+test('meridian: style suggestions, relevant memories, goal links', async () => {
+  const act = await import(new URL('js/meridian-actions.js', root));
+  const said = texts => texts.map(text => ({ role: 'user', text }));
+  assert.equal(act.styleSuggestion(said(['make it shorter', 'what is a mole'])), null, 'one ask is not a preference');
+  assert.equal(act.styleSuggestion(said(['too long', 'what is a mole', 'shorter please'])), 'short');
+  assert.equal(act.styleSuggestion(said(['too long', 'shorter please']), 'short'), null, 'already the default');
+  assert.deepEqual(act.relevantFacts(['Plays guitar', 'Wants to study electrical engineering', 'Has a dog'], 'what electrical engineering classes', 1), ['Wants to study electrical engineering']);
+  store.update(draft => {
+    draft.goals = [{ id: 'g9', title: 'Become an electrical engineer', done: false, steps: [], log: [] }];
+    draft.habitDefinitions = [{ id: 'h9', title: 'Circuits practice', schedule: { type: 'daily', days: [], target: 3, goal: 'g9' }, archived: false, order: 0 }];
+    draft.studyExams = { 'Electrical basics': '2099-01-10' };
+  });
+  const links = act.connections(store.getState());
+  assert.match(links[0], /Become an electrical engineer ← habits: Circuits practice; classes: Electrical basics/);
+  assert.equal(act.earlierSummary([{ role: 'user', text: 'old question' }, { role: 'user', text: 'new' }], 1), 'Earlier they asked about: old question');
+});

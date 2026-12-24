@@ -100,6 +100,13 @@ export function searchMatches(items, query, limit = 30) {
 }
 
 export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
+  // Which page you were on, so "Ask Meridian" from Workouts can tell Meridian you came from Workouts.
+  try {
+    const home = path => /(^|\/)(index\.html)?$/.test(path);
+    const cameFrom = document.referrer.startsWith(location.origin) ? new URL(document.referrer).pathname : '';
+    if (!home(location.pathname)) sessionStorage.setItem('alterity-from', (document.title.split(/\s[·|–-]\s/)[0] || '').slice(0, 30));
+    else if (!cameFrom || home(cameFrom)) sessionStorage.removeItem('alterity-from');
+  } catch { /* Optional. */ }
   const root = document.documentElement;
   const indicator = h('span', { class: 'tab-indicator', 'aria-hidden': 'true' });
   tabbar.prepend(indicator);
@@ -217,7 +224,7 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   const form = h('form', { class: 'search-form', role: 'search' }, input, closeSearch);
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   const kbd = text => h('kbd', {}, text);
-  const hints = h('div', { class: 'search-hints' }, h('p', { class: 'search-scope' }, 'Searches your own goals, notes, cards, glossary and reflections, plus the app’s pages. Not the web.'), h('p', { class: 'key-hint' }, kbd('↵'), ' open · ', kbd('Esc'), ' close · ', kbd(isMac ? '⌘K' : 'Ctrl K'), ' or ', kbd('/'), ' from any page'));
+  const hints = h('div', { class: 'search-hints' }, h('p', { class: 'search-scope' }, 'Your goals, notes, cards and reflections, plus the app’s pages.'), h('p', { class: 'key-hint' }, kbd('↵'), ' open · ', kbd('Esc'), ' close · ', kbd(isMac ? '⌘K' : 'Ctrl K'), ' or ', kbd('/'), ' from any page'));
   const sheet = h('dialog', { class: 'search-sheet', 'aria-label': 'Search and commands' }, h('span', { class: 'sheet-grabber', 'aria-hidden': 'true' }), form, results, hints);
   document.body.append(sheet);
   let index = [];
@@ -304,6 +311,7 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
       pages.map(([url, label, symbol], index) => h('a', { href: url, style: `--i:${index}`, ...(url === current ? { 'aria-current': 'page' } : {}) }, icon(symbol), h('span', {}, label))),
       h('button', { type: 'button', class: 'ghost drawer-search', style: `--i:${pages.length}` }, icon('search'), h('span', {}, 'Search')),
       h('button', { type: 'button', class: 'ghost drawer-search drawer-private', style: `--i:${pages.length + 1}`, 'aria-pressed': String(Boolean(getState().appPrefs.privateMode)) }, h('span', { 'aria-hidden': 'true' }, '◐'), h('span', {}, 'Private mode')),
+      h('a', { class: 'btn ghost drawer-search drawer-ask', href: 'index.html#nadir', style: `--i:${pages.length + 3}` }, h('span', { 'aria-hidden': 'true' }, '💬'), h('span', {}, 'Ask Meridian')),
       h('button', { type: 'button', class: 'ghost drawer-search drawer-text', style: `--i:${pages.length + 2}` }, h('span', { 'aria-hidden': 'true' }, 'Aa'), h('span', {}, 'Text size: ', h('b', { 'data-text-size': '' }, 'Default')))));
   const scrim = h('div', { class: 'drawer-scrim', 'aria-hidden': 'true' });
   document.body.append(scrim, drawer);
