@@ -100,8 +100,61 @@ export function initCalendar() {
       const send = h('details', { class: 'agenda-send' }, h('summary', { 'aria-label': `Add ${event.title} to another calendar` }, 'Add to…'), h('span', {}, google, apple));
       item.append(h('span', { class: 'agenda-actions' }, send, edit, remove));
     }
+    if (event.removable) {
+      const remove = h('button', { type: 'button', class: 'x', 'aria-label': `${event.removable === 'log' ? 'Delete' : 'Remove'} ${event.title}`, 'data-remove-workout': event.removable }, '×');
+      remove.addEventListener('click', () => (event.removable === 'log' ? deleteWorkoutLog(event) : removePlanned(event, date)));
+      item.append(h('span', { class: 'agenda-actions' }, remove));
+    }
     item.dataset.date = dateKey(date);
     return item;
+  }
+
+  // A workout logged by mistake: removed from history (and its guided session, if it had one), with Undo.
+  async function deleteWorkoutLog(event) {
+    const ok = await confirmDialog({ title: 'Delete this workout?', message: `“${event.title}” on ${fromKey(event.date).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })} will be removed from your history and counts.`, confirmLabel: 'Delete workout' });
+    if (!ok) return;
+    const before = getState();
+    const log = before.workoutLogs.find(item => item.id === event.id);
+    const session = before.workoutSessions.find(item => item.id === event.id);
+    update(state => { state.workoutLogs = state.workoutLogs.filter(item => item.id !== event.id); state.workoutSessions = state.workoutSessions.filter(item => item.id !== event.id); });
+    toast('Workout deleted.', { actionLabel: 'Undo', duration: 6000, onAction: () => { update(state => { if (log) state.workoutLogs.unshift(log); if (session) state.workoutSessions.unshift(session); }); render(); } });
+    render();
+  }
+
+  // A planned workout comes from your weekly plan: skip just this date, or take it off this weekday.
+  function removePlanned(event, date) {
+    const weekday = date.toLocaleDateString(undefined, { weekday: 'long' });
+    const dialog = h('dialog', { class: 'dialog', 'aria-labelledby': 'remove-plan-title' });
+    const once = h('button', { type: 'button', value: 'once' }, 'Skip this day only');
+    const always = h('button', { type: 'button', class: 'ghost', value: 'always' }, `Remove from every ${weekday}`);
+    const cancel = h('button', { type: 'button', class: 'ghost', value: 'cancel' }, 'Cancel');
+    dialog.append(h('h2', { id: 'remove-plan-title' }, `Remove “${event.title}”?`), h('p', {}, `It’s part of your weekly plan. The routine itself stays saved in Workouts.`), h('div', { class: 'dialog-actions' }, cancel, always, once));
+    const close = () => { dialog.close(); dialog.remove(); };
+    const change = mutate => {
+      const before = JSON.parse(JSON.stringify(getState().workoutRoutines.find(routine => routine.id === event.routineId) || null));
+      update(state => { const routine = state.workoutRoutines.find(item => item.id === event.routineId); if (routine) mutate(routine); });
+      close();
+      render();
+      return before;
+    };
+    once.addEventListener('click', () => {
+      const before = change(routine => { routine.skip = [...new Set([...(routine.skip || []), event.date])].slice(-60); });
+      toast(`Skipped ${event.title} on ${weekday}.`, { actionLabel: 'Undo', duration: 6000, onAction: () => restore(before) });
+    });
+    always.addEventListener('click', () => {
+      const before = change(routine => { routine.days = routine.days.filter(day => day !== date.getDay()); if (!routine.days.length) routine.active = false; });
+      toast(`${event.title} is off your ${weekday}s.`, { actionLabel: 'Undo', duration: 6000, onAction: () => restore(before) });
+    });
+    cancel.addEventListener('click', close);
+    dialog.addEventListener('cancel', close);
+    document.body.append(dialog);
+    dialog.showModal();
+    once.focus();
+  }
+  function restore(routine) {
+    if (!routine) return;
+    update(state => { state.workoutRoutines = state.workoutRoutines.map(item => (item.id === routine.id ? routine : item)); });
+    render();
   }
 
   function formatTime(value) {
@@ -201,11 +254,11 @@ export function initCalendar() {
     const key = dateKey(date);
     const state = getState();
     const plannedWorkouts = routinesForDate(state.workoutRoutines, date).map(routine => ({
-      id: `planned-${routine.id}-${key}`, title: routine.title, date: key, time: '09:00', type: 'workout', typeLabel: 'Planned workout', virtual: true, readOnly: true
+      id: `planned-${routine.id}-${key}`, routineId: routine.id, title: routine.title, date: key, time: '09:00', type: 'workout', typeLabel: 'Planned workout', virtual: true, readOnly: true, removable: 'planned'
     }));
     const recurring = state.calendarEvents.filter(event => occursOn(event, date));
     const logs = state.workoutLogs.filter(log => (log.date || log.d) === key).map(log => ({
-      id: log.id, title: log.title || log.t || 'Workout completed', date: key, time: '', type: 'workout', typeLabel: 'Completed workout', virtual: true, readOnly: true
+      id: log.id, title: log.title || log.t || 'Workout completed', date: key, time: '', type: 'workout', typeLabel: 'Completed workout', virtual: true, readOnly: true, removable: 'log'
     }));
     const deadlines = state.goals.filter(goal => goal.dueDate === key && !goal.done).map(goal => ({
       id: `goal-${goal.id || goal.title}`, title: goal.title || goal.t || 'Goal deadline', date: key, time: '', type: 'deadline', typeLabel: 'Goal deadline', virtual: true, readOnly: true

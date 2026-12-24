@@ -6,7 +6,8 @@ export const addDays = (date, amount) => { const result = new Date(date); result
 export const startOfWeek = date => addDays(date, -date.getDay());
 
 export function routinesForDate(routines, date) {
-  return routines.filter(routine => routine.active !== false && Array.isArray(routine.days) && routine.days.includes(date.getDay()));
+  // A routine can skip single dates ("Skip this day" on the calendar) without leaving the weekly plan.
+  return routines.filter(routine => routine.active !== false && Array.isArray(routine.days) && routine.days.includes(date.getDay()) && !(routine.skip || []).includes(dateKey(date)));
 }
 
 export function occursOn(event, date) {

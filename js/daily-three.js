@@ -98,8 +98,10 @@ export function suggestion(area, state = getState(), now = new Date()) {
   }
   if (area === 'fitness') {
     const today = weeklyPlan(state.workoutRoutines).find(entry => entry.day === now.getDay());
-    if (today?.type === 'train') {
-      const routine = today.sessions[0];
+    // A workout skipped for today on the calendar doesn't show here.
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const routine = today?.type === 'train' ? today.sessions.find(session => !(session.skip || []).includes(todayKey)) : null;
+    if (routine) {
       return { title: routine.title, detail: `${routine.exercises.length} exercise${routine.exercises.length === 1 ? '' : 's'}`, href: 'workouts.html#plan', action: 'Start workout' };
     }
     if (today?.type === 'recovery') return { title: 'Active recovery', detail: 'A 15-minute walk or stretch counts today.', href: 'workouts.html#plan', action: 'See ideas' };
