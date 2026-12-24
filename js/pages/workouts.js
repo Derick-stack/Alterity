@@ -44,39 +44,27 @@ function mountSkillTree() {
 // The real length of a workout, timed from Start to Finish (warm-up, sets and rests all count): "42 min 15 s".
 const exactTime = seconds => { const total = Math.max(1, Math.round(seconds)); const m = Math.floor(total / 60); const sec = total % 60; return m ? `${m} min${sec ? ` ${sec} s` : ''}` : `${sec} s`; };
 
+// The "Jump to" links sit at the top of the page and scroll away with it (a bar that stayed on
+// screen took space and kept changing while you scrolled). Drag along it to glide between links.
 function mountJumpRow() {
   const row = $('.page-jump');
   if (!row) return;
   const links = [...row.querySelectorAll('a[href^="#"]')];
-  const sections = links.map(link => document.getElementById(link.hash.slice(1))).filter(Boolean);
   let current = links[0];
   const pill = glide(row, { items: 'a[href^="#"]', active: () => current });
-  const setCurrent = link => {
-    if (!link || link === current) return;
-    current = link;
-    links.forEach(item => (item === link ? item.setAttribute('aria-current', 'true') : item.removeAttribute('aria-current')));
-    pill?.place();
-    link.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  };
   links[0]?.setAttribute('aria-current', 'true');
+  // Sections scroll in clear of the header (style: scroll-margin uses --header-h).
   const header = document.getElementById('site-header');
   const sync = () => document.documentElement.style.setProperty('--header-h', `${header?.offsetHeight || 64}px`);
   sync();
   addEventListener('resize', sync);
-  let queued = false;
-  addEventListener('scroll', () => {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(() => {
-      queued = false;
-      // At least the sections' scroll-margin (10rem), so a section you jumped to counts as current.
-      const line = Math.max((header?.offsetHeight || 64) + row.offsetHeight + 24, 168);
-      let found = sections[0];
-      for (const section of sections) if (!section.closest('[hidden]') && section.getBoundingClientRect().top <= line) found = section;
-      setCurrent(links.find(link => link.hash === `#${found?.id}`));
-    });
-  }, { passive: true });
-  row.addEventListener('click', event => { const link = event.target.closest('a'); if (link) setCurrent(link); });
+  row.addEventListener('click', event => {
+    const link = event.target.closest('a');
+    if (!link) return;
+    current = link;
+    links.forEach(item => (item === link ? item.setAttribute('aria-current', 'true') : item.removeAttribute('aria-current')));
+    pill?.place();
+  });
 }
 
 export function initWorkouts() {

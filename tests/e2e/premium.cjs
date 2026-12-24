@@ -102,13 +102,17 @@ const swipeOn = (page, selector, points, gapMs = 0, holdMs = 0) => page.evaluate
   const grow1 = Number(await p.$eval('#plant', e => e.style.getPropertyValue('--grow')));
   ok(grow0 >= 0.55 && grow1 > grow0, 'the tree gets bigger as the session runs', `${grow0} → ${grow1}`);
 
-  // Workouts: a sticky "Jump to" row whose pill follows the section you are in.
+  // Workouts: the "Jump to" row is at the top of the page and scrolls away (it doesn't follow you).
   await p.goto(BASE + 'workouts.html', { waitUntil: 'networkidle' });
   await p.evaluate(() => { document.documentElement.style.scrollBehavior = 'auto'; document.querySelector('#routine-builder').scrollIntoView(); });
   await p.waitForTimeout(500);
   const row = await p.locator('.page-jump').boundingBox();
-  ok(row.y < 120 && row.y > 0, 'the Jump to row stays at the top while scrolling', JSON.stringify(row));
-  ok((await p.locator('.page-jump a[aria-current=true]').textContent()) === 'Routines', 'its pill follows the section on screen');
+  ok(row.y < 0, 'the Jump to row scrolls away instead of covering the page', JSON.stringify(row));
+  await p.evaluate(() => scrollTo(0, 0));
+  await p.locator('.page-jump a', { hasText: 'Routines' }).click();
+  await p.waitForTimeout(400);
+  const jumped = await p.locator('#routine-builder h2').boundingBox();
+  ok(jumped.y > 60 && jumped.y < 400, 'a link still jumps to its section, clear of the header', JSON.stringify(jumped));
   ok(await p.locator('.page-jump').evaluate(el => el.offsetHeight < 70), 'it stays on one line');
 
   // Guided tour: the area is lit, not blurred, and the text is specific.
