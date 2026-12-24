@@ -112,8 +112,7 @@ function startTour() {
     next.textContent = index === targets.length - 1 ? 'Done' : 'Next';
     unfold(target.querySelector('h2') || target);
     // Bring the area up under the header, so the card at the bottom never covers what it talks about.
-    const stuck = document.querySelector('.page-jump.glide');
-    const headerHeight = (document.getElementById('site-header')?.offsetHeight || 64) + (stuck?.offsetHeight || 0);
+    const headerHeight = document.getElementById('site-header')?.offsetHeight || 64;
     const offset = target.getBoundingClientRect().top - headerHeight - 16;
     scrollBy({ top: offset, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches || root.dataset.motion === 'reduce' ? 'auto' : 'smooth' });
     position();
