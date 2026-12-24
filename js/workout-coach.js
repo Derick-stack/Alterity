@@ -1,7 +1,7 @@
 import { getState, update } from './store.js';
 import { jointSafe } from './joints.js';
 import { $, confirmDialog, h, toast } from './ui.js';
-import { MUSCLE_GROUPS, WEEKDAYS, equipmentSwaps, estimateMinutes, parseRoutineText, weeklyPlan } from './workout-plan.js';
+import { MUSCLE_GROUPS, WEEKDAYS, equipmentSwaps, parseRoutineText, weeklyPlan } from './workout-plan.js';
 
 // The workout coach on the Workouts page. It runs in the browser: it reads pasted routines,
 // answers "what's my workout today?", equips programs into the weekly plan, browses muscle
@@ -62,17 +62,16 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
           h('strong', {}, sessions.map(session => session.title).join(' + ')),
           h('span', { class: 'plan-ex' }, exercises.slice(0, shown).map(name).join(' · ') + (exercises.length > shown ? ` +${exercises.length - shown} more` : '')),
           h('span', { class: 'plan-meta' }, `${range(exercises.map(item => item.sets))} sets × ${reps.slice(0, 2).join(', ')}${reps.length > 2 ? '…' : ''} reps · rest ${restLabel(Math.min(...rests))}${Math.min(...rests) !== Math.max(...rests) ? `–${restLabel(Math.max(...rests))}` : ''}`)),
-        h('td', { class: 'plan-time' }, h('span', {}, `${sessions.reduce((sum, session) => sum + estimateMinutes(session), 0)} min`), start));
+        h('td', { class: 'plan-time' }, start));
     });
     return h('div', { class: 'plan-table-wrap' }, h('table', { class: `plan-table${compact ? ' is-compact' : ''}` },
-      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Day'), h('th', { scope: 'col' }, 'Workout'), h('th', { scope: 'col', class: 'plan-time' }, 'Time'))),
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Day'), h('th', { scope: 'col' }, 'Workout'), h('th', { scope: 'col', class: 'plan-time' }, h('span', { class: 'sr' }, 'Start')))),
       h('tbody', {}, rows)));
   }
 
   function planSummary(routines) {
     const plan = weeklyPlan(routines).filter(day => day.type === 'train');
-    const minutes = routines.map(estimateMinutes);
-    return { days: plan.length, minutes: minutes.length ? range(minutes) : '0', schedule: plan.map(day => `${SHORT_DAY(day.day)} (${day.sessions.map(session => session.title).join(' + ')})`).join(', ') };
+    return { days: plan.length, schedule: plan.map(day => `${SHORT_DAY(day.day)} (${day.sessions.map(session => session.title).join(' + ')})`).join(', ') };
   }
 
   function renderWeek() {
@@ -116,7 +115,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     const session = entry.sessions[0];
     const list = h('ol', { class: 'coach-exercises' }, sectioned(session.exercises, item => h('li', {}, h('strong', {}, name(item)), h('span', {}, `${prescription(item)} · rest ${restLabel(item.rest)}`))));
     return {
-      text: `${capitalize(when)}: ${entry.sessions.map(item => item.title).join(' + ')}, about ${estimateMinutes(session)} minutes.`,
+      text: `${capitalize(when)}: ${entry.sessions.map(item => item.title).join(' + ')}, ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'}.`,
       node: h('div', {}, list, h('div', { class: 'coach-actions' }, actionButton(day === new Date().getDay() ? 'Start this workout' : 'Start it now', () => startRoutine(session.id)), actionButton('Dumbbells only', () => reply(swapCard('dumbbells')), 'ghost'), actionButton('No equipment', () => reply(swapCard('bodyweight')), 'ghost')))
     };
   }
@@ -125,7 +124,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     const routines = activeRoutines();
     if (!routines.length) return dayCard(new Date().getDay());
     const summary = planSummary(routines);
-    return { text: `📅 Your week: ${summary.days} training days, about ${summary.minutes} minutes per session. ${summary.schedule}.`, node: planTable(routines, { compact: true }) };
+    return { text: `📅 Your week: ${summary.days} training days. ${summary.schedule}.`, node: planTable(routines, { compact: true }) };
   }
 
   function programCard() {
@@ -134,7 +133,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
       node: h('div', { class: 'coach-programs' }, programs.map(program => {
         const routines = program.parts.map(part => ({ title: part.title, days: part.days, exercises: part.exercises.map(([id, sets, reps, unit = 'reps', rest = unit === 'seconds' ? 20 : 90, notes = '']) => ({ id, sets, reps, unit, rest, notes })) }));
         const days = [...new Set(program.parts.flatMap(part => part.days))].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
-        return h('article', { class: 'coach-program' }, h('strong', {}, program.title), h('span', {}, `${days.map(SHORT_DAY).join(' · ')} · ~${range(routines.map(estimateMinutes))} min`), h('p', {}, program.description), actionButton('Equip', () => equipRoutines(program.title, routines.map(routine => ({ ...routine, programId: program.id })))));
+        return h('article', { class: 'coach-program' }, h('strong', {}, program.title), h('span', {}, `${days.map(SHORT_DAY).join(' · ')} · ${routines.length} workout${routines.length === 1 ? '' : 's'}`), h('p', {}, program.description), actionButton('Equip', () => equipRoutines(program.title, routines.map(routine => ({ ...routine, programId: program.id })))));
       }))
     };
   }
@@ -239,7 +238,11 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     if (group) return groupCard(group);
     if (/how long|duration|minutes|time/.test(lower)) {
       const routines = activeRoutines();
-      return routines.length ? { text: `Your sessions take about ${planSummary(routines).minutes} minutes, including a 5-minute warm-up: ${routines.map(routine => `${routine.title} ~${estimateMinutes(routine)} min`).join(', ')}.` } : programCard();
+      // Real times only: each guided workout is timed from Start to Finish, warm-up and rests included.
+      const timed = getState().workoutSessions.slice(0, 5).map(item => `${item.title} ${Math.max(1, Math.round(item.durationSeconds / 60))} min`);
+      return timed.length
+        ? { text: `Your last ${timed.length === 1 ? 'workout' : `${timed.length} workouts`}, timed from Start to Finish with warm-up and rests: ${timed.join(', ')}.` }
+        : routines.length ? { text: 'I don’t guess. Start a workout and I’ll time all of it, warm-up and rests included, and show you exactly how long it took when you finish.' } : programCard();
     }
     if (/rest|recover|sore|tired/.test(lower)) return { text: 'Rest days are when muscles rebuild. Aim for 7–9 hours of sleep, drink water, and keep moving lightly: a 20–30 minute walk and gentle stretching. Train a sore muscle again once it feels mostly normal.' };
     return { text: 'I can show today’s workout, your week, equip a program, read a plan you paste, find exercises by muscle group, or swap exercises for the equipment you have.' };
@@ -309,7 +312,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     const plan = activeRoutines();
     const today = weeklyPlan(plan).find(item => item.day === new Date().getDay());
     reply(plan.length
-      ? { text: today.type === 'train' ? `Today is ${today.sessions[0].title}, about ${estimateMinutes(today.sessions[0])} minutes. Ask me anything about your plan.` : `Today is ${today.type === 'recovery' ? 'an active recovery day' : 'a rest day'}. Ask me about your week, or swap exercises for the equipment you have.` }
+      ? { text: today.type === 'train' ? `Today is ${today.sessions[0].title}. Ask me anything about your plan.` : `Today is ${today.type === 'recovery' ? 'an active recovery day' : 'a rest day'}. Ask me about your week, or swap exercises for the equipment you have.` }
       : { text: 'Hi! I’m your workout coach. Paste the routine you already follow and I’ll organize it into your week, or equip one of the programs below.' });
   }
   if (history.length) history.forEach(item => render(item)); else greet();

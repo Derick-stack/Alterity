@@ -254,7 +254,7 @@ export async function initWorship() {
       frame(
         h('p', { class: 'eyebrow' }, 'Workout complete'),
         h('h2', { id: 'worship-player-title' }, 'Well done.'),
-        h('p', {}, `You moved for about ${minutes} minute${minutes === 1 ? '' : 's'}. Close with a short prayer of thanks for the strength you were given today.`),
+        h('p', {}, `You moved for ${minutes} minute${minutes === 1 ? '' : 's'}. Close with a short prayer of thanks for the strength you were given today.`),
         h('blockquote', { class: 'worship-verse' }, `“${day.verse}”`, h('cite', {}, day.reference)),
         h('label', { class: 'choice', for: 'worship-devotional' }, devotional, ' Count today’s verse and reflection as my devotional'),
         save);
