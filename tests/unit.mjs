@@ -933,3 +933,15 @@ test('meridian: style suggestions, relevant memories, goal links', async () => {
   assert.match(links[0], /Become an electrical engineer ← habits: Circuits practice; classes: Electrical basics/);
   assert.equal(act.earlierSummary([{ role: 'user', text: 'old question' }, { role: 'user', text: 'new' }], 1), 'Earlier they asked about: old question');
 });
+
+test('chat: plain arithmetic is answered on the device', async () => {
+  const { quickMath, failureReason } = await import(new URL('js/nadir.js', root));
+  assert.equal(quickMath('What’s 2 + 2'), '2 + 2 = 4');
+  assert.equal(quickMath('12*7='), '12*7 = 84');
+  assert.equal(quickMath('What is love'), null);
+  assert.equal(quickMath('I ran 5k in 30 min'), null);
+  assert.equal(quickMath('2026-12-24'), null, 'dates are not sums');
+  assert.match(failureReason({ status: 401 }), /sign-in has expired/);
+  assert.match(failureReason({ status: 502, error: 'Coach is unavailable: the AI service refused the API key' }), /refused the API key/);
+  assert.match(failureReason({}), /Couldn’t reach/);
+});

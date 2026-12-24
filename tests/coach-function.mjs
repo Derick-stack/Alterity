@@ -226,6 +226,14 @@ globalThis.fetch = realFetch; delete env.YOUTUBE_API_KEY;
   ok(j.reply === 'Hi from Claude', 'Groq down after retries: Claude answers instead', JSON.stringify(j));
   sent = []; r = await ask('Explain gravity'); j = await r.json();
   ok(j.reply === 'Hi from Claude' && sent.length === 0, 'circuit breaker: Groq failing a moment ago is skipped for a minute', String(sent.length));
+  sent = []; statuses = []; delete env.ANTHROPIC_API_KEY; 
+  await new Promise(resolve => setTimeout(resolve, 10));
+  r = await handler(req({ messages: [{ role: 'user', content: 'What’s 2 + 2' }], mode: 'tutor', study: 'Today: 2026-12-24', notes: '', stream: true }));
+  ok(r.status === 200 && (await r.text()) === 'Hi', 'tutor chat streams (2 + 2)', String(r.status));
+  sent = []; statuses = [404, 200]; r = await ask('Explain gravity'); await r.text();
+  ok(sent.length === 2 && sent[1].model === 'openai/gpt-oss-120b', 'main model retired: the next Groq model answers', JSON.stringify(sent.map(x => x.model)));
+  sent = []; statuses = [401]; r = await ask('Explain gravity'); j = await r.json();
+  ok(r.status === 502 && /refused the API key/.test(j.error) && !/\bg\b/.test(j.error.replace(/[^a-z ]/gi, ' ').split(' ').filter(w => w === 'g').join(' ')), 'a refused key says so (without the key)', j.error);
   delete env.ANTHROPIC_API_KEY; globalThis.fetch = realFetch;
 }
 console.log(fails ? fails + ' FAILED' : 'ALL PASS');

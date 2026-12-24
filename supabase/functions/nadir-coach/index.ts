@@ -124,6 +124,8 @@ const CARD_SCHEMA = {
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const groqModel = () => Deno.env.get('GROQ_MODEL') || 'llama-3.3-70b-versatile';
+// If Groq retires a model, chats keep working on the next one (GROQ_MODEL first, then these).
+const backupModels = () => [...new Set([groqModel(), 'llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'])];
 const geminiModel = () => Deno.env.get('GEMINI_MODEL') || 'gemini-flash-latest';
 // Speed: study tools don't need long reasoning. Gemini 2.5 turns thinking off with a budget of 0;
 // Gemini 3 and later take a thinking level ("low" works on every model). If a model refuses the
@@ -145,12 +147,22 @@ class ProviderError extends Error { constructor(public status: number) { super(`
 
 type Turn = { role: 'user' | 'assistant'; content: string };
 
-async function askGroq(system: string, messages: Turn[], { json = false, maxTokens = 600 } = {}) {
+async function askGroq(system: string, messages: Turn[], options: { json?: boolean; maxTokens?: number } = {}) {
+  let last: unknown;
+  for (const model of backupModels()) {
+    try { return await askGroqModel(model, system, messages, options); } catch (error) {
+      last = error;
+      if (!(error instanceof ProviderError) || ![400, 404].includes(error.status)) throw error;
+    }
+  }
+  throw last;
+}
+async function askGroqModel(model: string, system: string, messages: Turn[], { json = false, maxTokens = 600 } = {}) {
   const response = await fetch(GROQ_URL, {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${Deno.env.get('GROQ_API_KEY')}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: groqModel(), max_tokens: maxTokens, temperature: json ? 0.2 : 0.7,
+      model, max_tokens: maxTokens, temperature: json ? 0.2 : 0.7,
       messages: [{ role: 'system', content: system }, ...messages],
       ...(json ? { response_format: { type: 'json_object' } } : {})
     }),
@@ -608,6 +620,7 @@ const noteGroqFailure = () => groqFailures.push(Date.now());
 // A bad request or a wrong key is never retried. A model the account can't use falls back to the main model.
 async function groqStreamFetch(model: string, system: string, messages: Turn[], maxTokens: number, signal?: AbortSignal) {
   let current = model;
+  const tried: string[] = [];
   for (let attempt = 0; ; attempt += 1) {
     const response = await fetch(GROQ_URL, {
       method: 'POST',
@@ -616,7 +629,11 @@ async function groqStreamFetch(model: string, system: string, messages: Turn[], 
       signal
     });
     if (response.ok && response.body) return { response, model: current };
-    if ((response.status === 400 || response.status === 404) && current !== groqModel()) { current = groqModel(); continue; }
+    // Model not available (retired or not on this account): try the next model in the list.
+    if (response.status === 400 || response.status === 404) {
+      const next = backupModels().find(name => name !== current && !tried.includes(name));
+      if (next) { tried.push(current); current = next; continue; }
+    }
     if (![429, 500, 502, 503].includes(response.status) || attempt >= 2) { noteGroqFailure(); throw new ProviderError(response.status || 502); }
     await new Promise(resolve => setTimeout(resolve, 250 * 2 ** attempt + Math.random() * 200));
   }
@@ -829,7 +846,7 @@ Deno.serve(async request => {
   const route = routeChat(lastAsked, { tutor, tools: Boolean(tools) && /\b(add|plan|schedule|save|log|remind|create|mark|open|change|move)\b/i.test(lastAsked), skills: skills.length });
 
   const useGroq = Boolean(Deno.env.get('GROQ_API_KEY'));
-  if (!useGroq && !Deno.env.get('ANTHROPIC_API_KEY')) return Response.json({ error: 'Coach is not configured.' }, { status: 500, headers });
+  if (!useGroq && !Deno.env.get('ANTHROPIC_API_KEY')) return Response.json({ error: 'Coach is not configured: add GROQ_API_KEY to the nadir-coach function secrets.' }, { status: 500, headers });
   try {
     const maxTokens = tutor ? 1200 : undefined;
     const claudeReady = Boolean(Deno.env.get('ANTHROPIC_API_KEY'));
@@ -855,6 +872,12 @@ Deno.serve(async request => {
     // The app falls back to its built-in coach on any error, so a limit reached here is not a dead end.
     if ((error instanceof ProviderError && error.status === 429) || error instanceof Anthropic.RateLimitError) return Response.json({ error: 'Coach is busy. Try again shortly.' }, { status: 429, headers });
     if (error instanceof ProviderError && error.status === 422) return Response.json({ error: 'Coach declined this request.' }, { status: 422, headers });
-    return Response.json({ error: 'Coach is unavailable.' }, { status: 502, headers });
+    // Say which part failed, so the app can show something fixable (never the key itself).
+    const status = error instanceof ProviderError ? error.status : 0;
+    const why = status === 401 || status === 403 ? 'the AI service refused the API key; check GROQ_API_KEY in the function secrets'
+      : status === 400 || status === 404 ? 'no AI model was available; set GROQ_MODEL to a current Groq model'
+      : status ? `the AI service returned ${status}` : 'the AI service could not be reached';
+    console.log(JSON.stringify({ ev: 'chat', status: 'error', provider_status: status }));
+    return Response.json({ error: `Coach is unavailable: ${why}.` }, { status: 502, headers });
   }
 });
