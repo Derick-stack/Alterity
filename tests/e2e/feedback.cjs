@@ -84,6 +84,47 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
   const [download] = await Promise.all([p.waitForEvent('download'), send.locator('button').click()]);
   ok(/\.ics$/.test(download.suggestedFilename()), 'Apple/Outlook gets a .ics file', download.suggestedFilename());
 
+  // 100-user round: the event title keeps its width on a phone, and the buttons don't cover it.
+  const titleBox = await p.locator('.agenda-item', { hasText: 'Chem study' }).locator('.agenda-main strong').boundingBox();
+  ok(titleBox.width > 120, 'the event title isn’t squeezed by its buttons', String(titleBox.width));
+  const sendBox = await send.locator('a').boundingBox();
+  ok(sendBox.y > titleBox.y + titleBox.height - 2, 'Add to… buttons sit below the title, not on top of it');
+
+  // Swims in meters; distance box has room.
+  await p.goto(BASE + 'workouts.html', { waitUntil: 'networkidle' });
+  ok((await p.locator('#cardio-distance').boundingBox()).width >= 60, 'the distance box has room to type', String((await p.locator('#cardio-distance').boundingBox()).width));
+  await p.selectOption('#cardio-type', 'Swim');
+  ok(await p.inputValue('#cardio-unit') === 'm', 'picking Swim switches to meters');
+  await p.fill('#cardio-distance', '750');
+  await p.fill('#cardio-minutes', '15');
+  await p.evaluate(() => document.querySelector('#cardio-form').requestSubmit());
+  await p.waitForTimeout(200);
+  ok(/750 m · 15 min · 2:00\/100 m/.test(await p.locator('#cardio-list').innerText()), 'a swim reads in meters with pace per 100 m', await p.locator('#cardio-list').innerText());
+
+  // Settings: find a setting; hiding XP can be undone.
+  await p.goto(BASE + 'settings.html', { waitUntil: 'networkidle' });
+  await p.fill('#settings-find', 'app lock');
+  ok(await p.locator('#app-lock-row').isVisible() && /match/.test(await p.textContent('#settings-find-status')), 'Find a setting shows the App lock row from another panel');
+  ok(await p.locator('#hide-xp').isHidden(), 'and hides the rows that don’t match');
+  await p.fill('#settings-find', 'hide xp');
+  await p.click('#hide-xp');
+  await p.locator('.toast button', { hasText: 'Undo' }).click();
+  ok((await state()).appPrefs.hideXP === false && !(await p.isChecked('#hide-xp')), 'hiding XP has Undo');
+  await p.fill('#settings-find', '');
+  ok(/Family controls PIN/.test(await p.locator('#family-pin').locator('xpath=../..').innerText()), 'the two PINs have different names');
+
+  // Today: Ask Meridian from the + menu opens the chat.
+  await p.evaluate(() => localStorage.removeItem('alterity-folds'));
+  await p.goto(BASE + 'index.html', { waitUntil: 'networkidle' });
+  await p.click('.plus-fab');
+  await p.click('.plus-options a[href="#nadir"]');
+  await p.waitForTimeout(300);
+  ok(await p.evaluate(() => document.querySelector('#more-today').open && document.activeElement === document.querySelector('#nadir textarea')), 'Ask Meridian opens the chat, ready to type');
+  await p.fill('#nadir textarea', 'I finished my homework');
+  await p.keyboard.press('Enter');
+  await p.waitForTimeout(400);
+  ok(/Nice work finishing homework/.test(await p.locator('#nadir').innerText()), '“I finished my homework” gets an answer, not silence');
+
   // ---------- App lock ----------
   await p.goto(BASE + 'settings.html', { waitUntil: 'networkidle' });
   await p.evaluate(() => document.querySelector('#app-lock').click());

@@ -126,6 +126,7 @@ function migrate(value) {
     familyPin: typeof prefs.familyPin === 'string' && /^[0-9a-f]{64}$/.test(prefs.familyPin) ? prefs.familyPin : '',
     aiStyle: ['balanced', 'short', 'detailed', 'simple'].includes(prefs.aiStyle) ? prefs.aiStyle : 'balanced',
     aiMemory: prefs.aiMemory !== false,
+    aiLevel: ['minimal', 'standard', 'personalized', 'full'].includes(prefs.aiLevel) ? prefs.aiLevel : 'personalized',
     privateMode: Boolean(prefs.privateMode),
     soundTheme: ['soft', 'bell', 'wood', 'off'].includes(prefs.soundTheme) ? prefs.soundTheme : 'soft',
     checkSounds: Boolean(prefs.checkSounds),

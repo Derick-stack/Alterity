@@ -6,6 +6,7 @@ import { richText } from './rich-text.js';
 import { resolveCalc } from './calc.js';
 import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
 import { parseCommand } from './commands.js';
+import { allowedTools, buildAction, connections, earlierSummary, logAction, relevantFacts, splitReply, styleSuggestion } from './meridian-actions.js';
 import { playCue } from './sounds.js';
 
 // Meridian works offline from the visitor's own Alterity data. When accounts are configured and the
@@ -118,7 +119,7 @@ export function mentorContext(state = getState(), now = new Date()) {
     used,
     progressShared: access.progress !== false,
     faithHidden: (state.hiddenSections || []).includes('faith'),
-    memory: state.appPrefs.aiMemory === false ? [] : (state.studyMemory || []).map(fact => fact.text).slice(-12),
+    memory: state.appPrefs.aiMemory === false ? [] : (state.studyMemory || []).map(fact => fact.text).slice(-40),
     corrections: (state.meridianCorrections || []).map(item => item.text).slice(-5)
   };
 }
@@ -282,44 +283,85 @@ const reply = {
   }
 };
 
+// What goes with a coach message, by Settings › Meridian › How personal:
+// minimal = this chat only; standard = reply style and chosen areas; personalized = goals, tests,
+// calendar and the memories that relate to this message; full = also how goals connect and a note
+// of what came earlier in a long chat. Today's date always goes, so plans get real dates.
+export function contextFor(level, context, history = [], asked = '', now = new Date(), state = getState()) {
+  const date = `Today: ${getDayKey(now)} (${now.toLocaleDateString('en-US', { weekday: 'long' })})`;
+  let from = '';
+  try { from = sessionStorage.getItem('alterity-from') || ''; } catch { /* No page note. */ }
+  const page = from && `They opened this chat from the ${from} page`;
+  if (level === 'minimal') return [date, `Local time: ${String(context.hour).padStart(2, '0')}:00`, 'Personalization: minimal. Use only this conversation; you know nothing else about them.'].join('\n');
+  if (level === 'standard') return [date, page, describeContext({ hour: context.hour, style: context.style, dailyPicks: context.dailyPicks, faithHidden: context.faithHidden, progressShared: false })].filter(Boolean).join('\n');
+  const base = describeContext({ ...context, memory: relevantFacts(context.memory || [], asked, 10) });
+  if (level !== 'full') return [date, page, base].filter(Boolean).join('\n');
+  const links = connections(state, now);
+  const earlier = earlierSummary(history, SEND_TURNS);
+  return [date, page, base, links.length && `How their goals connect: ${links.join(' | ')}`, earlier && `Earlier in this chat (older than the messages below): ${earlier}`].filter(Boolean).join('\n');
+}
+
 // Asks the AI. Replies stream in as they are written (onText gets the text so far) when the function
-// streams; otherwise the whole reply comes at once. Any failure returns null and the built-in coach answers.
-async function aiReply(history, context, tutor = false, onText = null) {
+// streams; otherwise the whole reply comes at once. Returns null when there's no AI (guest, AI off),
+// { failed: true } when the AI couldn't be reached, and { stopped: true, text } when you pressed Stop.
+async function aiReply(history, context, tutor = false, onText = null, signal = undefined) {
   if (!supabaseConfigured || aiLocked()) return null;
+  let text = '';
   try {
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return null;
-    const messages = history.filter(item => item.role === 'user' || item.role === 'assistant').slice(-SEND_TURNS).map(({ role, text }) => ({ role, content: text }));
+    const messages = history.filter(item => item.role === 'user' || item.role === 'assistant').slice(-SEND_TURNS).map(({ role, text: said }) => ({ role, content: said }));
     while (messages.length && messages[0].role !== 'user') messages.shift();
     // Tutor chats: study info and the best-matching note passages (found on this device) go along.
     const asked = messages.filter(item => item.role === 'user').slice(-2).map(item => item.content).join('\n');
+    const level = getState().appPrefs.aiLevel || 'personalized';
     const body = tutor
       ? { messages, mode: 'tutor', study: studyInfo(), notes: excerptText(searchNotes(asked)), stream: true }
-      : { messages, context: describeContext(context), stream: true };
+      : { messages, context: contextFor(level, context, history, asked), tools: allowedTools(), stream: true };
+    const started = performance.now();
     const response = await fetch(`${SUPABASE_URL}/functions/v1/nadir-coach`, {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${session.access_token}`, 'apikey': SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal
     });
-    if (!response.ok) return null;
+    if (!response.ok) return { failed: true, status: response.status };
     if (/^text\/plain/.test(response.headers.get('content-type') || '') && response.body) {
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-      let text = '';
+      let first = 0;
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
+        if (!first) first = performance.now() - started;
         text += value;
         onText?.(text);
       }
-      return text.trim() ? { text: text.trim(), actions: [], ai: true } : null;
+      noteSpeed(first, performance.now() - started);
+      return text.trim() ? { text: text.trim(), actions: [], ai: true } : { failed: true };
     }
     const data = await response.json();
-    if (typeof data?.reply !== 'string' || !data.reply.trim()) return null;
+    noteSpeed(0, performance.now() - started);
+    if (typeof data?.reply !== 'string' || !data.reply.trim()) return { failed: true };
     return { text: data.reply, actions: [], ai: true };
-  } catch {
-    return null;
+  } catch (error) {
+    if (signal?.aborted) return { stopped: true, text: text.trim() };
+    return { failed: true };
   }
+}
+
+// How fast replies are on this device (time to first word and total, last 20), for Settings.
+const SPEED_KEY = 'alterity-ai-speed';
+function noteSpeed(first, total) {
+  try { localStorage.setItem(SPEED_KEY, JSON.stringify([...JSON.parse(localStorage.getItem(SPEED_KEY) || '[]'), { first: Math.round(first), total: Math.round(total) }].slice(-20))); } catch { /* Optional. */ }
+}
+export function replySpeed() {
+  try {
+    const list = JSON.parse(localStorage.getItem(SPEED_KEY) || '[]');
+    if (!list.length) return null;
+    const middle = values => { const sorted = values.filter(Boolean).sort((a, b) => a - b); return sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0; };
+    return { count: list.length, first: middle(list.map(item => item.first)), total: middle(list.map(item => item.total)) };
+  } catch { return null; }
 }
 
 // 👎 on an AI reply: saved on this device and, when signed in, to your account (only you and the
@@ -403,13 +445,50 @@ export function mountNadir(root) {
         else {
           const yes = h('button', { type: 'button', class: 'nadir-action', 'data-confirm': '' }, item.proposal.confirm);
           const no = h('button', { type: 'button', class: 'nadir-action ghost', 'data-cancel': '' }, 'Cancel');
-          const finish = (done, message) => { item.proposal.status = done ? 'done' : 'cancelled'; item.proposal.result = message; proposals.delete(item.proposal.id); saveHistory(history); card.replaceWith(h('p', { class: 'nadir-proposal-result' }, message)); };
-          yes.addEventListener('click', () => { const message = pending.apply(); toast(message); finish(true, message); });
+          const finish = (done, message) => {
+            item.proposal.status = done ? 'done' : 'cancelled'; item.proposal.result = message; proposals.delete(item.proposal.id); saveHistory(history);
+            logAction(item.proposal.tool || pending.kind, pending.summary, done ? 'completed' : 'cancelled');
+            card.replaceWith(h('p', { class: 'nadir-proposal-result' }, message));
+          };
+          // A study plan is a small editable list: untick a session or change its title, day or time first.
+          let rows = null;
+          if (pending.sessions) {
+            rows = pending.sessions.map(session => {
+              const keep = h('input', { type: 'checkbox', checked: '', 'aria-label': `Keep ${session.title}` });
+              const title = h('input', { type: 'text', value: session.title, maxlength: '60', 'aria-label': 'Session title' });
+              const date = h('input', { type: 'date', value: session.date, 'aria-label': 'Day' });
+              const time = h('input', { type: 'time', value: session.time || '', 'aria-label': 'Time' });
+              return { session, keep, title, date, time, row: h('li', { class: 'nadir-plan-row' }, keep, title, date, time, h('span', { class: 'field-note' }, `${session.minutes} min`)) };
+            });
+            card.append(h('ul', { class: 'nadir-plan', 'data-plan-edit': '' }, ...rows.map(entry => entry.row)));
+          }
+          yes.addEventListener('click', () => {
+            let message;
+            try {
+              message = rows ? pending.apply(rows.map(entry => ({ ...entry.session, keep: entry.keep.checked, title: entry.title.value.trim().slice(0, 60), date: entry.date.value, time: entry.time.value }))) : pending.apply();
+            } catch {
+              message = 'That didn’t save. Nothing was changed.';
+              item.proposal.status = 'cancelled'; logAction(item.proposal.tool || pending.kind, pending.summary, 'rejected', 'Saving failed');
+            }
+            toast(message); finish(true, message);
+          });
           no.addEventListener('click', () => finish(false, 'Cancelled. Nothing was changed.'));
           card.append(h('div', { class: 'nadir-actions' }, yes, no, pending.href ? h('a', { class: 'nadir-action ghost', href: pending.href }, 'Open') : null));
         }
         bubble.append(card);
       } else bubble.append(h('p', { class: 'nadir-proposal-result' }, item.proposal.result || (status === 'done' ? 'Done.' : 'Cancelled.')));
+    }
+    if (item.blocked) bubble.append(h('p', { class: 'field-note', 'data-blocked': '' }, `I suggested a change the app didn’t allow: ${item.blocked} Nothing was changed.`));
+    if (item.stopped) bubble.append(h('p', { class: 'field-note' }, 'Stopped.'));
+    if (item.styleOffer) {
+      const names = { short: 'short answers', simple: 'simple words', detailed: 'detailed answers' };
+      const yes = h('button', { type: 'button', class: 'nadir-action', 'data-style-yes': '' }, 'Yes, make it my default');
+      const no = h('button', { type: 'button', class: 'nadir-action ghost' }, 'No thanks');
+      const box = h('div', { class: 'nadir-memory' }, h('p', {}, `You’ve asked for ${names[item.styleOffer]} a few times. Use ${names[item.styleOffer]} from now on?`), h('div', { class: 'nadir-actions' }, yes, no));
+      const done = message => { delete item.styleOffer; saveHistory(history); box.replaceWith(h('p', { class: 'field-note' }, message)); };
+      yes.addEventListener('click', () => { const style = item.styleOffer; update(state => { state.appPrefs.aiStyle = style; }); done('Saved. Change it any time in Settings › Meridian.'); });
+      no.addEventListener('click', () => done('Okay, nothing changed.'));
+      bubble.append(box);
     }
     if (item.remembered) {
       const undo = h('button', { type: 'button', class: 'link-btn', 'data-forget': '' }, 'Undo');
@@ -459,10 +538,28 @@ export function mountNadir(root) {
     render(item);
   };
 
+  // While a reply is being written, Send turns into Stop. Sending something new while it writes
+  // stops that reply and asks the new question instead.
+  let controller = null;
+  let queued = '';
+  const setBusy = on => {
+    busy = on;
+    send.textContent = on ? 'Stop' : 'Send';
+    send.setAttribute('aria-label', on ? 'Stop the reply' : 'Send');
+    send.classList.toggle('is-stop', on);
+  };
+  const stopReply = (next = '') => { queued = next.trim(); controller?.abort(); };
+  const propose = (command, intro, extra = {}) => {
+    const id = `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    proposals.set(id, command);
+    logAction(command.tool || command.kind, command.summary, 'proposed');
+    return { ...extra, proposal: { id, summary: command.summary, confirm: command.confirm, tool: command.tool || command.kind, ...(command.sessions ? { sessions: command.sessions } : {}) }, intro };
+  };
+
   async function sendMessage(text) {
-    if (busy || !text.trim()) return;
-    busy = true;
-    send.disabled = true;
+    if (!text.trim()) return;
+    if (busy) { stopReply(text); return; }
+    setBusy(true);
     add('user', text.trim());
     chime(true);
     // Commands ("add X to my goals", "create a physics study session tomorrow") are understood here
@@ -470,13 +567,8 @@ export function mountNadir(root) {
     const command = tutorChatOn() ? null : parseCommand(text);
     if (command) {
       if (command.kind === 'show') add('assistant', command.text, command.links || []);
-      else {
-        const id = `p-${Date.now()}`;
-        proposals.set(id, command);
-        add('assistant', 'Here’s what I’d do. Check it, then confirm.', [], { proposal: { id, summary: command.summary, confirm: command.confirm } });
-      }
-      busy = false;
-      send.disabled = false;
+      else { const { intro, ...extra } = propose(command, 'Here’s what I’d do. Check it, then confirm.'); add('assistant', intro, [], extra); }
+      setBusy(false);
       return;
     }
     const typing = h('div', { class: 'ai-typing-indicator', role: 'status', 'aria-label': 'Meridian is typing' }, h('span', { class: 'dot' }), h('span', { class: 'dot' }), h('span', { class: 'dot' }));
@@ -488,26 +580,53 @@ export function mountNadir(root) {
     let live = null;
     const onText = sofar => {
       if (!live) { typing.remove(); live = h('div', { class: 'nadir-msg nadir-bot is-live', 'aria-busy': 'true' }); log.append(live); }
-      live.replaceChildren(richText(splitRemember(sofar).text.replace(/\n?\s*REMEM[A-Z]*:?[^\n]*$/i, ''), 'span', 'nadir-text'));
+      const shown = splitReply(splitRemember(sofar).text).text.replace(/\n?\s*(REMEM|ACTI|NEX)[A-Z]*:?[^\n]*$/i, '');
+      live.replaceChildren(richText(shown, 'span', 'nadir-text'));
       scrollToEnd();
     };
-    const [answer] = await Promise.all([aiReply(history, context, tutor, onText), new Promise(resolve => setTimeout(resolve, 350))]);
+    controller = new AbortController();
+    const [answer] = await Promise.all([aiReply(history, context, tutor, onText, controller.signal), new Promise(resolve => setTimeout(resolve, 350))]);
+    controller = null;
     live?.remove();
-    const result = answer || (tutor ? tutorOfflineReply() : offlineReply(text, context));
     typing.remove();
-    const extra = answer ? { ai: true, ...(tutor ? { tutor: true } : {}) } : {};
-    let reply = resolveCalc(result.text);
-    if (answer) {
+    const ai = answer && !answer.failed && (answer.ai || answer.stopped);
+    const result = ai ? answer : (tutor ? tutorOfflineReply() : offlineReply(text, context));
+    const extra = answer?.ai ? { ai: true, ...(tutor ? { tutor: true } : {}) } : {};
+    const replyActions = [...(result.actions || [])];
+    let reply = resolveCalc(result.text || '');
+    if (answer?.ai) {
       // "REMEMBER: …" lines become saved facts (if memory is on in Settings), shown with an Undo.
       const { text: clean, facts } = splitRemember(reply);
       reply = clean || reply;
       const id = facts.length && getState().appPrefs.aiMemory !== false ? rememberFact(facts[0]) : null;
       if (id) extra.remembered = id;
+      // An ACTION line is a proposal: checked against what Meridian may do, then shown to confirm.
+      const parts = splitReply(reply);
+      reply = parts.text || reply;
+      if (parts.action) {
+        const built = buildAction(parts.action);
+        if (built.error) extra.blocked = built.error;
+        else if (built.kind === 'show') replyActions.push(...built.links);
+        else Object.assign(extra, propose(built));
+        delete extra.intro;
+      }
+      parts.next.forEach(label => replyActions.push({ label, ask: label }));
     }
-    add('assistant', reply, result.actions, extra);
+    if (answer?.stopped) {
+      extra.stopped = true;
+      reply = answer.text ? splitReply(splitRemember(answer.text).text).text : '';
+      if (!reply) reply = 'Stopped before I answered.';
+    }
+    if (answer?.failed) replyActions.push({ label: 'Try again with AI', ask: text.trim() });
+    // Asked for shorter (or simpler, or more detailed) answers a few times? Offer to make it the default.
+    const style = !tutor && styleSuggestion(history, getState().appPrefs.aiStyle || 'balanced');
+    let offered = '';
+    try { offered = sessionStorage.getItem('alterity-style-offer') || ''; } catch { /* Offer anyway. */ }
+    if (style && offered !== style && answer?.ai) { extra.styleOffer = style; try { sessionStorage.setItem('alterity-style-offer', style); } catch { /* Fine. */ } }
+    add('assistant', reply, replyActions, extra);
     chime(false);
-    busy = false;
-    send.disabled = false;
+    setBusy(false);
+    if (queued) { const next = queued; queued = ''; void sendMessage(next); }
   }
 
   const defaultPlaceholder = input.placeholder;
@@ -534,6 +653,30 @@ export function mountNadir(root) {
     toast('Typed from your photo. Check it, then send.', { duration: 5000 });
   });
   send.before(photo, photoInput);
+  // 🎤 Talk instead of typing, where the browser can turn speech into text (Chrome uses Google's
+  // speech service, Safari uses Apple's; Alterity never gets the audio). Nothing sends until you press Send.
+  const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (Speech) {
+    const mic = h('button', { type: 'button', class: 'ghost nadir-mic', 'data-chat-mic': '', 'aria-label': 'Talk instead of typing', 'aria-pressed': 'false', title: 'Talk (your browser’s speech service turns it into text)' }, '🎤');
+    let listening = null;
+    mic.addEventListener('click', () => {
+      if (listening) { listening.stop(); return; }
+      const recognizer = new Speech();
+      recognizer.lang = navigator.language || 'en-US';
+      recognizer.interimResults = false;
+      recognizer.onresult = event => {
+        const said = [...event.results].map(result => result[0].transcript).join(' ').trim();
+        if (said) { input.value = `${input.value ? `${input.value} ` : ''}${said}`.slice(0, input.maxLength); input.dispatchEvent(new Event('input')); }
+      };
+      recognizer.onerror = event => { if (event.error === 'not-allowed') toast('Microphone access is blocked for this site.'); };
+      recognizer.onend = () => { listening = null; mic.setAttribute('aria-pressed', 'false'); mic.textContent = '🎤'; input.focus(); };
+      listening = recognizer;
+      mic.setAttribute('aria-pressed', 'true');
+      mic.textContent = '■';
+      try { recognizer.start(); } catch { recognizer.onend(); }
+    });
+    send.before(mic);
+  }
   const showChips = () => {
     const tutor = tutorChatOn();
     chips.replaceChildren(...(tutor ? TUTOR_SUGGESTIONS : SUGGESTIONS).map(label => {
@@ -558,6 +701,7 @@ export function mountNadir(root) {
   form.addEventListener('submit', event => {
     event.preventDefault();
     const text = input.value;
+    if (busy && !text.trim()) { stopReply(); return; }
     input.value = '';
     input.style.height = '';
     void sendMessage(text);
@@ -595,7 +739,7 @@ export function mountNadir(root) {
         h('p', {}, 'Never sent: your journal, prayers, gratitude, the words of your study notes, your vision board, or height and weight.'),
         h('a', { href: 'settings.html#chat' }, 'Change what Meridian can see')));
     }
-    else if (supabaseConfigured) note.replaceChildren('Guest mode: Meridian gives basic built-in replies. ', h('a', { href: 'login.html' }, 'Sign in free for full AI answers'), ' that know your goals. Typed requests like “add a goal” work either way.');
+    else if (supabaseConfigured) note.replaceChildren('Guest mode: basic built-in replies. ', h('a', { href: 'login.html' }, 'Sign in free for full AI answers'), '. Typed requests like “add a goal” work either way.');
     else note.replaceChildren('Using the built-in offline coach. Replies are written in this browser.');
   };
   showMode(false);

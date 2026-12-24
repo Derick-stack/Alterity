@@ -197,5 +197,36 @@ await handler(req({ task: 'videos', query: 'What is a mole' }));
 ok(calls.length === before, 'repeat searches come from the cache');
 r = await handler(req({ task: 'videos', query: '' })); ok(r.status === 400, 'video search needs a query', r.status);
 globalThis.fetch = realFetch; delete env.YOUTUBE_API_KEY;
+
+// ---- Meridian: skills, tools, routing, retries, fallback ----
+{
+  const streamOf = text => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\ndata: [DONE]\n\n`)); c.close(); } }), { status: 200 });
+  let sent = []; let statuses = [];
+  env.GROQ_API_KEY = 'g'; delete env.ANTHROPIC_API_KEY;
+  globalThis.fetch = async (url, init) => { const b = JSON.parse(init.body); sent.push(b); const s = statuses.shift() ?? 200; return s === 200 ? streamOf('Hi') : new Response('{}', { status: s }); };
+  const ask = (text, extra = {}) => handler(req({ messages: [{ role: 'user', content: text }], stream: true, ...extra }));
+  sent = []; r = await ask('hey thanks!'); await r.text();
+  ok(sent[0].model === 'llama-3.1-8b-instant' && sent[0].max_tokens <= 350, 'a quick hello goes to the fast model', sent[0].model);
+  sent = []; r = await ask('Explain how photosynthesis works'); await r.text();
+  ok(sent[0].model === 'llama-3.3-70b-versatile' && /Skill, explaining/.test(sent[0].messages[0].content) && !/Skill, faith/.test(sent[0].messages[0].content), 'an explain question loads only the explaining skill, main model');
+  sent = []; r = await ask('Plan my week for the chemistry exam', { tools: ['add_goal', 'study_plan', 'delete_everything'] }); await r.text();
+  const sys = sent[0].messages[0].content;
+  ok(/study_plan \{/.test(sys) && /add_goal \{/.test(sys) && !/add_event \{/.test(sys) && !/delete_everything/.test(sys), 'only the tools the app allows are described, unknown ones dropped');
+  sent = []; r = await ask('Plan my week'); await r.text();
+  ok(!/Actions you can propose/.test(sent[0].messages[0].content), 'no tools sent: none described');
+  ok(/Essential answer first/.test(sent[0].messages[0].content) && /NEXT:/.test(sent[0].messages[0].content), 'answer rules (essential first, confidence, follow-ups) are in the prompt');
+  sent = []; statuses = [503, 200]; r = await ask('Explain gravity'); const t = await r.text();
+  ok(t === 'Hi' && sent.length === 2, 'a 503 is retried once and then works', String(sent.length));
+  sent = []; statuses = [401]; r = await ask('Explain gravity');
+  ok(r.status === 502 && sent.length === 1, 'a 401 (bad key) is not retried', `${r.status} ${sent.length}`);
+  sent = []; statuses = [404, 200]; r = await ask('hi'); await r.text();
+  ok(sent.length === 2 && sent[1].model === 'llama-3.3-70b-versatile', 'fast model unavailable: falls back to the main model');
+  env.ANTHROPIC_API_KEY = 'a'; globalThis.claudeReply = 'Hi from Claude';
+  sent = []; statuses = [503, 503, 503]; r = await ask('Explain gravity'); j = await r.json();
+  ok(j.reply === 'Hi from Claude', 'Groq down after retries: Claude answers instead', JSON.stringify(j));
+  sent = []; r = await ask('Explain gravity'); j = await r.json();
+  ok(j.reply === 'Hi from Claude' && sent.length === 0, 'circuit breaker: Groq failing a moment ago is skipped for a minute', String(sent.length));
+  delete env.ANTHROPIC_API_KEY; globalThis.fetch = realFetch;
+}
 console.log(fails ? fails + ' FAILED' : 'ALL PASS');
 process.exit(fails ? 1 : 0);

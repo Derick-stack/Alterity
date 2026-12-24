@@ -93,8 +93,18 @@ function renderFirstWeek(profile, fresh) {
 
 export function initHome() {
   // Plus menu: quick add from Today without hunting for the right page.
-  plusMenu([['✓ Check in a habit', 'habits.html'], ['✎ New note', 'focus.html#notes'], ['📅 Add an event', 'calendar.html#quick-add'], ['🏋 Log a workout', 'workouts.html#plan'], ['🙏 Write a prayer', 'faith.html#prayer-entry-form'], ['☀ Gratitude', 'faith.html#gratitude-form']]);
+  plusMenu([['💬 Ask Meridian', '#nadir'], ['✓ Check in a habit', 'habits.html'], ['✎ New note', 'focus.html#notes'], ['📅 Add an event', 'calendar.html#quick-add'], ['🏋 Log a workout', 'workouts.html#plan'], ['🙏 Write a prayer', 'faith.html#prayer-entry-form'], ['☀ Gratitude', 'faith.html#gratitude-form']]);
   mountToday();
+  // "Ask Meridian" (the + menu, the menu drawer, or a #nadir link) opens the fold and puts the cursor in the chat.
+  const openChat = () => {
+    if (location.hash !== '#nadir') return;
+    const fold = $('#more-today');
+    if (fold) fold.open = true;
+    setTimeout(() => { $('#nadir')?.scrollIntoView({ block: 'start' }); $('#nadir textarea')?.focus({ preventScroll: true }); }, 60);
+  };
+  openChat();
+  addEventListener('hashchange', openChat);
+  document.addEventListener('click', event => { if (event.target.closest('a[href="#nadir"]') && location.hash === '#nadir') setTimeout(openChat, 0); });
   void import('../extras.js').then(module => module.mountHomeExtras());
   mountPartners();
   mountWeeklyNote();

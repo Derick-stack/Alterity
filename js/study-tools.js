@@ -314,6 +314,8 @@ function planFold(state, dueCards) {
   const body = [
     h('p', { class: 'study-streak', 'data-study-streak': '' }, streak ? `🔥 ${plural(streak, 'day')} in a row` : 'Study today to start a streak', ` · Study level ${level} (${toNext} more reviews to level ${level + 1})`),
     items.length ? h('ul', { class: 'plan-list' }, ...items) : h('p', {}, 'Nothing planned today.'),
+    // Say which classes aren't in today's plan, so nothing seems forgotten.
+    (() => { const today = getDayKey(); const planned = new Set(plan.blocks.map(block => block.name)); const later = Object.entries(state.studyExams || {}).filter(([name, date]) => date >= today && !planned.has(name)).map(([name]) => name); return later.length ? h('p', { class: 'field-note', 'data-plan-later': '' }, `Not today: ${later.join(', ')}. Their sessions are on other days before each test, so no day gets overloaded.`) : null; })(),
     plan.nextTest ? h('p', { class: 'field-note' }, `Next test: ${plan.nextTest.name} in ${plural(daysTo(plan.nextTest.date), 'day')}. Sessions are spread out before it and fit around your calendar. `, h('a', { href: 'calendar.html' }, 'See the plan')) : h('p', { class: 'field-note' }, 'Add a test date to a class (in its row below) and a daily plan builds itself, working back from the test.')
   ];
   const first = plan.blocks[0];

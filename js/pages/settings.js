@@ -1,6 +1,6 @@
 import { HIDEABLE, THEMES, clearData, exportData, getState, restoreData, update, validateBackup } from '../store.js';
 import { mayHaveSession, supabaseConfigured } from '../config.js';
-import { chatMessageCount, chatTranscript, clearChatHistory } from '../nadir.js';
+import { chatMessageCount, chatTranscript, clearChatHistory, replySpeed } from '../nadir.js';
 import { $, $$, applyTheme, confirmDialog, h, toast } from '../ui.js';
 import { activeProfile, addProfile, deleteProfile, homeLayout, profiles, renameProfile, setPrivateMode, signedIn, switchProfile } from '../extras.js';
 import { playCue } from '../sounds.js';
@@ -9,6 +9,7 @@ import { readableExport } from '../export-text.js';
 import { slideToConfirm } from '../interactions.js';
 import { TRACKS, trackOf } from '../daily-three.js';
 import { disablePush, enablePush } from '../push.js';
+import { clearLog, readLog } from '../meridian-actions.js';
 
 const THEME_LABELS = { midnight: 'Midnight gold', emerald: 'Emerald', royal: 'Royal blue', ocean: 'Ocean', sunset: 'Warm sunset', rose: 'Rose', violet: 'Midnight violet' };
 const THEME_SWATCH = { midnight: '#d9b25c', emerald: '#58d6a0', royal: '#6f97ff', ocean: '#5cc8e8', sunset: '#ff9a5c', rose: '#f08aa8', violet: '#b48cff' };
@@ -54,6 +55,7 @@ function bindSwitch(id, read, write, message) {
 }
 
 export function initSettings() {
+  mountFind();
   setupTabs();
   setupProfile();
   setupAppearance();
@@ -305,13 +307,13 @@ function setupFamily() {
   pinButton.addEventListener('click', async () => {
     const stored = getState().appPrefs.familyPin;
     if (!stored) {
-      const pin = await askPin('Choose a PIN');
+      const pin = await askPin('Choose a Family controls PIN');
       if (!pin) return toast('PIN not set. Use 4 to 8 digits.');
       const hash = await sha256(pin);
       save(state => { state.appPrefs.familyPin = hash; }, 'PIN set');
       unlocked = false;
     } else if (!unlocked) {
-      const pin = await askPin('Enter the PIN');
+      const pin = await askPin('Enter the Family controls PIN');
       if (!pin || await sha256(pin) !== stored) return toast('That PIN didn’t match.');
       unlocked = true;
     } else {
@@ -414,12 +416,29 @@ async function setupAccount() {
   }
 }
 
+// What Meridian proposed and what happened to each one (kept on this device only).
+function renderActionLog() {
+  const list = $('#ai-action-log');
+  if (!list) return;
+  const entries = readLog().slice(-30).reverse();
+  const label = { proposed: 'Proposed', completed: 'Done', cancelled: 'You cancelled', rejected: 'Blocked' };
+  list.replaceChildren(...(entries.length ? entries.map(entry => h('li', {}, h('span', {}, `${label[entry.status] || entry.status}: ${entry.summary || entry.tool}${entry.reason ? ` (${entry.reason})` : ''}`), h('time', { class: 'field-note', datetime: new Date(entry.at).toISOString() }, ` ${new Date(entry.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}`))) : [h('li', { class: 'field-note' }, 'Nothing yet.')]));
+  const speed = replySpeed();
+  const speedNote = $('#ai-speed');
+  if (speedNote) speedNote.textContent = speed ? `Last ${speed.count} AI replies on this device: first words after about ${(speed.first / 1000).toFixed(1)} s, finished after ${(speed.total / 1000).toFixed(1)} s (middle values).` : '';
+  const clear = $('#ai-action-log-clear');
+  if (clear && !clear.dataset.bound) { clear.dataset.bound = '1'; clear.addEventListener('click', () => { clearLog(); renderActionLog(); toast('Action history cleared'); }); }
+}
+
 // Meridian as a mentor: reply style, memory on/off, what it may see, what it remembers, your corrections.
 function setupMentor() {
   const style = $('#ai-style');
   if (!style) return;
   style.value = getState().appPrefs.aiStyle || 'balanced';
   style.addEventListener('change', () => save(state => { state.appPrefs.aiStyle = style.value; }, 'Reply style saved'));
+  const level = $('#ai-level');
+  if (level) { level.value = getState().appPrefs.aiLevel || 'personalized'; level.addEventListener('change', () => save(state => { state.appPrefs.aiLevel = level.value; }, 'Saved')); }
+  renderActionLog();
   bindSwitch('ai-memory', () => getState().appPrefs.aiMemory !== false, (state, on) => { state.appPrefs.aiMemory = on; }, on => (on ? 'Meridian can remember things' : 'Meridian won’t save new memories'));
   document.querySelectorAll('#ai-access input').forEach(input => {
     input.checked = getState().appPrefs.aiAccess?.[input.value] !== false;
@@ -451,7 +470,15 @@ function setupExtras() {
     }, input.checked ? `Plans will go easy on your ${input.parentElement.textContent.trim().toLowerCase()}` : 'Saved'));
   });
   if ($('#hide-xp')) {
-    bindSwitch('hide-xp', () => getState().appPrefs.hideXP, (state, on) => { state.appPrefs.hideXP = on; }, on => (on ? 'XP and levels hidden' : 'XP and levels shown'));
+    // Easy to flip by accident, so hiding comes with Undo and says where to turn it back on.
+    const xp = $('#hide-xp');
+    xp.checked = getState().appPrefs.hideXP;
+    xp.addEventListener('change', () => {
+      const on = xp.checked;
+      update(state => { state.appPrefs.hideXP = on; });
+      applyTheme();
+      toast(on ? 'XP and levels hidden. Turn them back on here in Settings › Appearance.' : 'XP and levels shown', on ? { actionLabel: 'Undo', duration: 6000, onAction: () => { update(state => { state.appPrefs.hideXP = false; }); applyTheme(); xp.checked = false; } } : { duration: 1800 });
+    });
     const start = $('#day-start');
     start.value = getState().appPrefs.dayStart;
     start.addEventListener('change', () => { if (/^\d{2}:\d{2}$/.test(start.value)) save(state => { state.appPrefs.dayStart = start.value; }, 'Saved'); });
@@ -557,5 +584,32 @@ function setupExtras() {
   $('#export-readable')?.addEventListener('click', () => {
     download(`alterity-notes-and-progress-${new Date().toISOString().slice(0, 10)}.md`, readableExport(getState(), { reflections: $('#export-reflections').checked }), 'text/markdown');
     toast('Exported');
+  });
+}
+
+// "Find a setting": shows the matching rows from every panel at once, so nobody has to page through.
+function mountFind() {
+  const input = $('#settings-find');
+  if (!input) return;
+  const panels = $$('.settings-panel');
+  const rows = $$('.settings-panel .setting-row, .settings-panel .setting-group > p, .settings-panel fieldset');
+  const wasHidden = new Map();
+  input.addEventListener('input', () => {
+    const query = input.value.trim().toLowerCase();
+    const layout = $('.settings-layout');
+    if (!query) {
+      layout.classList.remove('finding');
+      rows.forEach(row => row.classList.remove('find-miss'));
+      panels.forEach(panel => { if (wasHidden.has(panel)) panel.hidden = wasHidden.get(panel); });
+      wasHidden.clear();
+      $('#settings-find-status').textContent = '';
+      return;
+    }
+    if (!wasHidden.size) panels.forEach(panel => wasHidden.set(panel, panel.hidden));
+    layout.classList.add('finding');
+    let found = 0;
+    rows.forEach(row => { const hit = row.textContent.toLowerCase().includes(query); row.classList.toggle('find-miss', !hit); if (hit) found += 1; });
+    panels.forEach(panel => { panel.hidden = ![...panel.querySelectorAll('.setting-row, .setting-group > p, fieldset')].some(row => !row.classList.contains('find-miss')); });
+    $('#settings-find-status').textContent = found ? `${found} match${found === 1 ? '' : 'es'}` : 'No setting matches that. Try another word.';
   });
 }

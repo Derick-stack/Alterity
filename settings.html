@@ -37,6 +37,7 @@
 <h1>Settings</h1>
 <p>Manage your profile, appearance, privacy and account. Changes save automatically.</p>
 </div>
+<div class="settings-find"><label for="settings-find">Find a setting</label><input type="search" id="settings-find" placeholder="e.g. text size, PIN, reminders" autocomplete="off"><p class="field-note" id="settings-find-status" aria-live="polite"></p></div>
 <div class="settings-layout">
 <div class="settings-tabs" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
 <button type="button" role="tab" id="tab-profile" aria-controls="panel-profile" data-panel="profile">Profile</button>
@@ -100,7 +101,7 @@
 <div class="setting-row"><div class="setting-text"><label for="sound-theme">App sounds</label><p>The sound of chat messages and (if on) check-offs.</p></div><div class="setting-buttons"><select id="sound-theme"><option value="soft">Soft chime</option><option value="bell">Bell</option><option value="wood">Wood tap</option><option value="off">Off</option></select><button type="button" class="ghost" id="sound-preview">Play</button></div></div>
 <div class="setting-row"><div class="setting-text"><label for="check-sounds">Sound on check-offs</label><p>A short sound when you finish a habit or goal.</p></div><input type="checkbox" role="switch" class="switch" id="check-sounds"></div>
 <div class="setting-row"><div class="setting-text"><label for="private-mode">Private mode</label><p>Blurs your journal, prayers, notes and Meridian chat (tap one to peek), and keeps reflections out of search. Handy when someone can see your screen. Also in the menu, or press Shift+P on a computer.</p></div><input type="checkbox" role="switch" class="switch" id="private-mode"></div>
-<div class="setting-row" id="app-lock-row"><div class="setting-text"><span class="setting-label">App lock (shared computers)</span><p id="app-lock-status">Ask for a PIN when Alterity opens on this device, and again after 10 minutes away. A privacy screen, not encryption: someone with the browser’s developer tools could still read what’s saved here. For real privacy on a shared computer, sign in and use “Sign out” when you leave.</p></div><div class="setting-buttons"><button type="button" class="ghost" id="app-lock">Set a PIN</button><button type="button" class="ghost" id="lock-now" hidden>Lock now</button></div></div>
+<div class="setting-row" id="app-lock-row"><div class="setting-text"><span class="setting-label">App lock PIN (shared computers)</span><p id="app-lock-status">A different PIN from the Family controls one: this one locks the whole app, that one only locks the parent switches. Asks for it when Alterity opens on this device, and again after 10 minutes away. A privacy screen, not encryption: someone with the browser’s developer tools could still read what’s saved here. For real privacy on a shared computer, sign in and use “Sign out” when you leave.</p></div><div class="setting-buttons"><button type="button" class="ghost" id="app-lock">Set a PIN</button><button type="button" class="ghost" id="lock-now" hidden>Lock now</button></div></div>
 </div>
 <div class="setting-group">
 <h3>Display</h3>
@@ -160,6 +161,7 @@
 <div class="setting-group" id="meridian-mentor">
 <h3>How Meridian knows you</h3>
 <div class="setting-row"><div class="setting-text"><label for="ai-style">Reply style</label><p>How Meridian talks to you. You can also just tell it in the chat.</p></div><select id="ai-style"><option value="balanced">Balanced</option><option value="short">Short and to the point</option><option value="detailed">Detailed</option><option value="simple">Simple words</option></select></div>
+<div class="setting-row"><div class="setting-text"><label for="ai-level">How personal</label><p>How much Meridian uses about you. Minimal: only this chat. Standard: your reply style and chosen areas. Personalized: also your goals, tests, calendar and memories (as allowed below). Full: also how your goals connect and a summary of earlier chat.</p></div><select id="ai-level"><option value="minimal">Minimal</option><option value="standard">Standard</option><option value="personalized">Personalized</option><option value="full">Full</option></select></div>
 <div class="setting-row"><div class="setting-text"><label for="ai-memory">Let Meridian remember</label><p>When you mention something lasting (a goal, a project, how you like to learn), Meridian saves it, shows you, and offers Undo. Never faith, health or contact details.</p></div><input type="checkbox" role="switch" class="switch" id="ai-memory"></div>
 <fieldset class="setting-row setting-stack"><legend class="setting-text"><span class="setting-label">What Meridian can see</span><p>Sent with each AI chat message so its answers fit you. Your faith journal, prayers and reflections are never sent.</p></legend>
 <div class="choice-grid" id="ai-access">
@@ -170,6 +172,7 @@
 <label class="choice"><input type="checkbox" value="calendar"> Upcoming calendar events</label>
 </div></fieldset>
 <div class="setting-row setting-stack"><div class="setting-text"><span class="setting-label">What Meridian remembers</span><p>Tap Forget to remove anything.</p></div><ul class="memory-list" id="ai-memories"></ul></div>
+<div class="setting-row setting-stack"><div class="setting-text"><span class="setting-label">What Meridian proposed</span><p>Every change Meridian suggested, and whether you confirmed, cancelled or the app blocked it. Kept on this device only.</p></div><ul class="memory-list" id="ai-action-log"></ul><button type="button" class="btn ghost small" id="ai-action-log-clear">Clear history</button><p class="field-note" id="ai-speed"></p></div>
 <div class="setting-row"><div class="setting-text"><span class="setting-label">Your corrections</span><p id="ai-corrections">When you tap 👎 and say what was wrong, Meridian takes it into account next time (it still checks facts).</p></div><button type="button" class="ghost" id="ai-corrections-clear">Clear</button></div>
 </div>
 <div class="setting-group">
@@ -214,7 +217,7 @@
 <div class="setting-row"><div class="setting-text"><label for="family-ai">Turn off AI</label><p>Meridian uses only its built-in replies, and AI notes, quizzes, plans and vision timelines are off.</p></div><input type="checkbox" role="switch" class="switch" id="family-ai"></div>
 <div class="setting-row"><div class="setting-text"><label for="family-social">Turn off partners and groups</label><p>Hides partners, groups and shared prayer requests.</p></div><input type="checkbox" role="switch" class="switch" id="family-social"></div>
 <div class="setting-row"><div class="setting-text"><label for="family-music">Music</label><p>Which playlists can play. The built-in sounds on the Focus timer always work.</p></div><select id="family-music"><option value="on">All, including their own playlists</option><option value="builtin">Built-in playlists only</option><option value="worship">Worship playlist only</option><option value="off">Off</option></select></div>
-<div class="setting-row"><div class="setting-text"><span class="setting-label">PIN lock</span><p id="family-pin-status"></p></div><div class="setting-buttons"><button type="button" class="ghost" id="family-pin">Set a PIN</button></div></div>
+<div class="setting-row"><div class="setting-text"><span class="setting-label">Family controls PIN</span><p id="family-pin-status"></p></div><div class="setting-buttons"><button type="button" class="ghost" id="family-pin">Set a PIN</button></div></div>
 <p class="setting-hint">Honest limit: someone who clears this browser’s data, or signs in to a different account, can get around these. They’re a speed bump, not a filter.</p>
 </div>
 <div class="setting-group danger-zone" id="account-danger" hidden>

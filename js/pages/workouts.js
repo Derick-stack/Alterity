@@ -48,7 +48,8 @@ function mountJumpRow() {
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
-      const line = (header?.offsetHeight || 64) + row.offsetHeight + 24;
+      // At least the sections' scroll-margin (10rem), so a section you jumped to counts as current.
+      const line = Math.max((header?.offsetHeight || 64) + row.offsetHeight + 24, 168);
       let found = sections[0];
       for (const section of sections) if (!section.closest('[hidden]') && section.getBoundingClientRect().top <= line) found = section;
       setCurrent(links.find(link => link.hash === `#${found?.id}`));

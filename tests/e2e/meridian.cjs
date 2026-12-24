@@ -1,3 +1,4 @@
+// Meridian appears in place of the old name NADIR, and Today works offline.
 const { chromium } = require('playwright');
 let fails=0; const ok=(c,m,x='')=>{console.log((c?'PASS ':'FAIL ')+m+(c?'':' — '+x)); if(!c) fails++;};
 (async () => {
