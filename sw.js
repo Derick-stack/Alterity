@@ -147,7 +147,7 @@ self.addEventListener('fetch', event => {
   }));
 });
 
-// Daily reminder pushed by the send-reminders Edge Function.
+// Daily and event reminders pushed by the send-reminders Edge Function, and partner cheers.
 self.addEventListener('push', event => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data?.text() }; }
@@ -155,7 +155,8 @@ self.addEventListener('push', event => {
     body: data.body || 'Take a moment for your routine today.',
     icon: 'icons/icon-192.png',
     badge: 'icons/icon-192.png',
-    tag: data.tag === 'cheer' ? `cheer-${Date.now()}` : 'daily-reminder',
+    // An event's tag matches the one the open app uses, so the same reminder never shows twice.
+    tag: data.tag === 'cheer' ? `cheer-${Date.now()}` : /^event-/.test(data.tag || '') ? data.tag : 'daily-reminder',
     data: { url: data.url || 'index.html' }
   }));
 });

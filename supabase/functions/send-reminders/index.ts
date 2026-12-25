@@ -1,8 +1,9 @@
-// Sends the daily reminder as a web push notification, so it arrives even when Alterity is closed.
-// Call it every 15 minutes from a scheduler (see supabase/README.md, section 5). Each subscription is
-// sent at most once per local day, in the first run at or after its reminder time.
+// Sends reminders as web push notifications, so they arrive even when Alterity is closed: the daily reminder,
+// and calendar events with "Remind me" on. Call it every 5 minutes from a scheduler (see supabase/README.md,
+// section 5). Each device gets each reminder once, in the first run at or after its time where the person is.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.0';
 import webpush from 'npm:web-push@3.6.7';
+import { dayBefore, occursOn, type CalendarEvent } from './occurs.ts';
 
 const LABELS: Record<string, string> = { faith: 'faith', fitness: 'fitness', focus: 'focus', study: 'study', habits: 'habits' };
 const WINDOW_MINUTES = 45; // a late scheduler run still sends, but a reminder never arrives hours late
@@ -36,7 +37,7 @@ Deno.serve(async request => {
   const publicKey = Deno.env.get('VAPID_PUBLIC_KEY');
   const privateKey = Deno.env.get('VAPID_PRIVATE_KEY');
   const subject = Deno.env.get('VAPID_SUBJECT'); // a mailto: or https: contact, required by push services
-  const siteUrl = (Deno.env.get('SITE_URL') || '').replace(/\/$/, '');
+  const siteUrl = (Deno.env.get('SITE_URL') || '.').replace(/\/$/, '');
   if (!projectUrl || !serviceRoleKey || !publicKey || !privateKey || !subject) {
     return Response.json({ error: 'send-reminders is not configured.' }, { status: 500 });
   }
@@ -49,6 +50,18 @@ Deno.serve(async request => {
   const now = new Date();
   let sent = 0;
   let removed = 0;
+  const push = async (row: { id: string; endpoint: string; p256dh: string; auth: string }, message: Record<string, string>) => {
+    try {
+      await webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, JSON.stringify(message), { TTL: 3600 });
+      sent += 1;
+      return true;
+    } catch (pushError) {
+      const status = (pushError as { statusCode?: number })?.statusCode;
+      // 404/410: the browser dropped this subscription (uninstalled, cleared data); stop sending to it.
+      if (status === 404 || status === 410) { await admin.from('push_subscriptions').delete().eq('id', row.id); removed += 1; }
+      return false;
+    }
+  };
   for (const row of rows || []) {
     const local = localParts(row.timezone, now);
     if (!local || row.last_sent_date === local.date) continue;
@@ -65,16 +78,32 @@ Deno.serve(async request => {
     const body = !wanted.length ? 'Take a moment for your routine today.'
       : done.size ? `${left.length} left today: ${list}. One small step finishes it.`
       : `Your Daily Three: ${list}. One small step each.`;
-    const payload = JSON.stringify({ title: 'Alterity', body, url: siteUrl ? `${siteUrl}/index.html` : 'index.html' });
-    try {
-      await webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, payload, { TTL: 3600 });
-      await admin.from('push_subscriptions').update({ last_sent_date: local.date }).eq('id', row.id);
-      sent += 1;
-    } catch (pushError) {
-      const status = (pushError as { statusCode?: number })?.statusCode;
-      // 404/410: the browser dropped this subscription (uninstalled, cleared data); stop sending to it.
-      if (status === 404 || status === 410) { await admin.from('push_subscriptions').delete().eq('id', row.id); removed += 1; }
+    if (await push(row, { title: 'Alterity', body, url: `${siteUrl}/index.html` })) await admin.from('push_subscriptions').update({ last_sent_date: local.date }).eq('id', row.id);
+  }
+
+  // Calendar events with a reminder, for the people who turned reminders on.
+  const people = [...new Set((rows || []).map(row => row.user_id))];
+  const { data: events } = people.length ? await admin.from('calendar_events').select('user_id, event_id, title, data').in('user_id', people).eq('data->>reminder', 'true').limit(20000) : { data: [] };
+  for (const row of rows || []) {
+    const local = localParts(row.timezone, now);
+    if (!local) continue;
+    for (const item of (events || []).filter(entry => entry.user_id === row.user_id)) {
+      const event = item.data as CalendarEvent;
+      const time = /^\d{2}:\d{2}$/.test(event.time || '') ? event.time as string : '';
+      const [hours, minutes] = (time || '09:00').split(':').map(Number); // all-day events: 9 in the morning
+      // Yesterday too: an event at 11:58 pm is due in a run after midnight.
+      for (const [day, past] of [[local.date, 0], [dayBefore(local.date), 1440]] as [string, number][]) {
+        const late = local.minutes + past - (hours * 60 + minutes);
+        if (late < 0 || late > WINDOW_MINUTES || !occursOn(event, day)) continue;
+        // Written down before it's sent, so two runs at once can't both send it.
+        const { error: already } = await admin.from('reminder_log').insert({ subscription_id: row.id, event_id: item.event_id, day });
+        if (already) continue;
+        const clock = `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
+        await push(row, { title: String(item.title || 'Calendar reminder').slice(0, 100), body: time ? `Now: ${clock}.` : 'Today, all day.', url: `${siteUrl}/calendar.html`, tag: `event-${item.event_id}-${day}` });
+      }
     }
   }
+  // The log only has to remember the last day or two.
+  await admin.from('reminder_log').delete().lt('day', new Date(now.getTime() - 7 * 86_400_000).toISOString().slice(0, 10));
   return Response.json({ checked: rows?.length || 0, sent, removed });
 });

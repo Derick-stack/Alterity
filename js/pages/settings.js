@@ -113,7 +113,7 @@ function setupProfile() {
 
   // Saved only when three are picked, so Today never asks for two things or four.
   const showPages = () => $$('#section-options input').forEach(input => { input.checked = !getState().hiddenSections.includes(input.id.replace('section-', '')); });
-  const three = pickThreeOptions(getState().dailyPicks, picks => { pickThree(picks); showPages(); toast('Daily Three saved. The tab bar updates on your next page.', { duration: 1800 }); });
+  const three = pickThreeOptions(getState().dailyPicks, picks => { pickThree(picks); showPages(); if (getState().reminders.push) void enablePush({ time: getState().reminders.time, areas: picks }); toast('Daily Three saved. The tab bar updates on your next page.', { duration: 1800 }); });
   $('#track-options').replaceChildren(three.choices, three.status);
 
   const rest = $('#rest-day');

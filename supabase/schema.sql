@@ -229,6 +229,16 @@ create policy owner_all on public.push_subscriptions for all to authenticated us
 revoke all on public.push_subscriptions from anon;
 grant select, insert, update, delete on public.push_subscriptions to authenticated;
 
+-- Which event reminders a device already got, so none is sent twice. Only the send-reminders function uses it.
+create table if not exists public.reminder_log (
+  subscription_id uuid not null references public.push_subscriptions(id) on delete cascade,
+  event_id text not null,
+  day date not null,
+  primary key (subscription_id, event_id, day)
+);
+alter table public.reminder_log enable row level security;
+revoke all on public.reminder_log from anon, authenticated;
+
 -- Accountability partners (up to 3 per person). Partners see only each other's Daily Three score
 -- for a day (done_count, which areas), a shared streak, and one-tap encouragements. Nothing else
 -- in either account is readable by the other person.

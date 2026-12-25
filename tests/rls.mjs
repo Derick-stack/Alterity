@@ -40,6 +40,8 @@ ok(/row-level security/.test((await as(A, `insert into public.daily_status (user
 ok((await as(B, `select done_count from public.daily_status where user_id = $1`, [A])).rows?.[0]?.done_count === 2, 'partner B reads A status');
 ok((await as(C, `select * from public.daily_status where user_id = $1`, [A])).rows?.length === 0, 'stranger C cannot read A status');
 ok(/check constraint|violates/.test((await as(A, `insert into public.daily_status (user_id, day, done_count) values ($1, '2026-12-18', 7)`, [A])).error || ''), 'done_count limited to 0..3');
+// push reminders
+ok(/permission denied/.test((await as(A, 'select * from public.reminder_log')).error || ''), 'the reminder log is only for the server');
 // cheers
 ok(!(await as(B, `insert into public.cheers (from_user, to_user, kind, day) values ($1, $2, 'pray', '2026-12-19')`, [B, A])).error, 'B cheers A');
 ok(/duplicate|unique/.test((await as(B, `insert into public.cheers (from_user, to_user, kind, day) values ($1, $2, 'pray', '2026-12-19')`, [B, A])).error || ''), 'one of each cheer per day');

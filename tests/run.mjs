@@ -34,6 +34,11 @@ if (!picked.length || picked.includes('coach-function')) {
   results.push({ name: 'coach-function', ok: code === 0 && /ALL PASS/.test(output), detail: `${output.split('\n').filter(line => line.startsWith('PASS ')).length} AI routing checks`, output });
 }
 
+if (!picked.length || picked.includes('reminders-function')) {
+  const { code, output } = await run(process.execPath, ['reminders-function.mjs']);
+  results.push({ name: 'reminders-function', ok: code === 0 && /ALL PASS/.test(output), detail: `${output.split('\n').filter(line => line.startsWith('PASS ')).length} push reminder checks`, output });
+}
+
 const server = await startServer();
 for (const name of suites) {
   // Light mode once per colour theme: themes set their own backgrounds, and one once broke light mode.
