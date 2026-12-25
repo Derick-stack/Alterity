@@ -17,7 +17,10 @@ async function registration() {
 }
 
 /** Subscribes this browser and saves it to the account. Returns 'on', 'signed-out' or 'unavailable'. */
-export async function enablePush({ time, areas }) {
+/**
+ * daily: false signs this browser up only for calendar reminders (no daily nudge).
+ */
+export async function enablePush({ time, areas, daily = true }) {
   if (!pushAvailable()) return 'unavailable';
   try {
     const { supabase } = await import('./auth.js');
@@ -30,7 +33,7 @@ export async function enablePush({ time, areas }) {
     const { error } = await supabase.from('push_subscriptions').upsert({
       user_id: session.user.id, endpoint, p256dh: keys.p256dh, auth: keys.auth,
       reminder_time: time, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-      areas: areas.join(','), updated_at: new Date().toISOString()
+      areas: daily ? areas.join(',') : 'none', updated_at: new Date().toISOString()
     }, { onConflict: 'endpoint' });
     if (error) return 'unavailable';
     localStorage.setItem(PUSH_FLAG, '1');
@@ -38,6 +41,12 @@ export async function enablePush({ time, areas }) {
   } catch {
     return 'unavailable';
   }
+}
+
+/** Turned on a calendar reminder: make sure it can arrive with the app closed (no daily nudge added). */
+export async function ensureEventPush() {
+  if (localStorage.getItem(PUSH_FLAG) || !pushAvailable()) return localStorage.getItem(PUSH_FLAG) ? 'on' : 'unavailable';
+  return enablePush({ time: '18:00', areas: [], daily: false });
 }
 
 export async function disablePush() {

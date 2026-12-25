@@ -1,6 +1,7 @@
 import { getDayKey, getState, subscribe } from './store.js';
 import { initMesh } from './mesh.js';
 import { initPageTransitions, initReveal, initScenes } from './motion.js';
+import { startReminders } from './reminders.js';
 import { brandContents } from './brand.js';
 import { mountDock } from './dock.js';
 import { initInteractions, revealTheme } from './interactions.js';
@@ -256,6 +257,7 @@ export function mountShell() {
   initPageTransitions();
   requestAnimationFrame(initReveal);
   initScenes();
+  startReminders(message => toast(message, { duration: 8000 }));
   renderStats();
   subscribe(renderStats);
 }

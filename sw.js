@@ -31,6 +31,8 @@ const PRECACHE = [
   'fonts/inter-latin-wght-normal.woff2',
   'js/app.js',
   'js/push.js',
+  'js/crisis.js',
+  'js/reminders.js',
   'js/today.js',
   'js/partners.js',
   'js/bible-plans.js',
@@ -153,7 +155,7 @@ self.addEventListener('push', event => {
     body: data.body || 'Take a moment for your routine today.',
     icon: 'icons/icon-192.png',
     badge: 'icons/icon-192.png',
-    tag: data.tag === 'cheer' ? `cheer-${Date.now()}` : 'daily-reminder',
+    tag: data.tag === 'cheer' ? `cheer-${Date.now()}` : String(data.tag || '').startsWith('event-') ? String(data.tag).slice(0, 120) : 'daily-reminder',
     data: { url: data.url || 'index.html' }
   }));
 });

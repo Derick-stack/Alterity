@@ -5,6 +5,16 @@
 import { addCalendarEvent, getDayKey, getState, logHabit, update, updateCalendarEvent } from './store.js';
 import { readWhen } from './study-plan.js';
 import { isCrisis } from './crisis.js';
+import { ensureEventPush } from './push.js';
+
+// The confirm tap is a user gesture, so this is a fair moment to ask for notifications.
+function allowReminders() {
+  try {
+    if (typeof Notification === 'undefined') return;
+    const after = () => { if (Notification.permission === 'granted') void ensureEventPush(); };
+    if (Notification.permission === 'default') Notification.requestPermission().then(after, () => {}); else after();
+  } catch { /* no notifications here: in-app reminders still work */ }
+}
 
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const key = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -258,7 +268,8 @@ export function parseCommand(input, now = new Date()) {
       href: 'calendar.html',
       apply() {
         addCalendarEvent({ title, date, time: time || '18:00', type: 'custom', recurrence: { frequency: 'none', interval: 1, days: [], until: '' }, reminder: true, remindedFor: '', source: 'meridian' });
-        return `Reminder set for ${nice(date, time || '18:00')}. You’ll get it while Alterity is open, or by notification if you allowed them.`;
+        allowReminders();
+        return `Reminder set for ${nice(date, time || '18:00')}. You’ll get a notification, even with Alterity closed if you’re signed in and allowed notifications.`;
       }
     };
   }

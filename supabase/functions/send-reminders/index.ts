@@ -1,11 +1,33 @@
-// Sends the daily reminder as a web push notification, so it arrives even when Alterity is closed.
-// Call it every 15 minutes from a scheduler (see supabase/README.md, section 5). Each subscription is
-// sent at most once per local day, in the first run at or after its reminder time.
+// Sends push notifications, so they arrive even when Alterity is closed:
+// 1. Calendar reminders: each event with "Remind me" on (from the Calendar or Meridian), at its time.
+// 2. The daily nudge: at most once per local day, in the first run at or after its reminder time.
+// Call it every 5 minutes from a scheduler (see supabase/README.md, section 5).
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.0';
 import webpush from 'npm:web-push@3.6.7';
 
 const LABELS: Record<string, string> = { faith: 'faith', fitness: 'fitness', focus: 'focus', study: 'study' };
 const WINDOW_MINUTES = 45; // a late scheduler run still sends, but a reminder never arrives hours late
+const EVENT_WINDOW_MINUTES = 30; // an event reminder more than 30 minutes late is skipped
+const DAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
+type CalendarEvent = { date?: string; time?: string; title?: string; reminder?: boolean; recurrence?: { frequency?: string; interval?: number; days?: string[]; until?: string } };
+const dayNumber = (key: string) => { const [y, m, d] = key.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 86400000); };
+/** Same rule as js/calendar-utils.js occursOn: does this event happen on local day `key`? */
+export function occursOn(event: CalendarEvent, key: string) {
+  const start = String(event.date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || key < start || (event.recurrence?.until && key > event.recurrence.until)) return false;
+  const frequency = event.recurrence?.frequency || 'none';
+  if (frequency === 'none') return key === start;
+  const interval = Math.max(1, Number(event.recurrence?.interval) || 1);
+  const elapsed = dayNumber(key) - dayNumber(start);
+  if (frequency === 'daily') return elapsed % interval === 0;
+  const weekday = (n: number) => (n + 4) % 7; // day 0 (1970-01-01) was a Thursday
+  const days = event.recurrence?.days?.length ? event.recurrence.days : [DAY_CODES[weekday(dayNumber(start))]];
+  const weekStart = (n: number) => n - weekday(n);
+  const weeks = Math.round((weekStart(dayNumber(key)) - weekStart(dayNumber(start))) / 7);
+  return weeks >= 0 && weeks % interval === 0 && days.includes(DAY_CODES[weekday(dayNumber(key))]);
+}
+const twelveHour = (time: string) => { const [h, m] = time.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 
 function localParts(timeZone: string, now: Date) {
   try {
@@ -49,7 +71,53 @@ Deno.serve(async request => {
   const now = new Date();
   let sent = 0;
   let removed = 0;
+  let events = 0;
+  const dropped = new Set<string>();
+  const push = async (row: { id: string; endpoint: string; p256dh: string; auth: string }, payload: string) => {
+    try {
+      await webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, payload, { TTL: 3600 });
+      return true;
+    } catch (pushError) {
+      const status = (pushError as { statusCode?: number })?.statusCode;
+      // 404/410: the browser dropped this subscription (uninstalled, cleared data); stop sending to it.
+      if ((status === 404 || status === 410) && !dropped.has(row.id)) { dropped.add(row.id); await admin.from('push_subscriptions').delete().eq('id', row.id); removed += 1; }
+      return false;
+    }
+  };
+
+  // 1. Calendar reminders, per person, to every device they turned push on for.
+  const byUser = new Map<string, typeof rows>();
+  for (const row of rows || []) byUser.set(row.user_id, [...(byUser.get(row.user_id) || []), row]);
+  for (const [userId, devices] of byUser) {
+    const local = localParts(devices![0].timezone, now);
+    if (!local) continue;
+    const { data: calendar } = await admin.from('calendar_events').select('event_id, title, event_time, data').eq('user_id', userId).limit(1000);
+    const due = (calendar || []).filter(item => {
+      const event = (item.data || {}) as CalendarEvent;
+      const time = String(event.time || '');
+      if (!event.reminder || !/^\d{2}:\d{2}$/.test(time)) return false;
+      const [h, m] = time.split(':').map(Number);
+      const late = local.minutes - (h * 60 + m);
+      return late >= 0 && late <= EVENT_WINDOW_MINUTES && occursOn(event, local.date);
+    });
+    if (!due.length) continue;
+    const { data: already } = await admin.from('reminder_sends').select('event_id').eq('user_id', userId).eq('day', local.date).in('event_id', due.map(item => item.event_id));
+    const done = new Set((already || []).map(item => item.event_id));
+    for (const item of due.filter(entry => !done.has(entry.event_id))) {
+      // Claim it first, so two overlapping runs never send the same reminder twice.
+      const { error: claimError } = await admin.from('reminder_sends').insert({ user_id: userId, event_id: item.event_id, day: local.date });
+      if (claimError) continue;
+      const event = item.data as CalendarEvent;
+      const payload = JSON.stringify({ title: String(event.title || item.title || 'Reminder').slice(0, 80), body: `Reminder · ${twelveHour(String(event.time))}`, url: siteUrl ? `${siteUrl}/calendar.html` : 'calendar.html', tag: `event-${item.event_id}-${local.date}` });
+      for (const device of devices!) if (await push(device, payload)) sent += 1;
+      events += 1;
+    }
+  }
+
+  // 2. The daily nudge.
   for (const row of rows || []) {
+    // 'none': this device only wants calendar reminders, not the daily nudge.
+    if (dropped.has(row.id) || row.areas === 'none') continue;
     const local = localParts(row.timezone, now);
     if (!local || row.last_sent_date === local.date) continue;
     const [hours, minutes] = String(row.reminder_time).split(':').map(Number);
@@ -66,15 +134,10 @@ Deno.serve(async request => {
       : done.size ? `${left.length} left today: ${list}. One small step finishes it.`
       : `Your Daily Three: ${list}. One small step each.`;
     const payload = JSON.stringify({ title: 'Alterity', body, url: siteUrl ? `${siteUrl}/index.html` : 'index.html' });
-    try {
-      await webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, payload, { TTL: 3600 });
+    if (await push(row, payload)) {
       await admin.from('push_subscriptions').update({ last_sent_date: local.date }).eq('id', row.id);
       sent += 1;
-    } catch (pushError) {
-      const status = (pushError as { statusCode?: number })?.statusCode;
-      // 404/410: the browser dropped this subscription (uninstalled, cleared data); stop sending to it.
-      if (status === 404 || status === 410) { await admin.from('push_subscriptions').delete().eq('id', row.id); removed += 1; }
     }
   }
-  return Response.json({ checked: rows?.length || 0, sent, removed });
+  return Response.json({ checked: rows?.length || 0, events, sent, removed });
 });
