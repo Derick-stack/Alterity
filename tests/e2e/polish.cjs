@@ -85,7 +85,8 @@ const touch = (page, points, selector) => page.evaluate(([points, selector]) => 
     const target = document.elementFromPoint(150, 400);
     const make = x => new Touch({ identifier: 1, target, clientX: x, clientY: 400 });
     target.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [make(150)], changedTouches: [make(150)] }));
-    [170, 200, 230].forEach(x => document.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, touches: [make(x)], changedTouches: [make(x)] })));
+    // Over 90 px, so it goes back however long this takes: a shorter swipe has to be quick (js/dock.js).
+    [170, 210, 260].forEach(x => document.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, touches: [make(x)], changedTouches: [make(x)] })));
   });
   ok((await p.evaluate(() => window.__seen)).some(value => /translateX\(\d/.test(value)), 'mid-swipe, the page slides with the finger');
   ok((await p.locator('.back-hint small').textContent()) === 'Focus', 'and the hint names where Back goes', await p.locator('.back-hint small').textContent());
