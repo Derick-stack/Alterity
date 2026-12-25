@@ -58,6 +58,11 @@ rows = await at('2026-12-28T05:02:00Z');
 ok(rows.find(r => r.event_id === 'ny-late')?.day === '2026-12-27' && rows.find(r => r.event_id === 'ny-late-weekly')?.day === '2026-12-27', 'one at 11:58 pm still goes out at 12:02 am, for the day it was on', JSON.stringify(rows));
 ok(!(await at('2026-12-28T05:40:00Z')).some(r => r.event_id === 'ny-late'), 'but not half an hour later');
 
+// Every month and every year: the app keeps those out of the recurrence column (an older version of the server
+// would take them for weekly), so they're found by what's in the event itself.
+await db.exec(`insert into public.calendar_events (user_id, event_id, event_date, title, event_type, event_time, recurrence, data) values ('${NY}', 'ny-birthday', '2025-12-29', 'Birthday', 'custom', '09:00', '{"frequency":"none","shown":"yearly"}', '{"id":"ny-birthday","title":"Birthday","reminder":true,"time":"09:00","recurrence":{"frequency":"yearly"}}');`);
+ok((await at('2026-12-29T14:05:00Z')).some(r => r.event_id === 'ny-birthday'), 'a birthday a year later is looked at', JSON.stringify(await at('2026-12-29T14:05:00Z')));
+
 // One person's broken data can't stop everyone else's reminders.
 for (const [id, time, on] of [['odd-1', '29:00', 'true'], ['odd-2', 'noonish', 'true'], ['odd-3', '09:00', '"maybe"']]) await db.exec(`insert into public.calendar_events (user_id, event_id, event_date, title, event_type, event_time, recurrence, data) values ('${LA}', '${id}', '2026-12-25', 'x', 'custom', '09:00', '{}', '{"time": "${time}", "reminder": ${on}}');`);
 let survived = '';

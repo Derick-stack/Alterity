@@ -233,6 +233,10 @@ function inOrder(rows, newestFirst = false) {
   return items.map(({ listPlace, ...item }) => item);
 }
 
+// The reminder server finds repeating events by this column. Its first version takes every kind of repeat for weekly, so
+// monthly and yearly ones say they don't repeat here; the event itself (`data`) has the real one, which is what's read back.
+const serverRecurrence = recurrence => (['monthly', 'yearly'].includes(recurrence?.frequency) ? { ...recurrence, frequency: 'none', shown: recurrence.frequency } : recurrence);
+
 function buildRows(userId, state) {
   const base = { user_id: userId };
   return {
@@ -243,7 +247,7 @@ function buildRows(userId, state) {
     workouts: state.workoutRoutines.map((routine, index) => ({ ...base, routine_id: routine.id, title: routine.title, schedule_days: routine.days, data: placed(routine, index) })),
     workout_sessions: state.workoutSessions.map((session, index, list) => ({ ...base, session_id: session.id, session_date: session.date, data: placedNewest(session, index, list) })),
     workout_posts: state.workoutPosts.map((post, index, list) => ({ ...base, post_id: post.id, post_date: post.date, data: placedNewest(post, index, list) })),
-    calendar_events: state.calendarEvents.map((event, index) => ({ ...base, event_id: event.id, event_date: event.date, title: event.title, event_type: event.type, event_time: event.time || '09:00', recurrence: event.recurrence, data: placed(event, index) })),
+    calendar_events: state.calendarEvents.map((event, index) => ({ ...base, event_id: event.id, event_date: event.date, title: event.title, event_type: event.type, event_time: event.time || '09:00', recurrence: serverRecurrence(event.recurrence), data: placed(event, index) })),
     goals: state.goals.map((goal, index) => ({ ...base, entry_id: goal.id || `goal-${index}-${goal.title || goal.t}`, title: goal.title || goal.t, due_date: goal.dueDate || null, data: placed(goal, index) })),
     journal_entries: state.journal.map((entry, index, list) => ({ ...base, entry_id: entry.id || `journal-${entry.date}-${index}`, entry_date: entry.date || entry.d, kind: entry.type || 'reflection', data: placedNewest(entry, index, list) })),
     prayer_entries: state.prayerEntries.map((entry, index, list) => ({ ...base, entry_id: entry.id, entry_date: entry.date, data: placedNewest(entry, index, list) })),

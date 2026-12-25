@@ -42,6 +42,16 @@ async function device(browser, seed) {
   ok(listed === goals.map(goal => goal.title).join(), 'goals keep the order you added them in', listed);
   ok(!(await laptop.saved('JSON.stringify([state.goals, state.workoutSessions]).includes("place")')), 'without leaving anything extra on them');
 
+  // An older reminder server takes anything that repeats for weekly: it's told a yearly event doesn't, so it can only
+  // ring on the day itself. The event keeps its own repeat, and arrives with it.
+  await laptop.page.evaluate(async () => { const { update } = await import('./js/store.js'); const event = (id, title, frequency) => ({ id, title, date: '2027-05-03', time: '', type: 'custom', recurrence: { frequency, interval: 1, days: [], until: '' }, reminder: true, remindedFor: '' }); update(state => { state.calendarEvents.push(event('ev-year', 'Mom’s birthday', 'yearly'), event('ev-week', 'Choir', 'weekly')); }); });
+  ok(await waitFor(() => (db.calendar_events || []).length === 2), 'two repeating events are sent');
+  const [yearly, weekly] = ['ev-year', 'ev-week'].map(id => db.calendar_events.find(row => row.event_id === id));
+  ok(yearly?.recurrence.frequency === 'none' && yearly.data.recurrence.frequency === 'yearly' && weekly?.recurrence.frequency === 'weekly', 'an older reminder server can’t mistake every year for every week', JSON.stringify([yearly?.recurrence, yearly?.data?.recurrence, weekly?.recurrence]));
+  const tablet = await device(browser);
+  ok(await tablet.saved("state.calendarEvents.find(event => event.id === 'ev-year')?.recurrence.frequency") === 'yearly', 'and another device still gets a yearly event');
+  await tablet.ctx.close();
+
   // One change on the laptop, then coming back to the tab: nothing else changed, so nothing should happen.
   await laptop.page.evaluate(async () => { const { update } = await import('./js/store.js'); update(state => { state.goals.unshift({ id: 'goals-new', title: 'Sleep by 10', done: false, date: '2027-01-01', dueDate: '', target: 0, unit: '', log: [], steps: [] }); state.studyNotes.push({ id: 'n1', title: 'Moles', body: 'Mole = a lot', notebook: 'General', updatedAt: Date.now(), createdAt: Date.now() }); }); });
   ok(await waitFor(() => (db.goals || []).length === 5), 'a new goal is sent');

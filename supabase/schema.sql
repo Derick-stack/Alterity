@@ -269,7 +269,8 @@ language sql stable security definer set search_path = public as $$
   end as at) as due
   where e.data->>'reminder' = 'true'
     and e.event_date <= days.day
-    and (e.event_date = days.day or coalesce(e.recurrence->>'frequency', 'none') <> 'none')
+    -- Monthly and yearly events only say so in the event itself (js/sync.js: serverRecurrence).
+    and (e.event_date = days.day or coalesce(e.recurrence->>'frequency', 'none') <> 'none' or coalesce(e.data->'recurrence'->>'frequency', 'none') <> 'none')
     and clock.local >= due.at
     and clock.local - due.at <= make_interval(mins => greatest(1, least(p_window_minutes, 120)))
     and not exists (select 1 from public.reminder_sends r where r.user_id = e.user_id and r.event_id = e.event_id and r.day = days.day)
