@@ -1634,7 +1634,9 @@ test('Meridian: several days, two things at once, date ranges, and other everyda
 test('Meridian without the AI: small talk and hard moments get a human answer, not an error', async () => {
   usedApp();
   const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root));
-  const guest = said => offlineReply(said, buildContext(), { guest: true }).text;
+  // At 9 in the evening, whatever time it is when this runs: "goodnight" gets a different answer in the morning.
+  const guest = (said, hour = 21) => offlineReply(said, { ...buildContext(), hour }, { guest: true }).text;
+  assert.match(guest('goodnight', 10), /See you soon/);
   for (const [said, pattern] of [['i got into a fight with my friend', /sorry/i], ['nobody likes me', /sorry/i], ['i feel like giving up on school', /sorry/i], ['i had a great day today', /great/i], ['im so proud of myself', /great|proud/i], ['i missed my workout yesterday', /one missed day/i], ['goodnight', /good night/i], ['ok', /anything else/i], ['lol', /anything else/i], ['thats not what i asked', /another way/i], ['youre wrong', /another way/i], ['what', /another way/i], ['how are you', /./]]) {
     assert.match(guest(said), pattern, said);
     assert.doesNotMatch(guest(said), /without the AI|circuit/, said);
