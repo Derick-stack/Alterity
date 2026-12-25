@@ -1,7 +1,7 @@
 import { studyClasses } from './skill-tree.js';
 import { supabaseConfigured } from './config.js';
 import { extractCards } from './card-maker.js';
-import { aiLocked, getState, logStudyReview, update } from './store.js';
+import { aiLocked, getDayKey, getState, logStudyReview, update } from './store.js';
 import { $, confirmDialog, h, saved, toast, emptyState } from './ui.js';
 import { selectionToolbar } from './interactions.js';
 import { ACCEPT, readStudyFile } from './study-files.js';
@@ -851,7 +851,7 @@ export function initStudy(onChange = () => {}) {
   // Set or clear a deck's test date; scheduling and the daily target adapt to it.
   function testDateControl(deck) {
     const id = `test-${hash(deck.name)}`;
-    const input = h('input', { type: 'date', id, value: getState().studyExams?.[deck.name] || '', min: new Date().toISOString().slice(0, 10) });
+    const input = h('input', { type: 'date', id, value: getState().studyExams?.[deck.name] || '', min: getDayKey() });
     input.addEventListener('change', () => {
       update(state => { if (input.value) state.studyExams[deck.name] = input.value; else delete state.studyExams[deck.name]; });
       saved(input.value ? `Test date set for ${deck.name}.` : `Test date cleared for ${deck.name}.`);

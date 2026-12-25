@@ -1,4 +1,4 @@
-import { AREA_PAGES, DAILY_AREAS, HIDEABLE, THEMES, clearData, exportData, getState, pickThree, restoreData, update, validateBackup } from '../store.js';
+import { AREA_PAGES, DAILY_AREAS, HIDEABLE, THEMES, clearData, exportData, getDayKey, getState, pickThree, restoreData, update, validateBackup } from '../store.js';
 import { mayHaveSession, supabaseConfigured } from '../config.js';
 import { chatMessageCount, chatTranscript, clearChatHistory, replySpeed } from '../nadir.js';
 import { $, $$, applyTheme, arriveAt, confirmDialog, h, toast } from '../ui.js';
@@ -261,7 +261,7 @@ function setupChat() {
   };
   renderCount();
   $('#chat-export').addEventListener('click', () => {
-    download(`meridian-chat-${new Date().toISOString().slice(0, 10)}.txt`, chatTranscript(), 'text/plain');
+    download(`meridian-chat-${getDayKey()}.txt`, chatTranscript(), 'text/plain');
     toast('Transcript downloaded');
   });
   $('#chat-clear').addEventListener('click', async () => {
@@ -351,7 +351,7 @@ function setupData() {
     if (outcome === 'accepted') { installRow.hidden = true; toast('Installed. Open Alterity from your home screen.'); }
   });
   $('#export').addEventListener('click', () => {
-    download(`alterity-backup-${new Date().toISOString().slice(0, 10)}.json`, exportData(), 'application/json');
+    download(`alterity-backup-${getDayKey()}.json`, exportData(), 'application/json');
     localStorage.setItem('lassitude-backup-at', String(Date.now()));
     toast('Backup downloaded');
   });
@@ -583,7 +583,7 @@ function setupExtras() {
     });
   }
   $('#export-readable')?.addEventListener('click', () => {
-    download(`alterity-notes-and-progress-${new Date().toISOString().slice(0, 10)}.md`, readableExport(getState(), { reflections: $('#export-reflections').checked }), 'text/markdown');
+    download(`alterity-notes-and-progress-${getDayKey()}.md`, readableExport(getState(), { reflections: $('#export-reflections').checked }), 'text/markdown');
     toast('Exported');
   });
 }

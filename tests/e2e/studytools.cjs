@@ -13,7 +13,7 @@ const file = (name, body) => { const path = join(dir, name); writeFileSync(path,
 const LESSON = { title: 'Stoichiometry', sheet: [{ label: 'Mole ratio', text: 'from the balanced equation' }], teach: [{ step: 'Balance first', why: 'ratios need it' }], example: { problem: '2H2 + O2', steps: [{ step: '2:1', why: 'coefficients' }], answer: '2 mol' } };
 const GRADE = { verdict: 'incorrect', checked_solution: 'x = 6', lines: [{ line: '2x = 12', ok: true, note: '' }, { line: 'x = 7', ok: false, note: '12 / 2 is 6' }], wrong_step: 'Dividing 12 by 2', why: 'arithmetic slip', similar: { question: 'Solve 3x + 1 = 10', hint: 'subtract first' } };
 const day = 864e5;
-const tomorrow = new Date(Date.now() + day + 3600e3).toISOString().slice(0, 10);
+const tomorrow = require('../filled-state.cjs').day(1);
 const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
 
 async function setup(browser, extra = {}, { clock = false, noon = false } = {}) {

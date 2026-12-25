@@ -60,7 +60,7 @@ export function workoutTree(state) {
     const date = new Date(`${item.date}T12:00`);
     if (Number.isNaN(date.getTime())) return;
     date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
-    const week = date.toISOString().slice(0, 10);
+    const week = date.toDateString();
     perWeek.set(week, (perWeek.get(week) || 0) + 1);
   });
   const steady = [...perWeek.values()].filter(count => count >= 2).length;

@@ -2233,3 +2233,13 @@ test('Meridian without the AI: kind when it matters, and never an answer about s
   assert.equal(read('text mom at 5').kind, 'event'); assert.equal(read('call me dee').kind, 'name'); assert.match(read('call grandma tomorrow at 6').summary, /Remind you/);
   assert.doesNotMatch(answer('leave me alone'), /988/); assert.equal(typeof fixTypos('alone'), 'string');
 });
+
+test('dates in the app are the day where you are, not the day in London', async () => {
+  // toISOString() gives the day in London: in the evening in the US that's already tomorrow.
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const files = [...readdirSync(new URL('js/', root)).filter(name => name.endsWith('.js')).map(name => `js/${name}`), ...readdirSync(new URL('js/pages/', root)).map(name => `js/pages/${name}`)];
+  for (const name of files) assert.doesNotMatch(readFileSync(new URL(name, root), 'utf8'), /toISOString\(\)\.slice\(0, ?10\)/, name);
+  // A test taken just before midnight on New Year's Eve, and one just after it began: both belong to 2026.
+  const { yearReview } = await import(new URL('js/year-review.js', root));
+  assert.equal(yearReview({ studyTests: [new Date(2026, 0, 1, 0, 30), new Date(2026, 11, 31, 23, 30)].map(at => ({ createdAt: at.getTime() })) }, 2026).tests, 2);
+});

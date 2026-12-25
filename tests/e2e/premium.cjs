@@ -139,8 +139,8 @@ const swipeOn = (page, selector, points, gapMs = 0, holdMs = 0) => page.evaluate
 
   // Skill trees wait in one closed section on Progress, with a tab for each: training, focus and every class.
   const tctx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' });
-  const day = 864e5;
-  const fs = Array.from({ length: 6 }, (_, i) => ({ id: 's' + i, type: 'focus', date: new Date(Date.now() - i * day).toISOString().slice(0, 10), focusMinutes: i < 1 ? 50 : 25, withered: false }));
+  const { day } = require('../filled-state.cjs');
+  const fs = Array.from({ length: 6 }, (_, i) => ({ id: 's' + i, type: 'focus', date: day(-i), focusMinutes: i < 1 ? 50 : 25, withered: false }));
   await tctx.addInitScript(fs => { localStorage.setItem('alterity-entry', 'guest'); localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, focusSessions: fs, gardenHistory: fs.map(x => ({ sessionId: x.id, date: x.date, outcome: 'grown' })), studyNotebooks: ['General', 'Physics'], studyNotes: [{ id: 'n1', title: 'Forces', body: 'Q: Newton 2? :: F=ma', notebook: 'Physics', createdAt: 1, updatedAt: 1 }] })); }, fs);
   const t = await tctx.newPage();
   await t.goto(BASE + 'progress.html#levels', { waitUntil: 'networkidle' }); await t.waitForTimeout(400);

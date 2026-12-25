@@ -2,8 +2,9 @@
 const { chromium } = require('playwright');
 let fails = 0; const ok = (c, m, x = '') => { console.log((c ? 'PASS ' : 'FAIL ') + m + (c ? '' : ' — ' + x)); if (!c) fails++; };
 const classes = ['AP World', 'APUSH', 'AP Physics 1', 'AP Physics 2', 'Chem', 'French', 'AP Precalc', 'Geometry', 'AP CSA', 'AP CSP', 'AP Lang', 'AP Macro'];
-const soon = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
-const later = new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 10);
+const { day } = require('../filled-state.cjs');
+const soon = day(5);
+const later = day(120);
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   const notes = classes.map((name, i) => ({ id: 'n' + i, title: name, body: `${name}\n${[1, 2, 3].map(k => `${name} term ${k}: meaning number ${k} for ${name}`).join('\n')}`, notebook: name, pinned: false, createdAt: Date.now() - i, updatedAt: Date.now() - i }));
