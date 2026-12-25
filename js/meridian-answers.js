@@ -166,7 +166,7 @@ function reminders(said, now, state) {
   if (!/^(?:what|which|show|list|see|do i have|any|my)\b.*\breminders?\b/i.test(said) || /\b(?:turn|set|change|how|settings?|time)\b/i.test(said) || said.split(' ').length > 8) return null;
   const today = dateKey(now);
   const list = state.calendarEvents.filter(event => event.reminder).map(event => ({ event, day: nextDay(event, now) })).filter(({ day }) => day >= today).sort((a, b) => `${a.day}${a.event.time}`.localeCompare(`${b.day}${b.event.time}`)).slice(0, 8)
-    .map(({ event, day }) => `• ${howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval) || dayText(day, now)}, ${clock(event.time || '09:00')}: ${event.title}`);
+    .map(({ event, day }) => `• ${howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval, event.recurrence?.nth) || dayText(day, now)}, ${clock(event.time || '09:00')}: ${event.title}`);
   if (state.reminders?.enabled) list.push(`• every day, ${clock(state.reminders.time || '18:00')}: your Daily Three`);
   return show(list.length ? `Your reminders:\n${list.join('\n')}` : 'No reminders set. Try “Remind me to call mom tonight at 8”.', link);
 }
@@ -178,7 +178,7 @@ function whenIs(said, now, state) {
   const event = findEvent(wanted, state, now);
   if (event) {
     const day = nextDay(event, now);
-    const often = howOften(event.recurrence.frequency, event.recurrence.days, event.date, event.recurrence.interval);
+    const often = howOften(event.recurrence.frequency, event.recurrence.days, event.date, event.recurrence.interval, event.recurrence.nth);
     return show(`“${event.title}” is ${nice(day, event.time)}, ${away(day, now)}.${often ? ` It’s ${often}.` : ''}`, CALENDAR);
   }
   const exam = Object.entries(state.studyExams).filter(([, day]) => day >= dateKey(now)).find(([name]) => wanted.toLowerCase().includes(name.toLowerCase()));

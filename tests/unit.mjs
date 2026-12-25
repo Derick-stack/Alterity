@@ -1861,7 +1861,7 @@ test('dates: every other week, Monday to Friday, a two-day trip, and next weeken
   assert.equal(ask('have chemistry test on friday')?.kind === 'event-move', false, 'saying you have one isn’t moving the other');
 });
 
-test('dates: “the first Friday of April”; every month that way is said to be just the next one', async () => {
+test('dates: “the first Friday of April”; and every month that way repeats on that weekday', async () => {
   const plan = await import(new URL('js/study-plan.js', root));
   const read = said => { const r = plan.parseQuickAdd(said, NOW); return [r.title, r.date, r.time, r.repeat, r.once || '']; };
   assert.deepEqual(read('party first friday of april at 7'), ['Party', '2027-04-02', '19:00', 'none', '']);
@@ -1873,9 +1873,11 @@ test('dates: “the first Friday of April”; every month that way is said to be
   assert.deepEqual(read('camp first friday of february'), ['Camp', '2028-02-04', '', 'none', ''], 'this February is over');
   assert.deepEqual(read('rent due last day of march'), ['Rent due', '2027-03-31', '', 'none', '']);
   for (const said of ['book club first thursday of every month at 7', 'book club every first thursday at 7', 'book club on the first thursday of each month at 7', 'book club every month on the first thursday at 7', 'book club at 7 the first thursday of the month', 'book club monthly on the 1st thursday at 7'])
-    assert.deepEqual(read(said), ['Book club', '2027-04-01', '19:00', 'none', 'first Thursday'], said);
-  assert.deepEqual(read('youth night every second and fourth friday of the month'), ['Youth night', '2027-03-12', '', 'none', 'second and fourth Friday']);
-  assert.deepEqual(read('chapel last wednesday of every month'), ['Chapel', '2027-03-31', '', 'none', 'last Wednesday']);
+    assert.deepEqual([...read(said), plan.parseQuickAdd(said, NOW).nth], ['Book club', '2027-04-01', '19:00', 'monthly', '', [1]], said);
+  assert.deepEqual([...read('youth night every second and fourth friday of the month'), plan.parseQuickAdd('youth night every second and fourth friday of the month', NOW).nth], ['Youth night', '2027-03-12', '', 'monthly', '', [2, 4]]);
+  assert.deepEqual([...read('chapel last wednesday of every month'), plan.parseQuickAdd('chapel last wednesday of every month', NOW).nth], ['Chapel', '2027-03-31', '', 'monthly', '', [0]]);
+  // A weekend has no single weekday: still just the next one, and it says so.
+  assert.deepEqual(read('retreat first weekend of every month'), ['Retreat', '2027-04-03', '', 'none', 'first weekend']);
   // A date in each month, said the long way.
   assert.deepEqual(read('pay phone bill on the 1st of every month'), ['Pay phone bill', '2027-04-01', '', 'monthly', '']);
   assert.deepEqual(read('rent due the 15th of each month'), ['Rent due', '2027-03-15', '', 'monthly', '']);
@@ -1898,10 +1900,22 @@ test('dates: “the first Friday of April”; every month that way is said to be
   const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
   const ask = said => parseCommand(said, NOW) || understand(said, NOW);
   const club = ask('book club first thursday of every month at 7');
-  assert.match(club.summary, /“Book club” to your calendar on Thursday, Apr 1 at 7:00\sPM\. That’s just the next one: I can’t repeat on the first Thursday of every month yet\.$/);
-  assert.match(club.apply().text, /Apr 1.*just the next one/);
-  assert.match(ask('remind me to pay dues on the first friday of every month').summary, /“Pay dues” on Friday, Apr 2 at 9:00\sAM\. That’s just the next one/);
-  assert.match(ask('add chapel first friday of every month at 9 and book club tuesday at 7').summary, /Chapel” on Friday, Apr 2.*just the next one.*\n.*Book club/s);
+  // The calendar repeats on "the first Thursday" now, and on the 2nd and 4th, and on the last one.
+  assert.match(club.summary, /“Book club” to your calendar the first Thursday of every month at 7:00\sPM, starting Thursday, Apr 1\.$/);
+  assert.match(club.apply().text, /first Thursday of every month/);
+  const saved = (await import(new URL("js/store.js", root))).getState().calendarEvents.find(event => event.title === "Book club");
+  assert.deepEqual([saved.recurrence.frequency, saved.recurrence.nth, saved.recurrence.days], ['monthly', [1], ['TH']]);
+  const { occursOn } = await import(new URL('js/calendar-utils.js', root));
+  const on = day => occursOn(saved, new Date(`${day}T12:00`));
+  assert.deepEqual(['2027-04-01', '2027-04-08', '2027-05-06', '2027-06-03', '2027-05-13'].map(on), [true, false, true, true, false]);
+  assert.match(ask('remind me to pay dues on the first friday of every month').summary, /“Pay dues” the first Friday of every month at 9:00\sAM/);
+  const lastFri = plan.parseQuickAdd('pizza night last friday of every month', NOW);
+  assert.deepEqual([lastFri.repeat, lastFri.nth, lastFri.days], ['monthly', [0], ['FR']]);
+  const twice = plan.parseQuickAdd('council 2nd and 4th tuesday of every month at 6', NOW);
+  assert.deepEqual([twice.repeat, twice.nth, twice.days], ['monthly', [2, 4], ['TU']]);
+  const { serializeICS } = await import(new URL('js/calendar-utils.js', root));
+  assert.match(serializeICS([saved]), /RRULE:FREQ=MONTHLY;BYDAY=1TH/);
+  assert.match(ask('add chapel first friday of every month at 9 and book club tuesday at 7').summary, /Chapel” the first Friday of every month at 9:00 AM, starting Friday, Apr 2\n.*Book club/s);
   assert.doesNotMatch(ask('party first friday of april at 7').summary, /next one/);
   assert.match(ask('add pay rent the first day of every month').summary, /every month on the 1st, starting Thursday, Apr 1/);
   assert.match(ask('remind me on the 1st of every month to pay my phone bill').summary, /“Pay my phone bill” every month on the 1st/);

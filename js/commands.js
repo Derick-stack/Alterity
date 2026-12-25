@@ -47,7 +47,13 @@ export function parseTime(text, now = new Date()) {
 // ---------- Events, one-time or repeating ----------
 export const clock = time => new Date(`2000-01-01T${time}`).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 /** "every day", "every weekday", "every Tuesday and Thursday", "every year on May 3", or '' for something that happens once. */
-export function howOften(repeat, days = [], date = '', interval = 1) {
+const ORDINAL = ['last', 'first', 'second', 'third', 'fourth'];
+export function howOften(repeat, days = [], date = '', interval = 1, nth = null) {
+  if (repeat === 'monthly' && nth?.length) {
+    const day = capital(DAYS[dayCodes.indexOf(days[0] || dayCodes[fromKey(date).getDay()])]);
+    const which = nth.map(count => ORDINAL[count]);
+    return `the ${which.length > 1 ? `${which.slice(0, -1).join(', ')} and ${which.at(-1)}` : which[0]} ${day} of ${interval === 2 ? 'every other month' : interval > 2 ? `every ${interval} months` : 'every month'}`;
+  }
   if (interval > 1 && repeat && repeat !== 'none') {
     const unit = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }[repeat];
     const on = repeat === 'weekly' ? howOften('weekly', days, date).replace(/^every /, '') : '';
@@ -68,10 +74,10 @@ export function nextDay(event, now = new Date()) {
   if (event.recurrence?.frequency && event.recurrence.frequency !== 'none') for (let ahead = 0; ahead < 400; ahead += 1) { const day = addDays(today, ahead); if (occursOn(event, day)) return dateKey(day); }
   return event.date;
 }
-const whenOf = (event, now) => { const often = howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval); return often ? `${often}${event.time ? ` at ${clock(event.time)}` : ''}` : `on ${nice(event.date, event.time)}`; };
+const whenOf = (event, now) => { const often = howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval, event.recurrence?.nth); return often ? `${often}${event.time ? ` at ${clock(event.time)}` : ''}` : `on ${nice(event.date, event.time)}`; };
 /** "on Friday, Mar 12 at 8:00 AM", "every Tuesday at 5:00 PM, starting…, until…", "every day from Monday, Jun 14 to Friday, Jun 18" */
-function whenAll({ repeat, days, date, time, until, interval }) {
-  const often = howOften(repeat, days, date, interval); const at = time ? ` at ${clock(time)}` : '';
+function whenAll({ repeat, days, date, time, until, interval, nth }) {
+  const often = howOften(repeat, days, date, interval, nth); const at = time ? ` at ${clock(time)}` : '';
   if (!often) return `on ${nice(date, time)}`;
   if (repeat === 'daily' && until && !(interval > 1)) return `every day from ${nice(date)} to ${nice(until)}${at}`;
   return `${often}${at}, starting ${nice(date)}${until ? `, until ${nice(until)}` : ''}`;
@@ -125,7 +131,7 @@ export function severalEvents(text, now = new Date(), { ring = false } = {}) {
 const NUMBER = { the: 1, a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5 };
 /** "remind me about the science fair": its own reminder, rather than a second event with the same name. */
 function ringProposal(event, now) {
-  const often = howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval);
+  const often = howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval, event.recurrence?.nth);
   const when = often ? `${often} at ${clock(event.time || '09:00')}` : nice(nextDay(event, now), event.time || '09:00');
   if (event.reminder) return { kind: 'show', text: `I’ll already remind you about “${event.title}”: ${when}.`, links: [{ label: 'Open calendar', href: 'calendar.html' }] };
   return {
@@ -572,9 +578,9 @@ export function parseCommand(input, now = new Date()) {
     if (known && nextDay(known, now) >= key(now)) return ringProposal(known, now);
     const named = Boolean(when.time);
     // No time given: 9 in the morning on another day, 6 in the evening today.
-    const time = when.time || (day && when.repeat === 'none' ? '09:00' : '18:00');
+    const time = when.time || ((day && when.repeat === 'none') || when.nth ? '09:00' : '18:00');
     const title = capital(stripWhen(remind[1], { keepLength: true })) || 'Reminder';
-    const parsed = { title, date: when.repeat === 'none' ? day || key(now) : key(when.date || now), time, minutes: 0, type: 'custom', repeat: when.repeat, days: when.repeat === 'weekly' && !when.days.length ? [dayCodes[(when.date || now).getDay()]] : when.days, exam: false, weight: '', once: when.once };
+    const parsed = { title, date: when.repeat === 'none' ? day || key(now) : key(when.date || now), time, minutes: 0, type: 'custom', repeat: when.repeat, days: when.repeat === 'weekly' && !when.days.length ? [dayCodes[(when.date || now).getDay()]] : when.days, exam: false, weight: '', once: when.once, ...(when.nth ? { nth: when.nth } : {}) };
     return eventProposal(parsed, { remind: true, defaulted: named || day ? '' : ' (no time given, so 6 pm)' });
   }
 

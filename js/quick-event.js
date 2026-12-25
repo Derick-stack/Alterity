@@ -18,7 +18,7 @@ export function saveQuickEvent(parsed, extra = {}) {
     const id = `event-${crypto.randomUUID()}`;
     addCalendarEvent({
       id, title: parsed.title, date: parsed.date, time: parsed.time || '', type: parsed.type, minutes: parsed.minutes || undefined,
-      recurrence: { frequency: parsed.repeat, interval: parsed.interval || 1, days: parsed.repeat === 'weekly' ? parsed.days : [], until: parsed.until || '' }, reminder: false, remindedFor: '', ...extra
+      recurrence: { frequency: parsed.repeat, interval: parsed.interval || 1, days: parsed.repeat === 'weekly' || parsed.nth ? parsed.days : [], until: parsed.until || '', ...(parsed.nth && parsed.repeat === 'monthly' ? { nth: parsed.nth } : {}) }, reminder: false, remindedFor: '', ...extra
     });
     back.push(draft => { draft.calendarEvents = draft.calendarEvents.filter(event => event.id !== id); });
   }

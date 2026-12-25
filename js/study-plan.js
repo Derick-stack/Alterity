@@ -216,6 +216,7 @@ export function readWhen(text, now = new Date()) {
   // Something new happens once anyway: "dance at 6 on Tuesday, this week only".
   take(/(?:,\s*)?\b(?:(?:just|only)\s+(?:for\s+)?this\s+(?:week|once|time)|(?:for\s+)?this\s+(?:week|time)\s+only|just\s+once)\b:?/i);
   let once = '';
+  let nth = null;
   const counted = rest.match(countedDay);
   if (counted) {
     const [said, each, counts, named, which, month, monthNamed, year] = counted;
@@ -232,6 +233,8 @@ export function readWhen(text, now = new Date()) {
       date = year ? dayInMonth(Number(year), start, list[0], named) : next(thisYear, start) || (monthNamed ? next(thisYear + 1, start) : next(thisYear, start + 1));
       // The calendar repeats on a date ("the 1st"), not on "the first Sunday": that's just the next one, and it says so.
       if (repeats && /^day$/i.test(named) && list.length === 1 && list[0]) repeat = 'monthly';
+      // "The first Sunday of every month", "the 2nd and 4th Tuesday", "the last Friday of the month".
+      else if (repeats && !/^(?:day|weekend)$/i.test(named)) { repeat = 'monthly'; nth = [...new Set(list)].sort(); days = [CODES[dayIndex(named)]]; }
       else if (repeats) once = `${list.map(count => COUNTS[count]).join(' and ')} ${/^(?:day|weekend)$/i.test(named) ? named.toLowerCase() : `${WEEKDAYS[dayIndex(named)][0].toUpperCase()}${WEEKDAYS[dayIndex(named)].slice(1)}`}`;
     }
   }
@@ -410,14 +413,14 @@ export function readWhen(text, now = new Date()) {
   }
   if (lasts && date) until = dateKey(addDays(later(date, amount(lasts[1]), lasts[2]), -1));
   rest = rest.replace(/\u0001/g, ':').replace(/\u0002/g, '').replace(/\s+(?=[,;])/g, '').replace(/([,;])(?:\s*[,;])+/g, '$1').replace(/^[\s,;]+|[\s,;]+$/g, ' ');
-  return { date, time, endTime, repeat, days, until, interval, rest, ...(lasting ? { lasting } : {}), ...(once ? { once } : {}) };
+  return { date, time, endTime, repeat, days, until, interval, rest, ...(lasting ? { lasting } : {}), ...(once ? { once } : {}), ...(nth ? { nth } : {}) };
 }
 
 export function parseQuickAdd(text, now = new Date()) {
   if (!String(text || '').trim()) return null;
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const when = readWhen(text, now);
-  const { time, endTime, repeat, until, interval, rest, once } = when;
+  const { time, endTime, repeat, until, interval, rest, once, nth } = when;
   let { date, days } = when;
   if (repeat === 'weekly' && !days.length) days = [CODES[(date || today).getDay()]];
   date ||= today;
@@ -432,5 +435,5 @@ export function parseQuickAdd(text, now = new Date()) {
     : /\b(study|homework|revise|review|read)\b/.test(lower) ? 'focus' : 'custom';
   const span = endTime && time ? (toMinutes(endTime) - toMinutes(time) + 1440) % 1440 : 0; // a shift can end after midnight
   const minutes = span && span <= 14 * 60 ? Math.max(15, span) : 0;
-  return { title: title.charAt(0).toUpperCase() + title.slice(1), date: dateKey(date), time, minutes, type, repeat, days, until, ...(interval > 1 ? { interval } : {}), ...(once ? { once } : {}), exam, weight: exam ? guessWeight(lower) : '' };
+  return { title: title.charAt(0).toUpperCase() + title.slice(1), date: dateKey(date), time, minutes, type, repeat, days, until, ...(interval > 1 ? { interval } : {}), ...(once ? { once } : {}), ...(nth ? { nth } : {}), exam, weight: exam ? guessWeight(lower) : '' };
 }

@@ -62,7 +62,7 @@ const BASE = 'http://localhost:8765/';
   await ask(page, 'undo');
   ok(JSON.stringify(await youth()) === weekly, 'and undo puts it back', JSON.stringify(await youth()));
   said = await ask(page, 'book club first thursday of every month at 7');
-  ok(/“Book club”/.test(said) && /just the next one/.test(said) && /can’t repeat on the first Thursday/.test(said), 'a repeat it can’t do is said on the card, not guessed', said);
+  ok(/“Book club”/.test(said) && /the first Thursday of every month/.test(said) && !/can’t repeat/.test(said), '"first Thursday of every month" repeats that way', said);
   await last(page).locator('[data-cancel]').click();
   // Two things in one message share a card, one line each.
   await ask(page, 'add english essay due the 15th and math test the 16th');
@@ -115,7 +115,7 @@ const BASE = 'http://localhost:8765/';
   await cal.page.goto(BASE + 'calendar.html'); await cal.page.waitForTimeout(700);
   await cal.page.fill('#quick-add-input', 'Communion first sunday of every month at 10am');
   const shown = await cal.page.locator('#quick-add-preview').innerText();
-  ok(/^Communion · Sun/.test(shown) && /just this one/.test(shown) && /first Sunday of every month/.test(shown), 'quick add says before you add it when it can’t repeat that way', shown);
+  ok(/^Communion · Sun/.test(shown) && !/just this one/.test(shown) && /the first Sunday of every month/.test(shown), 'quick add shows it repeating on the first Sunday', shown);
   await cal.page.fill('#quick-add-input', '');
   const pick = back => cal.page.evaluate(shift => { const d = new Date(); d.setDate(d.getDate() + shift); const label = d.toLocaleDateString(undefined, { dateStyle: 'full' }); document.querySelector(`[aria-label="Show ${label}"]`)?.click(); }, back);
   const rows = () => cal.page.locator('.agenda-item strong').allTextContents();
