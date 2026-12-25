@@ -1162,7 +1162,9 @@ test('Meridian: events said plainly, with no “add”, become events to confirm
 test('Meridian: talking isn’t turned into events', async () => {
   usedApp();
   const ask = await meridian();
-  for (const said of ['I failed my chem test on Friday', 'I’m nervous about the test tomorrow', 'What is a mole?', 'Friday was awful', 'can you help me study for friday', 'I can’t wait for friday', 'My grandma has cancer', 'thanks', 'why is the sky blue', 'how do i study for a test', 'how do i focus better', 'show me a quick workout', 'I love basketball', 'tell me about Moses', 'I did great today and I want to talk about it', 'where is France', 'write an essay about dogs due friday', 'my friend is moving away saturday and i feel sad']) assert.equal(ask(said), null, said);
+  for (const said of ['I failed my chem test on Friday', 'I’m nervous about the test tomorrow', 'What is a mole?', 'Friday was awful', 'can you help me study for friday', 'I can’t wait for friday', 'My grandma has cancer', 'why is the sky blue', 'how do i study for a test', 'how do i focus better', 'show me a quick workout', 'I love basketball', 'tell me about Moses', 'I did great today and I want to talk about it', 'where is France', 'write an essay about dogs due friday', 'my friend is moving away saturday and i feel sad']) assert.equal(ask(said), null, said);
+  // "Thanks" with the AI off gets a short reply, never an event.
+  assert.equal(ask('thanks')?.kind || 'show', 'show');
 });
 
 test('Meridian: repeats, time ranges and far dates are read right', async () => {
@@ -2367,4 +2369,28 @@ test('Meridian in Spanish, French and Portuguese, without the AI', async () => {
   for (const said of ['remind me to call mom tomorrow at 8', 'Chem test friday at 8', 'what is the mitochondria', 'add church to my calendar sunday']) assert.equal(languageOf(said), '', said);
   const { isCrisis } = await import(new URL('js/crisis.js', root));
   for (const said of ['quiero morir', 'me quiero matar', 'je veux mourir', 'quero morrer']) assert.ok(isCrisis(said), said);
+});
+
+test('Meridian: more plain talk without the AI', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root));
+  const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const NOW = new Date(2027, 2, 10, 15, 5);
+  const R = { frequency: 'none', interval: 1, days: [], until: '' };
+  const state = normalized({ onboarding: { completed: true, skipped: true, startedAt: 1 }, focusTasks: [{ id: 't', title: 'Buy poster board', done: false }], habitDefinitions: [{ id: 'h1', title: 'Pray', schedule: { type: 'daily', days: [], target: 3 }, archived: false, order: 0 }], goals: [{ id: 'g', title: 'Read 12 books', done: false, date: '2027-01-01', dueDate: '', target: 12, unit: 'books', log: [], steps: [] }],
+    calendarEvents: [{ id: 'a', title: 'Dentist', date: '2027-03-11', time: '16:30', type: 'custom', recurrence: R }, { id: 'b', title: 'Soccer practice', date: '2027-03-09', time: '17:00', type: 'workout', recurrence: { frequency: 'weekly', interval: 1, days: ['TU', 'TH'], until: '' } }] });
+  const ask = said => { const r = parseCommand(said, NOW) || understand(said, NOW, { state }); return r ? (r.summary || r.text) : ''; };
+  assert.match(ask("what's on my to do list"), /Buy poster board/);
+  assert.match(ask('what goals do i have'), /Read 12 books/);
+  assert.match(ask('how am i doing on my goals'), /Read 12 books/);
+  assert.match(ask("what's my streak"), /streak/i);
+  assert.match(ask('what are my habits'), /Pray/);
+  assert.match(ask("what's my water today"), /of 8 glasses/);
+  assert.match(ask('what should i do today'), /Daily Three left/);
+  assert.match(ask('checked off pray'), /Check off your habit “Pray”/);
+  assert.match(ask('just prayed'), /Check off your habit “Pray”/);
+  assert.match(ask('can u remind me to take my meds at 9pm every day'), /“Take my meds” every day at 9:00\sPM/);
+  assert.match(ask('remind me 2 call grandpa sunday'), /“Call grandpa” on Sunday/);
+  assert.match(ask('set a reminder for 8 tonight to text jess'), /“Text jess” on Wednesday, Mar 10 at 8:00\sPM/);
+  assert.match(ask('got a dentist appt thursday at 4:30'), /“Dentist appt”/);
+  assert.match(ask('i finished my essay'), /finishing your essay/);
 });

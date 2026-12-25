@@ -146,6 +146,14 @@ function ringProposal(event, now) {
 function remindBefore(said, now) {
   const first = /^(?:(half an?|the|an?|one|two|three|four|five|\d{1,3})\s+)?(min(?:ute)?|hour|hr|day|night|evening|week)s?\s+before\s+(.+)$/i.exec(said);
   const last = first ? null : /^(?:about\s+|for\s+|of\s+)?(.+?)\s+(half an?|the|an?|one|two|three|four|five|\d{1,3})\s+(min(?:ute)?|hour|hr|day|night|evening|week)s?\s+before(?:hand)?$/i.exec(said);
+  // "Remind me before practice to grab water", "remind me to grab water before practice": 30 minutes before.
+  const plain = first || last ? null : /^(?:right\s+|just\s+)?before\s+(?:my\s+|the\s+|our\s+)?(.+?)\s+to\s+(.+)$/i.exec(said) || /^(?:to\s+)?(.+?)\s+(?:right\s+|just\s+)?before\s+(?:my\s+|the\s+|our\s+)?(.+)$/i.exec(said);
+  if (plain) {
+    const [name, todo] = /^(?:right\s+|just\s+)?before\b/i.test(said) ? [plain[1], plain[2]] : [plain[2], plain[1]];
+    const event = findEvent(tidy(name), getState(), now);
+    if (!event || readWhen(name, now).date) return null;
+    return remindBefore(`30 minutes before ${tidy(name)} to ${todo}`, now);
+  }
   if (!first && !last) return null;
   const [howMany, unit, name] = first ? [first[1], first[2], first[3]] : [last[2], last[3], last[1]];
   let wanted = tidy(name).replace(/^(?:my|the|our)\s+/i, '');
@@ -378,7 +386,11 @@ export function parseCommand(input, now = new Date()) {
   // Phone keyboards type curly quotes (haven’t); treat them like straight ones.
   const typed = input.trim().replace(/[^\S\n]+/g, ' ').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[A-Za-z]{3,10}/g, word => SLIPS[word.toLowerCase()] || word);
   // "Don't let me forget to…" and "text grandma at 5" (which the app can't do itself) are reminders.
-  const asked = typed.replace(/^(?:please\s+)?(?:add|make|create|set)\s+(?:me\s+)?(?:a|another)\s+reminder\s+(to|for|about|that)\s+/i, (all, word) => `remind me ${/^(?:for|that)$/i.test(word) ? 'about' : word} `)
+  const asked = typed
+    // "Set a reminder for 8 tonight to text Jess" → "remind me to text Jess 8 tonight"; "remind me 2 call grandpa".
+    .replace(/^(?:please\s+)?(?:set|make|add)\s+(?:me\s+)?(?:a|an)\s+reminder\s+(?:for|at)\s+(.+?)\s+to\s+(.+)$/i, (all, when, what) => `remind me to ${what} ${/^\d/.test(when) ? `at ${when}` : when}`)
+    .replace(/^(remind me)\s+2\s+(?=[a-z])/i, '$1 to ')
+    .replace(/^(?:please\s+)?(?:add|make|create|set)\s+(?:me\s+)?(?:a|another)\s+reminder\s+(to|for|about|that)\s+/i, (all, word) => `remind me ${/^(?:for|that)$/i.test(word) ? 'about' : word} `)
     .replace(/^(?:please\s+)?(?:ping|notify|alert|nudge|buzz)\s+me\s+/i, 'remind me ')
     // "I'm done with the project" says the same as "I finished the project".
     .replace(/^(?:(?:i'm|im|i am)\s+)?(?:all\s+)?(?:done|finished)\s+(?:with\s+)(?=\S)/i, 'I finished ')
@@ -425,7 +437,7 @@ export function parseCommand(input, now = new Date()) {
   if (off && !/\b(goal|habit|note|account|chat|history|everything|all)\b/i.test(off[2])) {
     const week = /\b(this|next)\s+week\b/i.exec(off[2]);
     const named = readWhen(week ? off[2].replace(week[0], ' ') : off[2], now);
-    const event = findEvent(tidy(named.rest), getState(), now, named.date ? key(named.date) : '');
+    const event = findEvent(tidy(named.rest), getState(), now, named.date ? key(named.date) : '') || findEvent(tidy(named.rest).replace(/\s+(?:thing|stuff|event|appointment|appt|one)$/i, ''), getState(), now, named.date ? key(named.date) : '');
     if (called && !event && /^(?:school|class(?:es)?|work)$/i.test(tidy(named.rest)) && named.date) return eventProposal({ ...parseQuickAdd(off[2], now), title: `No ${tidy(named.rest).toLowerCase()}`, date: parseDay(off[2], now), type: 'custom', exam: false }, { ring: false });
     if (event && repeats(event) && (named.date || week || called || /^skip$/i.test(off[1] || ''))) {
       // "This week" is what's left of it; "next week" is Sunday to Saturday after it. "Skip practice" is the next one.
@@ -540,7 +552,7 @@ export function parseCommand(input, now = new Date()) {
     // Still worth celebrating, and saying what was looked for, so it never seems ignored.
     if (/^(?:i\s+)?(?:finished|completed)\b/i.test(text) && wanted.length >= 3 && !/^(?:it|that|this|them|everything)$/.test(wanted)) return {
       kind: 'show',
-      text: `Nice work finishing ${wanted}! I didn’t find a goal or habit called “${wanted}”, so nothing was changed. Want to track it? Try “Add ${wanted} to my goals”.`,
+      text: `Nice work finishing ${new RegExp(`\\bmy\\s+${wanted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(text) ? 'your ' : ''}${wanted}! I didn’t find a goal or habit called “${wanted}”, so nothing was changed. Want to track it? Try “Add ${wanted} to my goals”.`,
       links: [{ label: 'Open goals', href: 'future.html' }]
     };
   }
