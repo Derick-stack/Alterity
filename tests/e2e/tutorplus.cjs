@@ -257,7 +257,7 @@ async function pick(page, right) {
   const stream = (route, body) => route.fulfill({ status: 200, contentType: 'text/plain; charset=utf-8', body: body.mode === 'tutor' ? 'Use $n = \\frac{m}{M}$: [[calc: 36 / 18]] mol.\nREMEMBER: Chem test on moles next Friday' : 'Coach reply' });
   ({ ctx, page, calls, inserts, errors } = await setup(browser, { chat: stream, seed: { ...SEED, studyExams: { Chem: '2099-01-09' } } }));
   await page.goto(BASE + 'index.html', { waitUntil: 'networkidle' });
-  ok(await page.locator('[data-chat-photo]').isHidden(), 'photo button hidden in coach mode');
+  ok(/flyer/.test(await page.locator('[data-chat-photo]').getAttribute('aria-label')), 'outside Tutor mode the photo button types up a flyer or label, not schoolwork');
   await page.click('[data-tutor-toggle]');
   ok(await page.locator('[data-chat-photo]').isVisible(), 'photo button shows in tutor mode');
   await page.fill('#chatInput', 'How do I find moles from molar mass?');

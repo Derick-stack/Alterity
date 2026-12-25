@@ -123,7 +123,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
   await p.fill('#nadir textarea', 'I finished my homework');
   await p.keyboard.press('Enter');
   await p.waitForTimeout(400);
-  ok(/Nice work finishing homework/.test(await p.locator('#nadir').innerText()), '“I finished my homework” gets an answer, not silence');
+  ok(/Nice work finishing your homework/.test(await p.locator('#nadir').innerText()), '“I finished my homework” gets an answer, not silence');
 
   // ---------- App lock ----------
   await p.goto(BASE + 'settings.html', { waitUntil: 'networkidle' });
