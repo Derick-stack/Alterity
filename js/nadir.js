@@ -6,7 +6,7 @@ import { $, h, toast } from './ui.js';
 import { richText } from './rich-text.js';
 import { evaluate, resolveCalc } from './calc.js';
 import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
-import { mayNeedHelp, nextDay, parseCommand } from './commands.js';
+import { followUp, mayNeedHelp, nextDay, parseCommand } from './commands.js';
 import { fixTypos, understand } from './meridian-answers.js';
 import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
 import { workoutForDay } from './workout-plan.js';
@@ -559,7 +559,7 @@ export function mountNadir(root) {
     if (item.proposal) {
       // A command Meridian understood: nothing changes until you confirm.
       const status = item.proposal.status;
-      const card = h('div', { class: 'nadir-proposal', 'data-proposal': status || 'pending' }, h('p', { class: 'eyebrow' }, 'Review before it happens'), h('p', {}, item.proposal.summary));
+      const card = h('div', { class: 'nadir-proposal', 'data-proposal': status || 'pending', 'data-pid': item.proposal.id }, h('p', { class: 'eyebrow' }, 'Review before it happens'), h('p', {}, item.proposal.summary));
       if (!status) {
         const pending = proposals.get(item.proposal.id);
         if (!pending) card.append(h('p', { class: 'field-note' }, 'This request expired. Ask again to redo it.'));
@@ -594,6 +594,8 @@ export function mountNadir(root) {
             // A change that can be undone (moving or deleting an event) offers Undo in the toast.
             if (message && typeof message === 'object') {
               const { text: said, undo } = message;
+              // Saved: "make it 7 instead" now changes this event.
+              if (message.eventId && lastEvent?.proposalId === item.proposal.id) lastEvent = { ...lastEvent, proposalId: null, eventId: message.eventId };
               const change = undo ? { summary: pending.summary, undo } : null;
               lastChange = change;
               toast(said, change ? { actionLabel: 'Undo', duration: 7000, onAction: () => { if (lastChange === change) lastChange = null; undo(); toast('Undone.'); } } : {});
@@ -664,6 +666,7 @@ export function mountNadir(root) {
 
   const proposals = new Map();
   let lastChange = null; // what "undo" takes back: the last thing you confirmed here
+  let lastEvent = null; // the last event or reminder proposed here: what "make it 7 instead" changes
   const add = (role, text, itemActions = [], extra = {}) => {
     const item = { role, text, actions: serialize(itemActions), at: Date.now(), ...extra };
     history.push(item);
@@ -686,6 +689,7 @@ export function mountNadir(root) {
     const id = `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     proposals.set(id, command);
     logAction(command.tool || command.kind, command.summary, 'proposed');
+    if (command.followable) lastEvent = { ...command.followable, proposalId: id };
     return { ...extra, proposal: { id, summary: command.summary, confirm: command.confirm, tool: command.tool || command.kind, ...(command.sessions ? { sessions: command.sessions } : {}) }, intro };
   };
 
@@ -712,6 +716,20 @@ export function mountNadir(root) {
       return;
     }
     const ai = mode.dataset.mode === 'ai';
+    // "Make it 7 instead", "actually Thursday", "call it chem review": a change to the last event.
+    const follow = lastEvent ? followUp(text, lastEvent) : null;
+    if (follow) {
+      // The card it replaces can't be confirmed anymore.
+      const old = lastEvent.proposalId && history.find(entry => entry.proposal?.id === lastEvent.proposalId && !entry.proposal.status);
+      if (old) {
+        old.proposal.status = 'cancelled'; old.proposal.result = 'Changed: see below.'; proposals.delete(old.proposal.id); saveHistory(history);
+        log.querySelector(`[data-pid="${CSS.escape(old.proposal.id)}"]`)?.replaceWith(h('p', { class: 'nadir-proposal-result' }, 'Changed: see below.'));
+      }
+      if (follow.kind === 'show') add('assistant', follow.text, follow.links || []);
+      else { const { intro, ...extra } = propose(follow, follow.kind === 'event-change' ? 'Here’s the change. Check it, then confirm.' : 'Here it is with that change. Check it, then confirm.'); add('assistant', intro, [], extra); }
+      setBusy(false);
+      return;
+    }
     const command = !tutorChatOn() ? parseCommand(text) || understand(text, new Date(), { ai })
       : /^(?:please\s+|can you\s+)?(?:remind|schedule|move|reschedule|push|delete|cancel|add\s.*\b(?:calendar|reminder)\b)/i.test(text.trim()) ? parseCommand(text) : null;
     if (command) {

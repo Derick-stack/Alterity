@@ -13,6 +13,7 @@ import { isScheduled } from './habit-utils.js';
 import { clearFocusRun, focusUnderway, readFocusRun, saveFocusRun } from './in-progress.js';
 import { LOG_READERS, reading } from './meridian-logs.js';
 import { PLACES } from './places.js';
+import { freeTime } from './meridian-plan.js';
 import { clearHabitLog, getDayKey, getState, logHabit, update, updateCalendarEvent } from './store.js';
 import { dueCount } from './study.js';
 import { holiday, parseQuickAdd, planStudy, readWhen } from './study-plan.js';
@@ -595,7 +596,7 @@ function findPlace(said) {
   return show(`Here it is: ${where}.`, [to(`Open ${first.label.split(':')[0]}`, first.url), ...(second && second.kind === first.kind ? [to(second.label.split(':')[0], second.url)] : [])]);
 }
 
-const READERS = [clearAll, cantDo, clockNow, reminders, whatsDue, agenda, daysUntil, whenIs, isItOn, shift, nothingToMove, rename, remove, reading, goals, today, ...LOG_READERS, cardio, habitDone, lastLift, focusTimer, study, math, identity, findPlace];
+const READERS = [clearAll, cantDo, clockNow, freeTime, reminders, whatsDue, agenda, daysUntil, whenIs, isItOn, shift, nothingToMove, rename, remove, reading, goals, today, ...LOG_READERS, cardio, habitDone, lastLift, focusTimer, study, math, identity, findPlace];
 // How people start a sentence before getting to it.
 const LEAD_IN = /^(?:(?:yo|hey|hi|hello|ok|okay|so|um+|uh+|well|also|alright|bro|dude|please|pls|plz|meridian|(?:can|could|would|will) you(?: please)?|go ahead and|i need you to)\b[,!.\s]*)+/i;
 /**

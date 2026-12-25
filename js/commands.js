@@ -89,14 +89,15 @@ const pickedDay = ({ vague }) => (vague ? ` That day is my pick for “${vague}�
 /** A card to confirm an event read from a sentence: `parsed` is what parseQuickAdd returns. */
 export function eventProposal(parsed, { remind = false, ring = false, defaulted = '' } = {}) {
   const when = whenAll(parsed);
+  const followable = { parsed, options: { remind, ring } }; // what "make it 7 instead" changes
   const plan = parsed.exam && !remind ? ` It also plans ${WEIGHTS[parsed.weight].offsets.length} study sessions before it.` : '';
   return {
-    kind: 'event', confirm: remind ? 'Set reminder' : 'Add to calendar', href: 'calendar.html',
+    kind: 'event', confirm: remind ? 'Set reminder' : 'Add to calendar', href: 'calendar.html', followable,
     summary: (remind ? `Remind you: “${parsed.title}” ${when}${defaulted}.` : `Add “${parsed.title}” to your calendar ${when}${parsed.time ? '' : ' (all day)'}.${plan}${ring ? ` I’ll remind you ${parsed.time ? 'when it starts' : 'at 9:00 AM that day'}.` : ''}`) + justNext(parsed) + pickedDay(parsed),
     apply() {
       const undo = saveQuickEvent(parsed, { source: 'meridian', ...(remind || ring ? { reminder: true } : {}), ...(remind ? { type: 'custom' } : {}) });
       if (remind || ring) allowReminders();
-      return { text: (remind ? `Reminder set: ${when.replace(/^on /, '')}. You’ll get a notification, even with Alterity closed if you’re signed in and allowed notifications.` : `Added “${parsed.title}” ${when}.`) + justNext(parsed), undo };
+      return { eventId: undo.eventId, text: (remind ? `Reminder set: ${when.replace(/^on /, '')}. You’ll get a notification, even with Alterity closed if you’re signed in and allowed notifications.` : `Added “${parsed.title}” ${when}.`) + justNext(parsed), undo };
     }
   };
 }
@@ -626,3 +627,76 @@ function stripWhen(text, { keepLength = false } = {}) {
     .replace(/^(?:a|an|the|my)\s+/i, '')
     .replace(/\s+(?:for|on|at|by)$/i, ''));
 }
+
+// ---------- Follow-ups: "make it 7 instead", "actually Thursday", "call it chem review", "and remind me" ----------
+const FOLLOW = /^(?:(?:no|nah|nope|wait|oops|sorry|hmm|ok|okay|actually|wait actually)[,.!]?\s+)*(?:(?:can you\s+|could you\s+|please\s+)?(?:make (?:it|that|them)|change (?:it|that)(?:\s+to)?|switch (?:it|that)(?:\s+to)?|move (?:it|that)(?:\s+to)?|do|let'?s do|how about|what about|instead(?: of that)?,?|put (?:it|that) (?:on|at))\s+)?(.+?)(?:\s+instead)?(?:\s+(?:please|pls|then|thanks))?[.!?]*$/i;
+const MARKED = /^(?:no|nah|nope|wait|oops|sorry|hmm|actually|make (?:it|that)|change (?:it|that)|switch (?:it|that)|move (?:it|that)|let'?s do|how about|what about|put (?:it|that))\b|\binstead[.!?]*$/i;
+
+/**
+ * A follow-up to the last event or reminder Meridian proposed or added. `last` is { parsed, options, eventId? }:
+ * with an eventId it was saved, and this changes that event; without, it's a new card to confirm instead.
+ * Returns a proposal, or null when the message isn't a follow-up.
+ */
+export function followUp(input, last, now = new Date()) {
+  if (!last?.parsed) return null;
+  const said = String(input || '').trim().replace(/[\u2018\u2019]/g, "'");
+  if (said.length > 80 || isCrisis(said)) return null;
+  const changes = {};
+  let ring = last.options?.ring || false;
+  // "Call it chem review", "rename it to…"
+  const name = /^(?:(?:actually|no|wait)[,\s]+)?(?:call|name|rename|title)\s+(?:it|that)\s+(?:to\s+)?["“]?(.+?)["”]?[.!]?$/i.exec(said);
+  if (name) changes.title = capital(tidy(name[1])).slice(0, 100);
+  else if (/^(?:and\s+|also\s+|oh and\s+)?(?:remind me(?:\s+(?:too|about it|of it|when it starts))?|set a reminder(?: for it)?|with a reminder)[.!]?$/i.test(said)) { if (last.options?.remind) return null; ring = true; }
+  else {
+    const match = FOLLOW.exec(said);
+    if (!match || !MARKED.test(said) && !/^(?:at|on|for)\s/i.test(said)) return null;
+    let what = match[1].trim();
+    // "make it 7", "7:30", "7pm": a time. ("Make it 3" alone, for a reminder or event, is never a day.)
+    if (/^\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?$/i.test(what)) what = `at ${what}`;
+    const when = readWhen(what, now);
+    const extra = tidy(when.rest).replace(/^(?:it|that|on|at|for|the|instead)$/i, '');
+    if (extra) {
+      // "45 minutes", "an hour": how long it is.
+      const long = /^(?:for\s+)?(\d{1,3}|an?|half an?)\s*(min(?:ute)?s?|hours?|hrs?)$/i.exec(extra);
+      if (!long) return null;
+      const count = /^an?$/i.test(long[1]) ? 1 : /^half/i.test(long[1]) ? 0.5 : Number(long[1]);
+      changes.minutes = Math.round(/^h/i.test(long[2]) ? count * 60 : count);
+    }
+    if (when.time) {
+      // "Make it 7" for something at 7 in the morning keeps the morning; otherwise the usual afternoon/evening guess.
+      const [hour] = when.time.split(':').map(Number);
+      const bare = /^at\s+\d{1,2}(?::\d{2})?$/i.test(what);
+      const morning = last.parsed.time && Number(last.parsed.time.slice(0, 2)) < 12;
+      changes.time = bare && morning && hour >= 12 && hour - 12 >= 1 && hour - 12 <= 11 ? `${String(hour - 12).padStart(2, '0')}:${when.time.slice(3)}` : when.time;
+    }
+    if (when.repeat !== 'none') Object.assign(changes, { repeat: when.repeat, days: when.days, interval: when.interval || 1, ...(when.nth ? { nth: when.nth } : {}) });
+    if (when.date) changes.date = parseDay(what, now) || key(when.date);
+    if (!Object.keys(changes).length) return null;
+  }
+  const parsed = { ...last.parsed, ...changes };
+  delete parsed.vague;
+  if (changes.date && parsed.repeat === 'weekly' && (last.parsed.days || []).length <= 1 && !changes.days) parsed.days = [dayCodes[fromKey(changes.date).getDay()]];
+  if (changes.repeat === 'none') delete parsed.nth;
+  // Not saved yet: a fresh card, with the change in it.
+  if (!last.eventId) return eventProposal(parsed, { remind: last.options?.remind, ring });
+  // Saved already: change that event.
+  const before = getState().calendarEvents.find(event => event.id === last.eventId);
+  if (!before) return { kind: 'show', text: 'I can’t find that event anymore. Tell me the whole thing again, like “Chem study Thursday at 7”.', links: [{ label: 'Open calendar', href: 'calendar.html' }] };
+  const saved = JSON.parse(JSON.stringify(before));
+  const next = {
+    title: parsed.title, date: parsed.date, time: parsed.time || '', ...(parsed.minutes ? { minutes: parsed.minutes } : {}),
+    recurrence: { frequency: parsed.repeat || 'none', interval: parsed.interval || 1, days: parsed.repeat === 'weekly' || parsed.nth ? parsed.days || [] : [], until: parsed.until || '', ...(parsed.nth && parsed.repeat === 'monthly' ? { nth: parsed.nth } : {}) },
+    ...(ring ? { reminder: true } : {}), remindedFor: ''
+  };
+  const what = changes.title ? `Rename “${before.title}” to “${parsed.title}”.` : ring && !before.reminder ? `Remind you about “${before.title}” ${parsed.time ? 'when it starts' : 'at 9:00 AM that day'}.` : `Change “${before.title}” to ${whenAll(parsed).replace(/^on /, '')}.`;
+  return {
+    kind: 'event-change', confirm: ring && !before.reminder && !changes.title ? 'Remind me' : 'Change it', href: 'calendar.html', followable: { parsed, options: { ...last.options, ring }, eventId: before.id },
+    summary: what,
+    apply() {
+      updateCalendarEvent(before.id, next);
+      if (ring) allowReminders();
+      return { eventId: before.id, text: changes.title ? `Renamed to “${parsed.title}”.` : ring && !before.reminder ? 'I’ll remind you.' : `Changed: “${parsed.title}” ${whenAll(parsed)}.`, undo: () => update(state => { const index = state.calendarEvents.findIndex(event => event.id === before.id); if (index >= 0) state.calendarEvents[index] = saved; }) };
+    }
+  };
+}
+

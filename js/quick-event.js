@@ -6,6 +6,7 @@ import { addCalendarEvent, getState, update } from './store.js';
 export function saveQuickEvent(parsed, extra = {}) {
   const state = getState();
   const back = [];
+  let eventId = '';
   if (parsed.exam) {
     // Link to a class when its name is in the text ("Biology quiz" → Biology).
     const classes = [...new Set([...state.studyNotebooks, ...Object.values(state.studyCards).map(card => card.deck).filter(Boolean)])].filter(name => name !== 'General');
@@ -16,11 +17,14 @@ export function saveQuickEvent(parsed, extra = {}) {
   }
   if (parsed.time || !parsed.exam || extra.reminder) {
     const id = `event-${crypto.randomUUID()}`;
+    eventId = id;
     addCalendarEvent({
       id, title: parsed.title, date: parsed.date, time: parsed.time || '', type: parsed.type, minutes: parsed.minutes || undefined,
       recurrence: { frequency: parsed.repeat, interval: parsed.interval || 1, days: parsed.repeat === 'weekly' || parsed.nth ? parsed.days : [], until: parsed.until || '', ...(parsed.nth && parsed.repeat === 'monthly' ? { nth: parsed.nth } : {}) }, reminder: false, remindedFor: '', ...extra
     });
     back.push(draft => { draft.calendarEvents = draft.calendarEvents.filter(event => event.id !== id); });
   }
-  return () => update(draft => back.forEach(step => step(draft)));
+  const undo = () => update(draft => back.forEach(step => step(draft)));
+  undo.eventId = eventId; // so a follow-up ("make it 7 instead") can change this one
+  return undo;
 }

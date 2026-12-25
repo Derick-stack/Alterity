@@ -2282,3 +2282,57 @@ test('dates: vague on purpose ("first week of June", "early next week") picks a 
   const { parseCommand } = await import(new URL('js/commands.js', root));
   assert.match(parseCommand('dentist first week of june', NOW)?.summary || parseCommand('add dentist first week of june', NOW).summary, /my pick for “first week of june”/);
 });
+
+test('Meridian follow-ups: "make it 7 instead", "actually Thursday", "call it…", "and remind me"', async () => {
+  const { parseCommand, followUp } = await import(new URL('js/commands.js', root));
+  const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const NOW = new Date(2027, 2, 10, 10, 0); // Wednesday
+  const ask = said => parseCommand(said, NOW) || understand(said, NOW);
+  const first = ask('chem study tomorrow at 6');
+  const last = first.followable;
+  const seven = followUp('make it 7 instead', last, NOW);
+  assert.match(seven.summary, /“Chem study” to your calendar on Thursday, Mar 11 at 7:00\sPM/);
+  assert.match(followUp('actually friday', last, NOW).summary, /Friday, Mar 12 at 6:00\sPM/);
+  assert.match(followUp('7:30 instead', last, NOW).summary, /7:30\sPM/);
+  assert.match(followUp('how about saturday at 10am', last, NOW).summary, /Saturday, Mar 13 at 10:00\sAM/);
+  assert.match(followUp('make it 45 minutes', last, NOW).summary, /Chem study/);
+  assert.equal(followUp('make it 45 minutes', last, NOW).followable.parsed.minutes, 45);
+  assert.match(followUp('call it chem review', last, NOW).summary, /“Chem review”/);
+  assert.match(followUp('make it every week', last, NOW).summary, /every Thursday at 6:00\sPM/);
+  // A morning stays a morning.
+  const run = ask('run tomorrow at 6am').followable;
+  assert.match(followUp('make it 7', run, NOW).summary, /7:00\sAM/);
+  // Not follow-ups: left alone.
+  for (const said of ['what is 7 times 8', 'thanks!', 'how do I study for chem', 'I want to die', 'tell me about friday']) assert.equal(followUp(said, last, NOW), null, said);
+  // Once saved, a follow-up changes that event (with undo).
+  const applied = first.apply();
+  assert.ok(applied.eventId);
+  const change = followUp('make it 7 instead', { ...last, eventId: applied.eventId }, NOW);
+  assert.equal(change.kind, 'event-change');
+  assert.match(change.summary, /^Change “Chem study” to Thursday, Mar 11 at 7:00\sPM\.$/);
+  const done = change.apply();
+  const saved = store.getState().calendarEvents.find(event => event.id === applied.eventId);
+  assert.equal(saved.time, '19:00');
+  done.undo();
+  assert.equal(store.getState().calendarEvents.find(event => event.id === applied.eventId).time, '18:00');
+  const ring = followUp('and remind me', { ...last, eventId: applied.eventId }, NOW);
+  assert.match(ring.summary, /Remind you about “Chem study” when it starts/);
+  ring.apply();
+  assert.equal(store.getState().calendarEvents.find(event => event.id === applied.eventId).reminder, true);
+});
+
+test('Meridian plans around free time: "I\'m free after 3, when can I study?"', async () => {
+  const { freeTime, freeWindows } = await import(new URL('js/meridian-plan.js', root));
+  const NOW = new Date(2027, 2, 10, 13, 5); // Wednesday, 1:05 pm
+  const recur = { frequency: 'none', interval: 1, days: [], until: '' };
+  const state = { calendarEvents: [{ id: 'a', title: 'Practice', date: '2027-03-10', time: '16:00', minutes: 90, recurrence: recur }, { id: 'b', title: 'Dinner', date: '2027-03-10', time: '19:00', recurrence: recur }], studyExams: { Chemistry: '2027-03-15' }, studyPrefs: { time: '16:00' } };
+  assert.deepEqual(freeWindows(state, new Date(2027, 2, 10), { from: 15 * 60, to: 22 * 60 }), [[900, 960], [1050, 1140], [1200, 1320]]);
+  const plan = freeTime("I'm free after 3, when can I study?", NOW, state);
+  assert.match(plan.summary, /^You’re free today: 3:00\sPM–4:00\sPM, 5:30\sPM–7:00\sPM, after 8:00\sPM\. Add “Chemistry study” at 3:00\sPM for 60 minutes\?/);
+  assert.equal(plan.followable.parsed.time, '15:00');
+  assert.match(freeTime('I\'m free from 3 to 6, when should I study for chem', NOW, state).summary, /“Chem study” at 3:00\sPM/);
+  assert.match(freeTime('find me 30 minutes to work out', NOW, state).summary, /“Workout” at 3:00\sPM for 30 minutes/);
+  assert.match(freeTime('find me an hour to study tomorrow', NOW, state).summary, /tomorrow: from 3:00\sPM on/);
+  assert.match(freeTime('when am I free today?', NOW, state).text, /1:15\sPM–4:00\sPM.*\nBusy: 4:00\sPM Practice, 7:00\sPM Dinner/s);
+  assert.equal(freeTime('what is free will', NOW, state), null);
+});
