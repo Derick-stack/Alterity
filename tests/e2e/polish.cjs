@@ -69,7 +69,7 @@ const touch = (page, points, selector) => page.evaluate(([points, selector]) => 
   // Interruptible menu: More opens the drawer; tapping again mid-slide reverses it.
   const moreButton = p.locator('.tabbar button.tab-link');
   await moreButton.click(); await p.waitForTimeout(90);
-  await p.locator('.drawer-scrim').click({ force: true });
+  await p.mouse.click(375, 320); // beside the menu: in the middle, the menu itself may already be under the finger
   ok(!(await p.evaluate(() => document.documentElement.classList.contains('drawer-open'))), 'closing the menu mid-way reverses it');
   await p.waitForTimeout(550);
   ok((await p.locator('#side-drawer').boundingBox()).x < -100, 'and it finishes closed');

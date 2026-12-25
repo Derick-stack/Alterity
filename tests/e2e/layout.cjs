@@ -111,6 +111,34 @@ const SIZES = [['a phone in Safari', 390, 664], ['a small phone in Safari', 375,
     await ctx.close();
   }
 
+  // Small things that look broken: numbers under their labels, a fold arrow on a line of its own, a label with no
+  // number, a box behind the tab bar on slower phones, and an example cut off in its field.
+  {
+    const { ctx, page } = await open(390, 844, require('../filled-state.cjs')());
+    await go(page, 'progress.html');
+    const stats = await page.evaluate(() => [...document.querySelectorAll('.hero .stats > span:not([hidden])')].map(tile => { const [number, label] = [tile.querySelector('b').getBoundingClientRect(), tile.querySelector('span').getBoundingClientRect()]; return { apart: label.top - number.bottom, border: getComputedStyle(tile.querySelector('span')).borderTopWidth }; }));
+    ok(stats.length === 2 && stats.every(tile => tile.apart >= -1 && tile.border === '0px'), 'the numbers on Progress stand clear of their labels', JSON.stringify(stats));
+    await go(page, 'habits.html');
+    const fold = await page.locator('#habit-add > summary').boundingBox();
+    ok(fold.height <= 48, '“Add a habit” is one line, arrow included', `${Math.round(fold.height)}px tall`);
+    await go(page, 'workouts.html');
+    const week = await page.locator('.week-summary').innerText();
+    ok(/7 training days/.test(week) && !/min per session/.test(week), 'the week summary has no label without a number', week);
+    await go(page, 'calendar.html');
+    const example = await page.evaluate(() => { const field = document.querySelector('#quick-add-input'); const canvas = document.createElement('canvas').getContext('2d'); const style = getComputedStyle(field); canvas.font = `${style.fontSize} ${style.fontFamily}`; return { text: canvas.measureText(field.placeholder).width, room: field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight), words: field.placeholder }; });
+    ok(example.text <= example.room, 'the calendar’s example fits its field', JSON.stringify(example));
+    await ctx.close();
+    for (const mode of ['dark', 'light']) {
+      const slow = await open(390, 844, { ...guest, light: mode === 'light', appPrefs: { mode } });
+      await slow.ctx.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 2 }));
+      await go(slow.page, 'habits.html');
+      const bar = await slow.page.evaluate(() => ({ lite: document.documentElement.classList.contains('lite-glass'), behind: getComputedStyle(document.querySelector('.dock')).backgroundColor, bar: getComputedStyle(document.querySelector('.tabbar')).backgroundColor, search: getComputedStyle(document.querySelector('.dock-search')).backgroundColor }));
+      const solid = color => !/^rgba\(.*, 0\)$|transparent|\/ 0?\.\d/.test(color);
+      ok(bar.lite && !solid(bar.behind) && solid(bar.bar) && solid(bar.search), `on a slower phone (${mode}), the tab bar is solid with no box behind it`, JSON.stringify(bar));
+      await slow.ctx.close();
+    }
+  }
+
   // Every heading on every page keeps its words whole.
   for (const width of [360, 390, 430]) {
     const { ctx, page } = await open(width, 800);

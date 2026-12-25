@@ -242,8 +242,7 @@ export const WHATS_NEW = {
     'One streak to watch: full days of your Daily Three.',
     'Reminders show on every page, and can go in your phone’s calendar.',
     'One Journal for reflections, gratitude, prayers and workout notes.',
-    'Search finds every page and setting, typos included. “Future” is now “Goals”.',
-    'Workout plans start with strength or your sport.'
+    'Search finds every page and setting, typos included. Workout plans start with strength or your sport.'
   ]
 };
 function renderWhatsNew() {

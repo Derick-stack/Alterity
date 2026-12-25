@@ -88,14 +88,16 @@ export function eventProposal(parsed, { remind = false, ring = false, defaulted 
 
 /** "Church tomorrow at 10 and then lunch with grandma at 1": one card for both. Every part needs a day or a time of its own. */
 export function severalEvents(text, now = new Date()) {
+  if (readWhen(text, now).days.length > 1) return null; // "practice Monday and Wednesday" is one thing on two days
   const parts = text.split(/\s*(?:,\s*(?:and\s+)?(?:then\s+)?|;\s*|\band\s+(?:then|also)\b|\bthen\b|\band\b)\s*/i).filter(Boolean);
   if (parts.length < 2 || parts.length > 5) return null;
   const events = [];
   for (const part of parts) {
     const when = readWhen(part, now);
-    const title = capital(stripWhen(part.replace(/^(?:(?:i|we)(?:'ve| have)?(?: got)?\s+)(?=\S+)/i, '')));
+    const own = capital(stripWhen(part.replace(/^(?:(?:i|we)(?:'ve| have)?(?: got)?\s+)(?=\S+)/i, '')));
+    const title = !own && events.length ? events.at(-1).title : own; // "practice Friday at 5 and Saturday at 9"
     if ((!when.date && !when.time && when.repeat === 'none') || !/[a-z]{3}/i.test(title) || title.split(' ').length > 7) return null;
-    const read = parseQuickAdd(part, now);
+    const read = parseQuickAdd(own ? part : `${title} ${part}`, now);
     // "Lunch at 1", after "church tomorrow at 10", is that same day.
     const date = when.repeat !== 'none' ? read.date : when.date ? parseDay(part, now) || read.date : events.at(-1)?.date;
     if (!date) return null;
@@ -260,6 +262,14 @@ function moved(text, now) {
   return read && readWhen(match[2], now).date ? eventProposal({ ...read, date: parseDay(match[2], now) || read.date }) : null;
 }
 
+// A second net under the crisis check (js/crisis.js): things people say in a roundabout way when they may not be safe.
+// They get the same caring reply, and are never turned into a goal, an event or a joke.
+const HEAVY = [
+  /\b(?:what(?:'?s| is) the|no|see the|see any) point (?:of|in|to) (?:living|life|being (?:alive|here)|going on|any of it|anything)\b/, /\b(?:nobody|no ?one|none of you|everyone|they|people) (?:would|will|wouldn'?t|won'?t) (?:even )?(?:care|notice|miss me|be better off)\b.*\b(?:gone|dead|died|disappeared|left|without me|here)\b/, /\bbetter off without me\b/,
+  /\b(?:want|wish|wanna|like) (?:to |i could )?(?:just )?(?:disappear|vanish|stop existing|not exist|never wake up)\b/, /\bdisappear forever\b/, /\b(?:don'?t|do not) (?:want|wanna) (?:to )?wake up(?: (?:anymore|any more|again|tomorrow|ever))?\s*[.!]*$/, /\b(?:tired|sick) of (?:living|life|being alive|existing)\b/, /\bhate (?:my life|myself|being alive)\b/, /\bcan'?t (?:do|take) (?:this|it) any ?more\b/, /\bgive up on life\b/
+];
+export const mayNeedHelp = text => { const said = String(text || '').toLowerCase().replace(/[\u2018\u2019]/g, "'"); return HEAVY.some(pattern => pattern.test(said)); };
+
 const unfinishedGoals = (state = getState()) => (state.goals || []).filter(goal => !goal.done);
 
 // Slips that aren't words of their own, so they're safe to put right anywhere.
@@ -282,13 +292,13 @@ export function parseCommand(input, now = new Date()) {
     // "I'm done with the project" says the same as "I finished the project".
     .replace(/^(?:(?:i'm|im|i am)\s+)?(?:all\s+)?(?:done|finished)\s+(?:with\s+)(?=\S)/i, 'I finished ')
     .replace(/^(?:please\s+)?(?:don'?t let me forget|i (?:need|have) to remember|make sure i remember|help me remember)\s+/i, 'remind me ')
-    .replace(/^(?:please\s+)?((?:text|call|email|message|facetime)\s+(?!me\b|it\b)[\w' .]+|send\s+(?:an?\s+)?(?:text|email|message)\s+to\s+[\w' .]+)$/i, (all, what) => { const { date, time, repeat } = readWhen(what, now); return date || time || repeat !== 'none' ? `remind me to ${what}` : all; });
+    .replace(/^(?:please\s+)?((?:text|call|email|message|facetime)\s+(?!me\b|it\b|of\b|for\b|him\b.*\band\b)[\w' .]+|send\s+(?:an?\s+)?(?:text|email|message)\s+to\s+[\w' .]+)$/i, (all, what) => { const { date, time, repeat } = readWhen(what, now); return date || time || repeat !== 'none' ? `remind me to ${what}` : all; });
   // "Add tryouts Friday at 3 and remind me"
   const ring = !/^(?:please\s+)?remind\b/i.test(asked) && REMIND_TOO.test(asked);
   const text = ring ? asked.replace(REMIND_TOO, '') : asked;
   const lower = text.toLowerCase();
   // Never turn a cry for help into a goal or an event (the chat answers these first anyway).
-  if (isCrisis(text)) return null;
+  if (isCrisis(text) || mayNeedHelp(text)) return null;
 
   // Show unfinished goals / projects.
   if (/^(show|list|what are|which are|see)\b.*\b(goals?|projects?)\b/.test(lower) && /(haven'?t|not|un)\s*(yet\s*)?(finish|done|complete)|open|left|unfinished|incomplete|in progress|remaining|all/.test(lower)) {
@@ -312,7 +322,8 @@ export function parseCommand(input, now = new Date()) {
   const shifted = moved(text, now);
   if (shifted) return shifted;
   // One day off: "cancel youth group this week", "no practice friday". Then deleting: "delete chem test", "cancel the dentist".
-  const off = /^(?:please\s+|can you\s+)?(?:(delete|cancel|remove|clear|take off|skip)|no)\s+(?:my\s+|the\s+)?(.+?)(?:\s+(?:from|off|on)\s+(?:my\s+|the\s+)?calendar)?\??$/i.exec(text);
+  const away = /^(?:please\s+|can you\s+)?take\s+(?!(?:an?|the|some|this|next)\s+(?:day|week|time|morning|night)|(?:sun|mon|tues|wednes|thurs|fri|satur)day\b|today\b|tomorrow\b)(?:my\s+|the\s+)?(.+?)\s+off(?:\s+(?:of\s+)?(?:my\s+|the\s+)?calendar)?(?=\s|$)(.*)$/i.exec(text); // "take the science fair off my calendar"
+  const off = away ? [text, 'remove', `${away[1]}${away[2]}`] : /^(?:please\s+|can you\s+)?(?:(delete|cancel|remove|clear|take off|skip)|no)\s+(?:my\s+|the\s+)?(.+?)(?:\s+(?:from|off|on)\s+(?:my\s+|the\s+)?calendar)?\??$/i.exec(text);
   if (off && !/\b(goal|habit|note|account|chat|history|everything|all)\b/i.test(off[2])) {
     const week = /\b(this|next)\s+week\b/i.exec(off[2]);
     const named = readWhen(week ? off[2].replace(week[0], ' ') : off[2], now);
@@ -326,7 +337,7 @@ export function parseCommand(input, now = new Date()) {
     }
     if (event && off[1] && !/^skip$/i.test(off[1])) return deleteProposal(event);
     // Asked to call off something with a day, and it isn't there: say so.
-    if (!event && off[1] && (named.date || week || /\b(?:appointment|practice|game|match|meeting|class|lesson|rehearsal|test|quiz|exam|dentist|doctor|party|church|event|session)\b/i.test(off[2])) && /^(?:delete|cancel|remove|skip)$/i.test(off[1]) && !/\b(?:work ?out|reminders?)\b/i.test(off[2])) return { kind: 'show', text: `I don’t see “${tidy(named.rest).toLowerCase()}” on your calendar${named.date ? ` on ${nice(key(named.date))}` : ''}.`, links: [{ label: 'Open calendar', href: 'calendar.html' }] };
+    if (!event && off[1] && (named.date || week || /\b(?:appointment|practice|game|match|meeting|class|lesson|rehearsal|test|quiz|exam|dentist|doctor|party|church|event|session)\b/i.test(off[2])) && (!away || /\bcalendar\b/i.test(text)) && /^(?:delete|cancel|remove|skip)$/i.test(off[1]) && !/\b(?:work ?out|reminders?)\b/i.test(off[2])) return { kind: 'show', text: `I don’t see “${tidy(named.rest).toLowerCase()}” on your calendar${named.date ? ` on ${nice(key(named.date))}` : ''}.`, links: [{ label: 'Open calendar', href: 'calendar.html' }] };
   }
 
   // Study session.
@@ -359,7 +370,8 @@ export function parseCommand(input, now = new Date()) {
     || /^(?:new goal|add (?:a )?goal|goal|add to (?:my )?goals?)\s*[:\-–]?\s+(.+?)(\s+by\s+.+)?$/i.exec(text);
   if (goal) {
     const title = capital(tidy(goal[1]));
-    const by = goal[2] ? /(by\s+.+)$/i.exec(goal[2])?.[1] : '';
+    // "…to my goals for next month", "…by March": next month is until it ends.
+    const by = goal[2] ? /\bnext month\b/i.test(goal[2]) ? key(new Date(now.getFullYear(), now.getMonth() + 2, 0)) : /\b(?:by|for|before|in)\s+.+$/i.exec(goal[2])?.[0].replace(/^(?:for|before)\s/i, 'by ') : '';
     const dueDate = by ? parseDay(by, now) || '' : '';
     if (!title) return null;
     return {
@@ -402,6 +414,8 @@ export function parseCommand(input, now = new Date()) {
   // "I did my workout" is for the workout log (js/meridian-logs.js).
   if (finished && !/\b(?:work ?out|habits)\b/i.test(finished[1])) {
     const wanted = tidy(finished[1]).toLowerCase().replace(/^(the|my)\s+/, '').replace(/\s+goal$/, '');
+    // One book of "Read 12 books" isn't the whole goal: js/meridian-answers.js adds it to the count.
+    if (/^(?:an? |another |one )?[a-z]+$/.test(wanted) && unfinishedGoals().some(item => item.target > 1 && item.unit && item.unit.toLowerCase().replace(/s$/, '') === wanted.replace(/^(?:an?|another|one) /, ''))) return null;
     const goal = unfinishedGoals().find(item => item.title.toLowerCase() === wanted) || unfinishedGoals().find(item => item.title.toLowerCase().includes(wanted) && wanted.length >= 3);
     if (goal) return {
       kind: 'goal-done',
@@ -439,7 +453,8 @@ export function parseCommand(input, now = new Date()) {
   // "I want to learn guitar", "My goal is to run a 5K by June".
   const want = /^(?:i\s+want\s+to|i'd\s+like\s+to|my\s+(?:new\s+)?goal\s+is\s+to|i\s+wanna)\s+(.+?)(\s+by\s+.+)?$/i.exec(text);
   // Not for questions or talking ("I want to know…", "I want to talk about…"): those go to Meridian.
-  if (want && want[1].split(' ').length <= 10 && !/\?/.test(text) && !/^(?:know|understand|ask|talk|chat|vent|say|tell|see|share|figure|get\s+help|quit|give\s+up|die|hurt|kill)\b/i.test(want[1])) {
+  const soon = want ? readWhen(want[1], now).date : null; // "I want to take tomorrow off" is a plan for one day, not a goal
+  if (want && !(soon && soon - now < 14 * 864e5) && want[1].split(' ').length <= 10 && !/\?/.test(text) && !/^(?:know|understand|ask|talk|chat|vent|say|tell|see|share|figure|get\s+help|quit|give\s+up|die|hurt|kill)\b/i.test(want[1])) {
     const title = capital(tidy(want[1]));
     const dueDate = want[2] ? parseDay(want[2], now) || '' : '';
     return {
@@ -478,7 +493,7 @@ export function parseCommand(input, now = new Date()) {
   const both = event && !ring ? severalEvents(event[1].replace(/\s+(?:to|on|in)\s+(?:my\s+)?calendar\b/i, ''), now) : null;
   if (both) return both;
   // No day yet: ask for it, rather than guessing today.
-  const undated = /^(?:please\s+)?(?:schedule|book)\s+(.+)$|^(?:please\s+)?(?:put|add)\s+(.+?)\s+(?:to|on|in)\s+(?:my\s+|the\s+)?calendar$/i.exec(text);
+  const undated = /^(?:please\s+)?(?:schedule|book(?=\s+(?:me|an?|my|the)\b))\s+(?:me\s+)?(.+)$|^(?:please\s+)?(?:put|add)\s+(.+?)\s+(?:to|on|in)\s+(?:my\s+|the\s+)?calendar$/i.exec(text);
   if (undated && !/^(?:out\s+)?(?:my|the|a)\s+(?:day|week|weekend|morning|evening|night|time|life|month)\b/i.test(undated[1] || undated[2])) {
     const { date, time, repeat } = readWhen(undated[1] || undated[2], now);
     const name = capital(stripWhen(undated[1] || undated[2]));

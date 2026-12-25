@@ -72,7 +72,7 @@ const key = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')
   await page.locator('.nadir-proposal button').first().click();
   s = await state();
   ok(s.calendarEvents.find(e => e.id === 'ev-chem').time === '17:00', 'confirming moves it');
-  await page.click('.toast button:has-text("Undo")');
+  await page.locator('.toast button', { hasText: 'Undo' }).last().click();
   s = await state();
   ok(s.calendarEvents.find(e => e.id === 'ev-chem').time === '16:00', 'Undo moves it back');
   reply = await send('delete chem study');

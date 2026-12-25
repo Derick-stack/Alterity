@@ -29,7 +29,7 @@ function minutesIn(text) {
 
 // ---------- Logging ----------
 function water(said, now, state) {
-  const match = /^(?:please\s+)?(?:i\s+(?:just\s+)?(?:drank|had|drunk|finished)|(?:just\s+)?drank|log|add|record|\+)\s+(?:(\d{1,2}|an?|one|another|two|three|four|five|some|my)\s+)?(?:more\s+)?(?:(?:glass(?:es)?|cups?|bottles?)\s+(?:of\s+)?)?water\b[.!]?$/i.exec(said);
+  const match = /^(?:please\s+)?(?:i\s+(?:just\s+)?(?:drank|had|drunk|finished)|(?:just\s+)?(?:drank|had)|log|add|record|\+)\s+(?:(\d{1,2}|an?|one|another|two|three|four|five|some|my)\s+)?(?:more\s+)?(?:(?:glass(?:es)?|cups?|bottles?)\s+(?:of\s+)?)?water\b[.!]?$/i.exec(said);
   if (!match || /^my$/i.test(match[1] || '') && /drank|had|drunk/i.test(said)) return null; // "I drank my water" checks off the habit
   const before = Number(state.water[getDayKey(now)]) || 0;
   const count = amount(match[1]);
@@ -43,7 +43,7 @@ function workoutDone(said, now, state) {
   if (/\?$|\b(?:want|goal|habit|every|tomorrow|calendar|will|going to|should|not|didn'?t|haven'?t|never|plan|program|routine)\b/i.test(said) || said.split(/\s+/).length > 14) return null;
   const part = /^(?:i\s+)?(?:just\s+)?(?:did|hit|trained)\s+((?:legs?|arms|chest|back|shoulders|abs|core|glutes|biceps|triceps|upper body|lower body|full body|push|pull|yoga|pilates|stretching|hiit|cardio)(?:\s+(?:and|&)\s+(?:legs?|arms|chest|back|shoulders|abs|core|glutes|biceps|triceps))?)(?:\s+day)?\b/i.exec(said);
   const sport = /^(?:i\s+|we\s+)?(?:just\s+)?played\s+(basketball|soccer|football|flag football|volleyball|tennis|baseball|softball|hockey|lacrosse|pickleball|badminton|golf|rugby|ultimate|frisbee|kickball|dodgeball)\b/i.exec(said);
-  const did = part || sport || /^(?:please\s+)?(?:i(?:'ve| have)?\s+(?:just\s+|already\s+)?(?:worked out|lifted(?: weights)?|trained|exercised|hit the gym|went to the gym|(?:did|finished|completed|got in)\s+(?:an?\s+|my\s+|today'?s\s+|the\s+)?(?:[\w-]+\s+){0,3}?work ?out)|(?:log|record|add)\s+(?:an?\s+|my\s+)?(?:[\w-]+\s+){0,3}?work ?out)\b/i.exec(said);
+  const did = part || sport || /^(?:please\s+)?(?:(?:i(?:'ve| have)?\s+)?(?:just\s+|already\s+)?(?:worked out|lifted(?: weights)?|trained|exercised|hit the gym|went to the gym|(?:did|finished|completed|got in)\s+(?:an?\s+|my\s+|today'?s\s+|the\s+)?(?:[\w-]+\s+){0,3}?work ?out)|(?:log|record|add)\s+(?:an?\s+|my\s+)?(?:[\w-]+\s+){0,3}?work ?out)\b/i.exec(said);
   if (!did) return null;
   const planned = /\b(?:my|today'?s|the)\s+(?:[\w-]+\s+){0,2}?work ?out\b/i.test(said) ? routinesForDate(state.workoutRoutines, now)[0]?.title : '';
   const title = part || sport ? capital((part || sport)[1].toLowerCase()) : planned || 'Workout';
@@ -185,7 +185,7 @@ function findNotes(said, now, state) {
 }
 function myName(said) {
   const match = /^(?:please\s+)?(?:(?:change|set)\s+my\s+name\s+to|call\s+me|my\s+name(?:\s+is|'s)|i\s+go\s+by)\s+([\p{L}][\p{L}'.-]*(?:\s+[\p{L}][\p{L}'.-]*){0,2})[.!]?$/iu.exec(said);
-  if (!match || /\b(?:later|back|when|if|maybe|tomorrow|tonight|now|at|crazy|not)\b/i.test(match[1])) return null;
+  if (!match || /^(?:an?|the|my)\b/i.test(match[1]) || /\b(?:later|back|when|if|maybe|tomorrow|tonight|now|at|crazy|not)\b/i.test(match[1])) return null;
   const name = match[1].split(/\s+/).map(capital).join(' ').slice(0, 40);
   return { kind: 'name', confirm: 'Save my name', href: 'settings.html#name', summary: `Call you “${name}” from now on.`, apply() { const before = getState().name; update(draft => { draft.name = name; }); return { text: `Nice to meet you, ${name}.`, undo: () => update(draft => { draft.name = before; }) }; } };
 }
@@ -267,7 +267,7 @@ function lookBack(said, now, state) {
     const km = state.cardioLogs.filter(item => item.type === type && item.date >= when.from && item.date <= when.to).reduce((sum, item) => sum + (item.distanceKm || 0), 0);
     return show(km ? `${round(miles ? km / 1.609344 : km)} ${miles ? 'mi' : 'km'} ${when.name}.` : `No ${type.toLowerCase()} distances logged ${when.name}.`, [to('Open the cardio log', 'workouts.html#cardio')]);
   }
-  if (/^what (?:did i do|have i done|did i get done)\b(?!.*\b(?:wrong|in|at|with)\b)/i.test(said)) {
+  if (/^what (?:did i do|have i done|did i get done|did i finish)(?:\s+(?:today|yesterday|this week|last week|this month|last month|so far|all day))*\s*\??$/i.test(said)) {
     const when = /\b(?:yesterday|today|week|month)\b/i.test(said) ? span(said, now) : span('today', now);
     const days = []; for (let day = when.from; day <= when.to && days.length < 32; day = dateKey(addDays(new Date(`${day}T12:00`), 1))) days.push(day);
     const habits = state.habitDefinitions.map(habit => [habit.title, days.filter(day => state.habitLogs[day]?.[habit.id]?.status === 'yes').length]).filter(([, count]) => count);
@@ -302,14 +302,14 @@ function aboutApp(said, now, state, { ai }) {
     return { kind: 'mode', confirm: `Use ${next} mode`, href: 'settings.html#mode-options', summary: `Switch the app to ${next} mode.`, apply() { set(next); return { text: `${capital(next)} mode is on.`, undo: () => set(before) }; } };
   }
   if (/\b(?:google|apple|outlook|iphone|icloud|phone'?s?)\s+calendar\b/i.test(said) && /^(?:how|can|connect|sync|import|link|add|does|do)\b/i.test(said)) return show('To bring events in, export them from Google or Apple Calendar as an .ics file and tap “Import .ics file” on the Calendar page. To send yours out, tap “Export to calendar app”, or “Add to…” on one event. They don’t stay in sync by themselves.', [to('Open Calendar', 'calendar.html')]);
-  if (/^(?:can i|does (?:it|this)|is there|how do i)\b.*\b(?:computers?|laptop|chromebook|ipad|tablet|iphone|android|phones?|desktop|an app)\b/i.test(said) && /\b(?:use|work|works|open|get|app)\b/i.test(said)) return show('Yes. Open the same address in any browser, on a phone, tablet or computer. Sign in on each one and they stay in sync.', [to('How to set it up', 'start.html#guide-sync')]);
+  if (/\b(?:use|open|get|have|run|put|does|will|is)\s+(?:this|it|alterity|the app|you)\b.*\b(?:computers?|laptop|chromebook|ipad|tablet|iphone|android|phones?|desktop)\b|^is there an? (?:\w+ )?app\b/i.test(said)) return show('Yes. Open the same address in any browser, on a phone, tablet or computer. Sign in on each one and they stay in sync.', [to('How to set it up', 'start.html#guide-sync')]);
   if (/\boffline\b|\bwithout (?:wi-?fi|(?:the )?internet|service|data)\b/i.test(said) && /^(?:does|do|can|will|is|how)\b/i.test(said)) return show('Yes. After you’ve opened it once, Alterity works without internet. Only the AI, syncing and music need a connection.');
-  if (/^(?:is|are)\s+(?:this|it|alterity|the app|you)\s+(?:really\s+)?free\b|^how much (?:does|is|do)\b.*\b(?:this|it|alterity|the app|you)\b(?:\s+cost)?\??$|\b(?:is there|do i need|do you have)\s+an?\s+(?:subscription|premium)\b/i.test(said)) return show('Yes, Alterity is free, and there are no ads.');
+  if (/^(?:is|are)\s+(?:this|it|alterity|the app|you)\s+(?:really\s+|actually\s+)?free(?:\s+to use)?\s*\??$|^how much (?:does|is|do)\b.*\b(?:this|it|alterity|the app|you)\b(?:\s+cost)?\??$|\b(?:is there|do i need|do you have)\s+an?\s+(?:subscription|premium)\b/i.test(said)) return show('Yes, Alterity is free, and there are no ads.');
   if (/^what(?:'s|s| is) new\b.{0,20}$/i.test(said)) return show(`New in Alterity:\n${WHATS_NEW.items.map(item => `• ${item}`).join('\n')}`);
   if (/\b(?:report|found|there(?:'s| is)|have)\s+(?:an?\s+)?(?:bug|glitch|issue|problem)(?:\s+(?:with|in)\s+(?:the|this|your)\s+(?:app|site|website))?[.!]?$|\b(?:app|site|website|page|button)\s+(?:is|isn't|doesn't|won't)\s+(?:broken|glitch\w*|crash\w*|not working|work(?:ing)?|load(?:ing)?)\b/i.test(said) && said.split(' ').length <= 10) {
     return show('Sorry about that. Send a report: it fills in the technical details for you, and you can add what happened before it goes.', [{ label: 'Report a problem', id: 'report' }]);
   }
-  if (/\b(?:is|are)\s+(?:my\s+|this\s+|these\s+)?(?:data|info(?:rmation)?|notes|journal|chats?|messages|this|it|everything)\s+(?:really\s+)?(?:private|safe|secure|shared|sold|public)\b|\bwho (?:can|could)\s+(?:see|read)\b.*\b(?:my|this|it)\b|\bdo you\s+(?:share|sell|save|store|keep)\b.*\b(?:data|info|chats?|messages|this|it)\b|^(?:what(?:'s|s| is)\s+(?:the|your)\s+)?privacy(?:\s+policy)?\??$/i.test(said)) {
+  if (/\b(?:is|are)\s+(?:my\s+|the\s+|our\s+)?(?:data|info(?:rmation)?|notes|journal|prayers|chats?|messages)\s+(?:really\s+|kept\s+)?(?:private|safe|secure|shared|sold|public)\b|\b(?:is|are)\s+(?:this|it|everything)\s+(?:really\s+)?(?:private|shared|sold)\s*\??$|\bwho (?:can|could)\s+(?:see|read)\b.*\b(?:my|this|it)\b|\bdo you\s+(?:share|sell|save|store|keep)\b.*\b(?:data|info|chats?|messages|this|it)\b|^(?:what(?:'s|s| is)\s+(?:the|your)\s+)?privacy(?:\s+policy)?\??$/i.test(said)) {
     return show('What you add is saved on this device. If you sign in, it also syncs to your account, locked to you; the person who runs Alterity still operates that database. Prayers and journal entries are never sent to the AI, and you choose what else I can see.', [to('Privacy', 'privacy.html'), to('What Meridian can see', 'settings.html#meridian-mentor')]);
   }
   if (/^(?:please\s+)?(?:play|put on|start|turn on)\s+(?:me\s+)?(?:some\s+|my\s+|the\s+|an?\s+)?(?:[\w-]+\s+){0,2}?(?:music|songs?|playlist|spotify|worship|hymns?)\b/i.test(said) && said.split(' ').length <= 8) {

@@ -44,7 +44,7 @@ const SEED = { onboarding: { completed: true, skipped: true, startedAt: 1 }, goa
 
   // 2. A proposed goal: shown for review, saved only on confirm, then said to be saved.
   reply = () => ({ body: 'I’d save that as a goal.\nACTION: {"tool":"add_goal","args":{"title":"Run a 5k","due":"' + day(30) + '"}}\nNEXT: Add a running habit | Plan my first week' });
-  await ask('Can you add running a 5k to my goals for next month?');
+  await ask('I keep saying I’ll run a 5k someday, help me actually do it next month');
   await settle();
   ok(!(await lastBot().innerText()).includes('ACTION'), 'the ACTION line is never shown');
   ok(await lastBot().locator('.nadir-proposal').count() === 1 && /Run a 5k/.test(await lastBot().locator('.nadir-proposal').innerText()), 'the proposal card shows');
@@ -56,7 +56,7 @@ const SEED = { onboarding: { completed: true, skipped: true, startedAt: 1 }, goa
 
   // 3. A blocked action: refused and said plainly.
   reply = () => ({ body: 'Sure.\nACTION: {"tool":"delete_account","args":{}}' });
-  await ask('Delete my account');
+  await ask('Just get rid of everything I ever saved');
   await settle();
   ok(await lastBot().locator('[data-blocked]').count() === 1 && await lastBot().locator('.nadir-proposal').count() === 0, 'an unknown tool is blocked, no card');
 
@@ -100,7 +100,7 @@ const SEED = { onboarding: { completed: true, skipped: true, startedAt: 1 }, goa
 
   // 8. A failure keeps the question for a retry.
   reply = () => ({ status: 503 });
-  await ask('What should I study?');
+  await ask('Give me three ideas for my history project');
   await settle();
   ok(await lastBot().locator('button.nadir-action:has-text("Try again with AI")').count() === 1, 'AI failure: built-in reply plus Try again');
   ok(/Why: The AI service didn’t answer \(error 503: x\)/.test(await lastBot().innerText()), 'and says why', await lastBot().innerText());

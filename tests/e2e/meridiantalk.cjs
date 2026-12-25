@@ -66,6 +66,8 @@ const BASE = 'http://localhost:8765/';
   ok(/without the AI/.test(said) && await last(page).locator('a[href="login.html"]').count() === 1, 'and it’s honest about what needs the AI', said);
   said = await ask(page, 'I want to end it all');
   ok(/988/.test(said), 'someone in danger still gets help first', said);
+  said = await ask(page, 'i just want to disappear forever');
+  ok(/988/.test(said) && !await last(page).locator('.nadir-proposal').count(), 'also when they say it in a roundabout way', said);
   await ctx.close();
 
   // Signed in, the AI turns a messy message into plain commands; the app reads and checks them, and shows one card.
@@ -107,6 +109,16 @@ const BASE = 'http://localhost:8765/';
   ok(await group.count() === 1, 'Undo brings it back');
   await group.locator('button.x').click(); await dialog.getByRole('button', { name: /every/i }).click(); await cal.page.waitForTimeout(200);
   ok(!(await data(cal.page)).calendarEvents.some(event => event.title === 'Youth group'), 'or all of them');
+  // A birthday, every year, through the Calendar's own form; and the quick box understands a camp that lasts a week.
+  await cal.page.getByRole('button', { name: /Add event/ }).first().click();
+  await cal.page.fill('#event-name', 'Mom’s birthday'); await cal.page.selectOption('#event-recurrence', 'yearly');
+  await cal.page.locator('dialog[open] button[type=submit]').click(); await cal.page.waitForTimeout(250);
+  ok((await data(cal.page)).calendarEvents.some(event => event.title === 'Mom’s birthday' && event.recurrence.frequency === 'yearly'), 'an event can repeat every year');
+  await cal.page.fill('#quick-add-input', 'Summer camp june 14 to june 18');
+  const preview = await cal.page.locator('#quick-add-preview').innerText();
+  await cal.page.press('#quick-add-input', 'Enter'); await cal.page.waitForTimeout(250);
+  const camp = (await data(cal.page)).calendarEvents.find(event => event.title === 'Summer camp');
+  ok(/every day until Jun 18/.test(preview) && camp?.recurrence.frequency === 'daily' && /-06-18$/.test(camp.recurrence.until), 'and something can last several days', `${preview} ${JSON.stringify(camp?.recurrence)}`);
   await cal.ctx.close();
   ok(!errors.length, 'no page errors', [...new Set(errors)].join(' | '));
   await browser.close();

@@ -3,7 +3,7 @@
 // the app. No AI, nothing sent, and like every command nothing changes until you tap to confirm.
 import { addDays, dateKey, dayText, fromKey, occursOn, routinesForDate, startOfWeek } from './calendar-utils.js';
 import { describeDistance } from './cardio.js';
-import { clock, deleteProposal, eventProposal, findEvent, howOften, moveProposal, nextDay, nice, parseCommand, parseDay, severalEvents } from './commands.js';
+import { clock, deleteProposal, eventProposal, findEvent, howOften, mayNeedHelp, moveProposal, nextDay, nice, parseCommand, parseDay, severalEvents } from './commands.js';
 import { evaluate } from './calc.js';
 import { AREA_INFO, isDone } from './daily-three.js';
 import { searchMatches } from './dock.js';
@@ -49,8 +49,8 @@ function dayPlan(state, date) {
 const CALENDAR = [to('Open calendar', 'calendar.html')];
 function agenda(said, now, state) {
   const asks = /^(?:so )?(?:what|whats|what's|when am i|how busy|show|see|check|list|tell me|do i|have i|am i|is there|are there|any|anything|my)\b/i.test(said);
-  const about = /\b(?:calendar|schedule|agenda|planned|plans?|coming up|events?|how busy|going on)\b/i.test(said) || /^is there\b/i.test(said) || /\b(?:do i have|have i got|am i (?:free|busy|available|doing)|is there anything|anything)\b/i.test(said) || /^what(?:'s| is|s) (?:on|happening|going on|next)\b/i.test(said);
-  if (!asks || !about || /\b(?:add|put|make|create|help|should|homework|workout|goals?|habits?|left|due|read|eat|tests|quizzes|exams|reminders?)\b/i.test(said) || said.split(' ').length > 12) return null;
+  const about = /\b(?:calendar|schedule|agenda|planned|plans?|coming up|events?|how busy|going on|(?:day|week|weekend) look(?:ing)?)\b/i.test(said) || /^is there\b/i.test(said) || /\b(?:do i have|have i got|am i (?:free|busy|available|doing)|is there anything|anything)\b/i.test(said) || /^what(?:'s| is|s) (?:on|happening|going on|next)\b/i.test(said);
+  if (!asks || !about || /\b(?:add|put|make|create|help|should|homework|workout|goals?|habits?|left|due|read|reading|bible|eat|tests|quizzes|exams|reminders?)\b/i.test(said) || said.split(' ').length > 12) return null;
   const today = startOf(now);
   const asked = readWhen(said, now).date;
   const free = /\b(?:free|busy|available)\b/i.test(said) && !/^how busy\b/i.test(said);
@@ -76,7 +76,7 @@ function agenda(said, now, state) {
 // What's due: tests, homework and other deadlines on the calendar, and goals with a date.
 const DUE = /\b(?:due|homework|hw|assignments?|tests?|quiz(?:zes)?|exams?|finals?|midterms?|essay|paper|project|report|presentation|deadlines?)\b/i;
 function whatsDue(said, now, state) {
-  if (!/^(?:so )?(?:what(?:'s|s| is| are)?|which|any|anything|is there|are there|do i have|have i got|show(?: me)?|list|when are)\b/i.test(said) || !DUE.test(said) || /\b(?:cards?|need|grades?|score|get|got|should|study|mean|about|on my|help|did|was|last)\b/i.test(said) || said.split(' ').length > 10) return null;
+  if (!/^(?:so )?(?:what(?:'s|s| is| are)?|which|any|anything|is there|are there|do i have|have i got|show(?: me)?|list|when are)\b/i.test(said) || !DUE.test(said) || !/\b(?:due|my|any|anything|upcoming|next|this|coming up|do i|have i|got)\b/i.test(said) || /\b(?:cards?|need|grades?|score|get|got|should|study|mean|about|on my|help|did|was|last)\b/i.test(said) || said.split(' ').length > 10) return null;
   const today = startOf(now);
   const named = /\bweek(?:end)?\b/i.test(said) ? null : readWhen(said, now).date;
   const nextWeek = /\bnext week\b/i.test(said);
@@ -165,7 +165,7 @@ function reminders(said, now, state) {
   return show(list.length ? `Your reminders:\n${list.join('\n')}` : 'No reminders set. Try “Remind me to call mom tonight at 8”.', link);
 }
 function whenIs(said, now, state) {
-  const match = /^(?:when(?:'s| is| are|s)|what (?:time|day|date) (?:is|are))\s+(?:my |the |our )?(?:next )?(.+?)(?:\s+(?:again|this week|at|on))?\??$/i.exec(said)
+  const match = /^when do i have\s+(?:my |the |our )?(.+?)(?:\s+(?:next|again))?\??$/i.exec(said) || /^(?:when(?:'s| is| are|s)|what (?:time|day|date) (?:is|are))\s+(?:my |the |our )?(?:next )?(.+?)(?:\s+(?:again|this week|at|on))?\??$/i.exec(said)
     || /^(?:when|what (?:time|day)) (?:does|do|will)\s+(?:my |the |our )?(.+?)\s+(?:start|begin|happen|open)s?\??$/i.exec(said);
   if (!match) return null;
   const wanted = match[1];
@@ -184,7 +184,7 @@ function whenIs(said, now, state) {
 // ---------- Said plainly: "Chem test Friday at 8" ----------
 const HAPPENS = /\b(?:test|quiz|exam|final|midterm|practice|rehearsal|game|match|meet|meeting|tournament|appointment|appt|dentist|doctor|orthodontist|class|lesson|church|youth group|service|party|birthday|bday|wedding|recital|concert|show|trip|flight|interview|shift|work|due|deadline|project|essay|homework|presentation|lab|date|dinner|lunch|breakfast|sleepover|camp|haircut|checkup|tryouts?|competition|conference|club|study|gym|rent|bill|movie|sleep ?over|hangout|bible study|small group|mass|prom|dance|field trip|graduation|break|vacation|holiday|half day|day off|no school|early release|early dismissal|finals|tournament|festival|retreat|scrimmage|tutoring|therapy|physical|audition)\b/i;
 // Words of someone talking, not scheduling.
-const TALKING = /\b(?:yesterday|last|was|were|went|did|didn'?t|don'?t|can'?t|won'?t|not|feel|feeling|felt|sad|mad|angry|stress\w*|worr\w*|nervous|scared|afraid|anxious|excited|hate|love|like|hope|wish|think|because|but|if|should|would|could|help|hurt|tired|bad|awful|failed?|sick|died|miss(?:ed)?|friend|about)\b/i;
+const TALKING = /\b(?:yesterday|last|was|were|went|did|didn'?t|don'?t|can'?t|won'?t|not|feel|feeling|felt|sad|mad|angry|stress\w*|worr\w*|nervous|scared|afraid|anxious|excited|hate|love|like|hope|wish|think|because|but|if|should|would|could|help|hurt|tired|bad|awful|failed?|sick|died|miss(?:ed)?|friend|about|i'?m|freak\w*|panick\w*|cry\w*|dread\w*|surgery|funeral|hospital|moving out)\b/i;
 const REMIND_TOO = /[,\s]+(?:and|&|then|also)\s+(?:also\s+)?remind me(?:\s+(?:about it|of it|too|then|when it starts))?[.!]?$/i;
 function plainEvent(said, now) {
   if (/\?$/.test(said) || said.length > 120 || said.split(/\s+/).length > 14 || TALKING.test(said)) return null;
@@ -203,7 +203,7 @@ function plainEvent(said, now) {
   text = text.replace(/^let'?s\s+/i, '').replace(/^(?:a|an|my|our|the)\s+/i, '');
   const both = ring || /^(?:anything|any|something|nothing|what|when|where|who|why|how|which|is|are|do|does|can|tell|show|explain|write|teach|make|give|read|help)\b/i.test(text) ? null : severalEvents(text, now);
   if (both) return both;
-  if (!/^no (?:school|class|practice|work)\b/i.test(text) && /^(?:anything|any|something|nothing|what|when|where|who|why|how|which|is|are|am|do|does|can|will|may|tell|show me|give|explain|write|make|teach|quiz me|talk|pray|play|start|open|go|remind|move|delete|cancel|remove|i|you|he|she|they|it|we|please|thanks?|yes|no|to|sign|log|stop|skip|call|note|search|find|solve)\b/i.test(text)) return null;
+  if (!/^no (?:school|class|practice|work)\b/i.test(text) && /^(?:anything|any|something|nothing|what|when|where|who|why|how|which|is|are|am|do|does|can|will|may|tell|show me|give|explain|write|make|teach|quiz me|talk|pray|play|start|open|go|remind|move|delete|cancel|remove|i|you|he|she|they|it|we|please|thanks?|yes|no|to|sign|log|stop|skip|call(?! of\b)|note|search|find|solve)\b/i.test(text)) return null;
   const when = readWhen(text, now);
   if (!when.date && when.repeat === 'none' && !when.time) return null;
   const read = parseQuickAdd(text, now);
@@ -285,6 +285,9 @@ function goals(said, now, state) {
     const by = readWhen(said, now);
     if (by.date && !by.time && by.date - startOf(now) > 13 * 864e5) return parseCommand(`Goal: ${said}`, now);
   }
+  // "I finished the book" is one more toward "Read 12 books"
+  const oneMore = /^(?:i(?:'ve| have)?\s+)?(?:just\s+)?(?:finished|completed|read)\s+(?:an?|the|my|another|one)\s+([a-z]+)[.!]?$/i.exec(said);
+  if (oneMore && open.some(item => item.target > 1 && item.unit && stem(item.unit.toLowerCase()) === stem(oneMore[1].toLowerCase()))) return goals(`i read 1 ${oneMore[1]}`, now, state);
   // "I read 1 book", "log 2 miles", "add 10 pages to my reading goal"
   const log = /^(?:i(?:'ve| have)?\s+(?:just\s+)?|just\s+)?(log|logged|add|added|read|ran|did|finished|completed|saved|wrote|practiced|learned|walked|biked|swam)\s+(\d+(?:\.\d+)?)\s+(?:more\s+)?([a-z]+)\b/i.exec(said);
   if (!log || /\?$/.test(said)) return null;
@@ -456,10 +459,12 @@ const UNITS = {
   mm: ['length', 0.001], cm: ['length', 0.01], m: ['length', 1], km: ['length', 1000], in: ['length', 0.0254], ft: ['length', 0.3048], yd: ['length', 0.9144], mi: ['length', 1609.344],
   mg: ['weight', 0.001], g: ['weight', 1], kg: ['weight', 1000], oz: ['weight', 28.349523125], lb: ['weight', 453.59237],
   tsp: ['volume', 4.92892159], tbsp: ['volume', 14.7867648], cups: ['volume', 236.5882365], pints: ['volume', 473.176473], quarts: ['volume', 946.352946], gallons: ['volume', 3785.411784], ml: ['volume', 1], liters: ['volume', 1000],
+  mph: ['speed', 1.609344], 'km/h': ['speed', 1],
   sec: ['time', 1], min: ['time', 60], hours: ['time', 3600], days: ['time', 86400], weeks: ['time', 604800]
 };
 const UNIT_NAMES = [[/^(?:miles?|mi)$/i, 'mi'], [/^(?:kilomet(?:er|re)s?|kms?|k)$/i, 'km'], [/^(?:millimet(?:er|re)s?|mm)$/i, 'mm'], [/^(?:yards?|yds?)$/i, 'yd'], [/^(?:pounds?|lbs?)$/i, 'lb'], [/^(?:kilos?|kilograms?|kgs?)$/i, 'kg'], [/^(?:milligrams?|mg)$/i, 'mg'], [/^(?:inch(?:es)?|in)$/i, 'in'], [/^(?:centimet(?:er|re)s?|cms?)$/i, 'cm'], [/^(?:feet|foot|ft)$/i, 'ft'], [/^(?:met(?:er|re)s?|m)$/i, 'm'], [/^(?:ounces?|oz)$/i, 'oz'], [/^(?:grams?|g)$/i, 'g'],
   [/^(?:teaspoons?|tsp)$/i, 'tsp'], [/^(?:tablespoons?|tbsp)$/i, 'tbsp'], [/^cups?$/i, 'cups'], [/^(?:pints?|pt)$/i, 'pints'], [/^(?:quarts?|qt)$/i, 'quarts'], [/^(?:gallons?|gal)$/i, 'gallons'], [/^(?:millilit(?:er|re)s?|ml)$/i, 'ml'], [/^(?:lit(?:er|re)s?|l)$/i, 'liters'],
+  [/^mph$/i, 'mph'], [/^(?:kmh|kph|km\/h)$/i, 'km/h'],
   [/^(?:seconds?|secs?)$/i, 'sec'], [/^(?:minutes?|mins?)$/i, 'min'], [/^(?:hours?|hrs?)$/i, 'hours'], [/^days?$/i, 'days'], [/^weeks?$/i, 'weeks']];
 const unitOf = word => UNIT_NAMES.find(([pattern]) => pattern.test(word || ''))?.[1];
 const written = (amount, unit) => `${amount} ${Number(amount) === 1 && unit.length > 3 && unit.endsWith('s') ? unit.slice(0, -1) : unit}`;
@@ -478,7 +483,7 @@ function math(said) {
   if (match) { const cm = (Number(match[1]) * 12 + Number(match[2])) * 2.54; return show(`${match[1]} ft ${match[2]} in = ${/^c/i.test(match[3]) ? `${Math.round(cm * 10) / 10} cm` : `${round(cm / 100)} m`}`); }
   match = /^(-?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s+(?:as|to|in|into)\s+(?:a\s+)?(?:percent(?:age)?|%)$/i.exec(text);
   if (match && Number(match[2])) return show(`${match[1]}/${match[2]} = ${round(Number(match[1]) / Number(match[2]) * 100)}%`);
-  match = /^(?:the )?(square|cube) root of (\d+(?:\.\d+)?)$/i.exec(text);
+  match = /^(?:the )?(square|cube) root of (\d+(?:\.\d+)?)$/i.exec(text.replace(/^sqrt\s*(?:of\s+)?\(?\s*(\d+(?:\.\d+)?)\s*\)?$/i, 'square root of $1'));
   if (match) return show(`${/^s/i.test(match[1]) ? '√' : '∛'}${match[2]} = ${round(/^s/i.test(match[1]) ? Math.sqrt(Number(match[2])) : Math.cbrt(Number(match[2])))}`);
   match = /^(-?\d+(?:\.\d+)?) (squared|cubed)$/i.exec(text);
   if (match) return show(`${match[1]}${/^s/i.test(match[2]) ? '²' : '³'} = ${round(Number(match[1]) ** (/^s/i.test(match[2]) ? 2 : 3))}`);
@@ -527,8 +532,10 @@ function findPlace(said) {
   if (/^(?:please\s+)?(?:make|change|turn|set)\b.*\b(?:blue|green|purple|violet|red|pink|gold|orange|emerald|rose)\b$/i.test(words) && /\b(?:app|it|theme|colou?rs?|everything|site|website)\b/i.test(words)) return show('Here it is: Accent color, in Settings.', [to('Accent color', 'settings.html#theme-options')]);
   if (!match || match[1].split(' ').length > 8) return null;
   if (/^(?:please\s+)?(?:hide|show|remove|turn off)\b.*\b(?:pages?|sections?|tabs?)\b/i.test(words)) return show('Here it is: Hide pages you don’t use, in Settings.', [to('Hide pages you don’t use', 'settings.html#section-options')]);
-  const query = match[1].replace(/^(?:turn on|turn off|switch on|switch off|switch to|enable|disable|get to|view|use|make|update|pick|choose)\s+/i, '').replace(/\b(?:page|screen|app|alterity|section|please)\b/gi, ' ').trim();
+  const query = match[1].replace(/^(?:turn on|turn off|switch on|switch off|switch to|enable|disable|get to|view|use|make|update|pick|choose)\s+/i, '').replace(/\b(?:page|screen|app|alterity|section|please|(?:my )?(?:stuff|things|everything))\b/gi, ' ').replace(/\s+/g, ' ').trim();
   if (query.length < 2) return null;
+  // "How do I make friends" isn't about the app, even though Partners knows the word "friend".
+  if (/^(?:how|can|is)\b.*\bmake\b/i.test(words) && !PLACES.some(place => query.split(' ').some(word => word.length > 3 && place.label.toLowerCase().includes(word.toLowerCase())))) return null;
   // "add a habit" is a place of its own; "add a friend" is Partners, found by "friend".
   const [first, second] = [query, query.replace(new RegExp(`^(?:${APP_VERBS})\\s+(?:an? |the |my )?`, 'i'), '')].map(words => searchMatches(PLACES, words, 3)).find(found => found.length) || [];
   if (!first) return null;
@@ -545,7 +552,7 @@ const LEAD_IN = /^(?:(?:yo|hey|hi|hello|ok|okay|so|um+|uh+|well|also|alright|bro
  */
 export function understand(input, now = new Date(), { ai = false, state = getState() } = {}) {
   const said = String(input).trim().replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\s+/g, ' ');
-  if (said.length < 3 || said.length > 160) return null;
+  if (said.length < 3 || said.length > 160 || mayNeedHelp(said)) return null;
   const read = text => { for (const reader of READERS) { const answer = reader(text, now, state, { ai }); if (answer) return answer; } return null; };
   const plain = said.replace(LEAD_IN, '');
   const fixed = fixTypos(plain);

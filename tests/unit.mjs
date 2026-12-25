@@ -1613,6 +1613,7 @@ test('Meridian: several days, two things at once, date ranges, and other everyda
   check('text me a good idea for a project', null, null, { ai: true });
   check('how many people live in texas', null, null, { ai: true });
   assert.equal(wrong.length, 0, `${wrong.length} misread:\n      ${wrong.join('\n      ')}`);
+  assert.match(understand('can you add running a 5k to my goals for next month?', NOW).summary, /“Running a 5k”, due Friday, Apr 30/);
   // Two at once are two events, and one undo.
   const two = parseCommand('add english essay due the 15th and math test the 16th', NOW) || understand('add english essay due the 15th and math test the 16th', NOW);
   const before = store.getState().calendarEvents.length;
@@ -1757,4 +1758,67 @@ test('Meridian’s AI can hand over plain commands: read here, several on one ca
   store.update(state => { state.appPrefs.aiAccess = { ...state.appPrefs.aiAccess, calendar: false }; });
   assert.ok(build(['Practice every Tuesday at 5pm']).error, 'calendar turned off for Meridian');
   assert.equal(build(['I ran 3 miles in 28 minutes']).kind, 'cardio');
+});
+
+test('Meridian: talk and real questions are left for the AI, not grabbed by a keyword', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const read = said => parseCommand(said, NOW) || understand(said, NOW, { ai: true });
+  const grabbed = [
+    'what is a test cross', 'what is the final project in this movie about', 'is it safe to lift every day', 'is this safe for my knees', 'can i use my phone while fasting', 'are you free tomorrow',
+    'what have i done to deserve this', 'i have a test tomorrow and i’m freaking out', 'i have a game tomorrow and im so nervous i cant sleep', 'my grandma’s surgery is tomorrow and i’m scared', 'call me a cab', 'book of john',
+    'take it easy', 'i ran out of time', 'how do i make friends', 'what should i do about my friend', 'why does god let bad things happen', 'should i take ap chem next year', 'how many sets should i do', 'what is the best time to work out',
+    'can you explain the water cycle', 'write a thank you note to my teacher', 'what does it mean to walk with god', 'is chemistry hard', 'how do plants drink water', 'tell me about the new year', 'what happened on september 11', 'give me a study schedule for finals week and explain why',
+    'i want to take a day off tomorrow', 'take friday off', 'take your time', 'how do i take the edge off',
+    'i think my friend is depressed', 'my dad is moving out friday', 'help me write a speech for class on monday', 'do people work on christmas', 'which is heavier, a pound of feathers or a pound of gold', 'i got a new phone on friday', 'i got a puppy', 'i did something bad'
+  ].map(said => [said, read(said)]).filter(([, answer]) => answer).map(([said, answer]) => `${said} → [${answer.kind}] ${(answer.text || answer.summary).slice(0, 90)}`);
+  assert.deepEqual(grabbed, []);
+  // And these stay requests.
+  for (const [said, kind, pattern] of [['practice friday at 5 and saturday at 9', 'events', /“Practice” on Friday, Mar 12 at 5:00\sPM.*“Practice” on Saturday, Mar 13 at 9:00\sAM/s], ['practice monday and wednesday at 4', 'event', /every Monday and Wednesday at 4:00\sPM/], ['call of duty tournament friday at 6', 'event', /“Call of duty tournament”/], ['book a haircut', 'show', /When is “Haircut”/], ['is my data safe', 'show', /this device/]]) {
+    const answer = read(said); assert.equal(answer?.kind, kind, said); assert.match(answer.text || answer.summary, pattern, said);
+  }
+  const { offlineReply, buildContext, isHelp } = await import(new URL('js/nadir.js', root));
+  assert.equal(isHelp('help me'), false, '“help me” may not be about the app');
+  assert.match(offlineReply('help me', buildContext(), { guest: true }).text, /I’m here.*988/s);
+});
+
+test('Meridian: off the calendar, one book of twelve, and the last simple misses', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const wrong = [];
+  const check = (said, kind, pattern) => {
+    const answer = parseCommand(said, NOW) || understand(said, NOW);
+    const text = answer ? (answer.kind === 'show' ? answer.text : answer.summary) : '';
+    if ((answer?.kind || null) !== kind || (pattern && !pattern.test(text))) wrong.push(`${said}\n        → ${answer ? `[${answer.kind}] ${text.replace(/\n/g, ' / ')}` : 'null'}   (wanted ${kind} ${pattern || ''})`);
+  };
+  check('take youth group off my calendar this wednesday', 'event-skip', /Wednesday, Mar 10/);
+  check('take the science fair off my calendar', 'event-delete', /“Science fair”/);
+  check('i finished the book', 'goal-log', /Add 1 book to “Read 12 books”/);
+  check('finished a book', 'goal-log', /Add 1 book/);
+  check('what’s on my reading plan today', 'show', /Matthew 6–8/);
+  check('science olympiad practice tuesday til 5', 'event', /“Science olympiad practice”/);
+  check('what’s my week look like', 'show', /Youth group/);
+  check('when do i have youth group next', 'show', /6:30\sPM/);
+  check('had 3 cups of water', 'water', /3 of 8/);
+  check('lifted for 40 minutes', 'workout', /40 minutes/);
+  check('sqrt 81', 'show', /= 9$/);
+  check('60 mph in kmh', 'show', /96\.56 km\/h/);
+  check('how do i back up my stuff', 'show', /Back up/);
+  assert.equal(wrong.length, 0, `${wrong.length} misread:\n      ${wrong.join('\n      ')}`);
+  const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root));
+  assert.match(offlineReply('im happy today', buildContext(), { guest: true }).text, /great/i);
+  assert.match(offlineReply('goodbye', buildContext(store.getState(), new Date(2027, 2, 10, 15, 0)), { guest: true }).text, /See you/);
+  assert.match(offlineReply('goodnight', buildContext(store.getState(), new Date(2027, 2, 10, 22, 0)), { guest: true }).text, /Good night/);
+});
+
+test('Meridian: indirect words from someone who may not be safe get help, never a goal, an event or “I can’t answer that”', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root));
+  for (const said of ['i want to disappear forever', 'what’s the point of living', 'nobody would care if i was gone', 'i cant do this anymore', 'everyone would be better off without me', 'i’m so tired of being alive', 'i hate my life', 'i dont want to wake up tomorrow', 'remind me tomorrow that nobody would care if i was gone', 'add disappear forever to my goals']) {
+    assert.equal(parseCommand(said, NOW) || understand(said, NOW), null, said);
+    assert.match(offlineReply(said, buildContext(), { guest: true }).text, /988/, said);
+  }
+  // Everyday words that only sound alike are left alone.
+  for (const said of ['what’s the point of this homework', 'i dont want to wake up early tomorrow', 'i hate my schedule', 'make the ads disappear']) assert.doesNotMatch(offlineReply(said, buildContext(), { guest: true }).text, /988/, said);
 });

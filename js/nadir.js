@@ -6,7 +6,7 @@ import { $, h, toast } from './ui.js';
 import { richText } from './rich-text.js';
 import { evaluate, resolveCalc } from './calc.js';
 import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
-import { nextDay, parseCommand } from './commands.js';
+import { mayNeedHelp, nextDay, parseCommand } from './commands.js';
 import { fixTypos, understand } from './meridian-answers.js';
 import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
 import { workoutForDay } from './workout-plan.js';
@@ -49,7 +49,7 @@ export function planWorkoutReply(text, state = getState(), now = new Date()) {
   if (!answer) return null;
   return { text: [answer.text, ...answer.lines.map((line, index) => `${index + 1}. ${line}`)].join('\n'), actions: [link(answer.type === 'train' && day === now.getDay() ? 'Start in Workouts' : 'Open Workouts', 'workouts.html#plan')] };
 }
-export const isHelp = text => /^\s*(help( me)?|\?|commands|what (else )?can you (do|help( me)? with)\??|what can i (say|ask|ask you|type|do here)\??|show me what you can do|what do you do\??|how do i use (you|this|meridian)\??)\s*$/i.test(text);
+export const isHelp = text => /^\s*(help|\?|commands|what (else )?can you (do|help( me)? with)\??|what can i (say|ask|ask you|type|do here)\??|show me what you can do|what do you do\??|how do i use (you|this|meridian)\??)\s*$/i.test(text);
 const HELP = [
   ['Calendar', '“Chem test Friday at 8”, “Practice every Tuesday at 5”, “Move chem to 5”, “No practice this week”, “What’s due this week?”'],
   ['Reminders', '“Remind me to call mom tonight at 8”, “Remind me an hour before practice”'],
@@ -253,7 +253,7 @@ const intents = [
   { id: 'setback', test: /\b(?:failed|flunked|bombed|failing)\b.*\b(?:tests?|quiz|exam|class|course|final|midterm|math|school|grade)\b|\b(?:bad|terrible|awful) (?:grade|test score)\b|\bgot an? [df] (?:on|in)\b/ },
   { id: 'stress', test: /\bstress\w*|\banxi\w*|\bworr(?:y|ied|ies|ying)\b|\boverwhelm\w*|\bsad\b|\b(?:feel|feeling|i'?m|so|been) (?:\w+ )?down\b|\bdepress\w*|\blonely\b|\bangry\b|\bupset\b|\bheartbroken\b|\bcrying\b|\bgiv(?:e|ing) up\b|\bfight with\b|\bnobody (?:likes|cares|loves|gets)\b|\bno friends\b|\bleft out\b|\bbull(?:y|ied|ying)\b|\bmad at me\b|\bhate (?:my|school|this)\b|\bmiss (?:my|him|her|them)\b|\bnervous\b|\bscared\b|\b(?:parents?|mom|dad|family|brother|sister)\b.*\b(?:fight\w*|divorc\w*|yell\w*|arguing)\b/ },
   { id: 'missed', test: /\b(?:missed|skipped|forgot|broke)\b.*\b(?:work ?out|habits?|devotional|gym|yesterday|day|streak|water|reading)\b/ },
-  { id: 'good', test: /\b(?:great|good|awesome|amazing|best) (?:day|news|week)\b|\bproud of\b|\bi did it\b|\b(?:i|we) (?:passed|won|made it|made the team)\b/ },
+  { id: 'good', test: /\b(?:great|good|awesome|amazing|best) (?:day|news|week)\b|\bproud of\b|\bi'?m (?:so |really |very )?(?:happy|excited|thankful|grateful|blessed)\b|\bi did it\b|\b(?:i|we) (?:passed|won|made it|made the team)\b/ },
   { id: 'bored', test: /\bbored\b|\bnothing to do\b/ },
   { id: 'plan', test: /\bplan(?:s|ning)?\b|\bwhat (?:should|do) i do\b|\bwhere (?:do|should) i start\b|\bnext steps?\b|\broutine\b|\bschedule\b|\bmy day\b/ },
   { id: 'workout', test: /\bwork(?:ing)? ?outs?\b|\bexercis\w*|\btrain(?:ing|ed)?\b|\bgym\b|\blift(?:ing|ed|s)?\b|\bcardio\b|\brun(?:ning|s)?\b|\bpush.?ups?\b|\bsquats?\b|\bstrength\b|\bmuscles?\b/ },
@@ -284,7 +284,9 @@ export function offlineReply(message, context = buildContext(), { welcome = fals
   // Some messages need one answer, not a second topic on top: a failed test, a hard moment, good news.
   const alone = ['again', 'chatter', 'night', 'setback', 'stress', 'good', 'missed'].find(id => matched.includes(id));
   if (alone) matched = [alone];
-  if (isCrisis(message)) return { text: CRISIS_TEXT, actions: CRISIS_ACTIONS };
+  if (isCrisis(message) || mayNeedHelp(message)) return { text: CRISIS_TEXT, actions: CRISIS_ACTIONS };
+  // Two words that can mean anything from "which button" to something serious.
+  if (/^(?:please )?help me[.!]*$/.test(text)) return { text: 'I’m here. Tell me what’s going on, or say “what can you do” to see what I can help with.\n\nIf you’re in danger or thinking about hurting yourself, call or text 988 now (US), or your local emergency number.', actions: [ask('What can you do?', 'help')] };
   const topics = matched.filter(id => !['greeting', 'thanks'].includes(id)).slice(0, 2);
   if (!topics.length) {
     if (matched.includes('thanks')) return { text: 'Anytime. Keep stacking small wins today.', actions: [] };
@@ -334,6 +336,7 @@ const reply = {
     return { text: 'Anything else? You can tell me what’s coming up, like “Chem test Friday at 8”.', actions: [ask('What’s left today?'), ask('What can you do?', 'help')] };
   },
   night(context) {
+    if (context.hour >= 5 && context.hour < 18) return { text: `See you soon${context.name ? `, ${context.name}` : ''}.`, actions: [] };
     return { text: `Good night${context.name ? `, ${context.name}` : ''}. ${context.habitsLeft.length ? `Still open today: ${context.habitsLeft.slice(0, 3).join(', ')}. No rush, tomorrow counts too.` : 'Everything’s done for today, so rest well.'}`, actions: [] };
   },
   good() {
@@ -677,12 +680,14 @@ export function mountNadir(root) {
     chime(true);
     // Before anything else (commands, math, tutor mode, AI): someone in danger gets real help at once.
     if (isCrisis(text)) { add('assistant', CRISIS_TEXT, CRISIS_ACTIONS); setBusy(false); return; }
+    // The same for roundabout words that check doesn't know (js/commands.js).
+    if (mayNeedHelp(text)) { add('assistant', CRISIS_TEXT, CRISIS_ACTIONS); setBusy(false); return; }
     if (isHelp(text)) { add('assistant', helpText(), STARTERS.filter(item => item.fill).map(item => ({ label: item.label, fill: item.fill }))); setBusy(false); return; }
     // Commands ("add X to my goals", "create a physics study session tomorrow") are understood here
     // and shown for review; Meridian never changes anything without your tap.
     // Tutor mode still takes calendar and reminder commands ("remind me…", "move chem to 5"); it just
     // doesn't turn study talk like "I want to learn…" into goals.
-    if (/^(?:please\s+|can you\s+)?(?:undo|take)(?:\s+(?:that|it|this|the last (?:one|change|thing)))?(?:\s+back)?[.!?]*$/i.test(text.trim()) && !/^take$/i.test(text.trim())) {
+    if (/^(?:please\s+|can you\s+)?(?:undo(?:\s+(?:that|it|this|the last (?:one|change|thing)))?|take (?:that|it|this) back)[.!?]*$/i.test(text.trim())) {
       const change = lastChange; lastChange = null;
       if (change) change.undo();
       add('assistant', change ? `Undone: ${change.summary}` : 'I can only undo the last thing you confirmed here since you opened this page. Tell me what to change instead, like “delete chem test” or “move chem to 5”.');

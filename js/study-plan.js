@@ -191,6 +191,8 @@ export function readWhen(text, now = new Date()) {
     time = to24(match[2], 0, '', Number(match[2]) < 8); bare = Number(match[2]) < 12; hourOnly = true;
   }
 
+  // "Practice Tuesday til 5": when it ends, with no start given.
+  if (!endTime && (match = take(/\b(?:until|till|til)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b(?!\s*(?:st|nd|rd|th|days?|weeks?|pages?|\/))/i))) endTime = to24(match[1], match[2], match[3] || '', Number(match[1]) < 8 || Number(time.slice(0, 2)) >= 12);
   // "In 10 minutes", "in 2 hours", "in half an hour": a time counted from now.
   if (!time && (match = take(/\bin\s+(an?|half an?|\d{1,3}(?:\.\d)?)\s*(min(?:ute)?s?|hours?|hrs?|h)\b/i))) {
     const amount = /^half/i.test(match[1]) ? 0.5 : /^an?$/i.test(match[1]) ? 1 : Number(match[1]);
@@ -277,6 +279,6 @@ export function parseQuickAdd(text, now = new Date()) {
     : /\b(practice|game|gym|workout|run|lift|training|match|meet)\b/.test(lower) ? 'workout'
     : /\b(church|pray|prayer|bible|worship|youth group|service|small group)\b/.test(lower) ? 'faith'
     : /\b(study|homework|revise|review|read)\b/.test(lower) ? 'focus' : 'custom';
-  const minutes = endTime ? Math.max(15, toMinutes(endTime) - toMinutes(time)) : 0;
+  const minutes = endTime && time ? Math.max(15, toMinutes(endTime) - toMinutes(time)) : 0;
   return { title: title.charAt(0).toUpperCase() + title.slice(1), date: dateKey(date), time, minutes, type, repeat, days, until, exam, weight: exam ? guessWeight(lower) : '' };
 }

@@ -90,7 +90,6 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     box.replaceChildren(
       h('div', { class: 'week-summary' },
         h('span', {}, h('strong', {}, `${summary.days}`), ' training days'),
-        h('span', {}, h('strong', {}, summary.minutes), ' min per session'),
         h('span', { class: 'week-schedule' }, summary.schedule)),
       planTable(routines));
   }
