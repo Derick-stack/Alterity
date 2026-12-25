@@ -6,11 +6,13 @@ import { $, h, toast } from './ui.js';
 import { richText } from './rich-text.js';
 import { evaluate, resolveCalc } from './calc.js';
 import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
-import { parseCommand } from './commands.js';
+import { nextDay, parseCommand } from './commands.js';
+import { fixTypos, understand } from './meridian-answers.js';
 import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
 import { workoutForDay } from './workout-plan.js';
 import { allowedTools, buildAction, connections, earlierSummary, logAction, relevantFacts, splitReply, styleSuggestion } from './meridian-actions.js';
 import { playCue } from './sounds.js';
+import { dueCount } from './study.js';
 import { TODAY_ONLY, clearDraft, keepDraft } from './drafts.js';
 
 // Meridian works offline from the visitor's own Alterity data. When accounts are configured and the
@@ -38,7 +40,7 @@ const SUGGESTIONS = STARTERS;
 const WORKOUT_DAY = /\b(what'?s|what is|show( me)?|today'?s|tomorrow'?s)\b.*\bworkout\b|\bworkout\b.*\b(today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\bwhat (should|do) i (train|lift|do at the gym)\b/i;
 export function planWorkoutReply(text, state = getState(), now = new Date()) {
   text = String(text).replace(/[\u2018\u2019]/g, "'");
-  if (!WORKOUT_DAY.test(text) || /\b(log|logged|did|finished|completed)\b/i.test(text)) return null;
+  if (!WORKOUT_DAY.test(text) || /\b(log|logged|did|finished|completed|good|best|quick|easy|short|another|new|leg|legs|arm|arms|chest|back|abs?|core|glutes?|shoulders?|at home)\b/i.test(text)) return null;
   const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
   const lower = text.toLowerCase();
   const named = days.findIndex(day => lower.includes(day));
@@ -47,8 +49,19 @@ export function planWorkoutReply(text, state = getState(), now = new Date()) {
   if (!answer) return null;
   return { text: [answer.text, ...answer.lines.map((line, index) => `${index + 1}. ${line}`)].join('\n'), actions: [link(answer.type === 'train' && day === now.getDay() ? 'Start in Workouts' : 'Open Workouts', 'workouts.html#plan')] };
 }
-export const isHelp = text => /^\s*(help|\?|commands|what can you do\??|what do you do\??|how do i use (you|this|meridian)\??)\s*$/i.test(text);
-export const HELP_TEXT = 'Here’s what I can do. Type it the way you’d say it:\n\n- **Calendar:** “Chem test Friday at 8am”, “Study physics tomorrow at 4pm”, “Move chem to 5”, “Delete chem test”\n- **Reminders:** “Remind me to call mom tonight at 8”\n- **Goals and habits:** “Add learning guitar to my goals”, “Add a habit: read 10 pages”, “I finished my reading”, “Show my unfinished goals”\n- **Your day:** “Plan my day”, “How am I doing?”, “What’s on my calendar this week?”\n- **Workouts:** “What’s my workout today?”, “Log a workout”\n- **Study:** turn on Tutor mode, then “Quiz me on photosynthesis” or paste a problem\n- **Writing:** paste an essay and ask for feedback\n- **Quick math:** “What’s 18% of 240”\n\nI always show you a change first, and nothing happens until you tap to confirm.';
+export const isHelp = text => /^\s*(help( me)?|\?|commands|what (else )?can you (do|help( me)? with)\??|what can i (say|ask|ask you|type|do here)\??|show me what you can do|what do you do\??|how do i use (you|this|meridian)\??)\s*$/i.test(text);
+const HELP = [
+  ['Calendar', '“Chem test Friday at 8”, “Practice every Tuesday at 5”, “Move chem to 5”, “No practice this week”, “What’s due this week?”'],
+  ['Reminders', '“Remind me to call mom tonight at 8”, “Remind me an hour before practice”'],
+  ['Goals and habits', '“Add learning guitar to my goals”, “Add a habit: read 10 pages”, “I read 2 books”, “Show my goals”'],
+  ['Your day', '“Plan my day”, “What’s left today?”, “I drank 2 glasses of water”, “What did I do yesterday?”'],
+  ['Workouts', '“What’s my workout today?”, “I ran 3 miles in 28 minutes”, “Skip my workout today”, “How much did I squat last time?”'],
+  ['School', '“I got a 92 on my chem test”, “What should I study?”, “Make a note: ask about the lab”, “Start a 25 minute timer”. For lessons and essay feedback, turn on Tutor mode or paste it in'],
+  ['Faith', '“Verse about strength”, “What should I read today?”'],
+  ['Math', '“18% of 240”, “Solve 2x + 3 = 11”, “5 miles to km”'],
+  ['Finding things', '“How do I turn on dark mode?”, “Where are my notes?”']
+];
+export const helpText = (state = getState()) => `Here’s what I can do. Type it the way you’d say it:\n\n${HELP.filter(([name]) => name !== 'Faith' || !(state.hiddenSections || []).includes('faith')).map(([name, examples]) => `- **${name}:** ${examples}`).join('\n')}\n\nI always show you a change first, and nothing happens until you tap to confirm. Changed your mind? Say “undo”.`;
 const TUTOR_KEY = 'alterity-tutor-chat';
 const TUTOR_SUGGESTIONS = ['Teach me a topic', 'Teach-back', 'Quiz me', 'Check my work', 'I still don’t get it'].map(label => ({ label, send: label }));
 const FEEDBACK_KEY = 'alterity-ai-feedback';
@@ -100,7 +113,7 @@ const workoutsByLevel = {
 };
 
 const dayOffset = (days, from = new Date()) => { const date = new Date(from); date.setDate(date.getDate() - days); return getDayKey(date); };
-const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : word.endsWith('s') ? 'es' : 's'}`;
 const pick = values => values[Math.floor(Date.now() / 864e5) % values.length];
 
 export function buildContext(state = getState(), now = new Date()) {
@@ -151,7 +164,7 @@ export function mentorContext(state = getState(), now = new Date()) {
   const goals = access.goals === false ? [] : (state.goals || []).filter(goal => !goal.done).slice(0, 6).map(goal => `${goal.title}${goal.dueDate ? ` (due ${goal.dueDate})` : ''}${goal.steps?.length ? ` ${goal.steps.filter(step => step.done).length}/${goal.steps.length} steps` : ''}`);
   const finished = access.goals === false ? [] : (state.goals || []).filter(goal => goal.done).slice(-4).map(goal => goal.title);
   const classes = access.study === false ? [] : Object.entries(state.studyExams || {}).filter(([, date]) => date >= today).sort((a, b) => a[1].localeCompare(b[1])).slice(0, 4).map(([name, date]) => `${name} test ${date}`);
-  const upcoming = access.calendar === false ? [] : (state.calendarEvents || []).filter(event => event.date >= today).sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)).slice(0, 4).map(event => `${event.title} ${event.date}${event.time ? ` ${event.time}` : ''}`);
+  const upcoming = access.calendar === false ? [] : (state.calendarEvents || []).map(event => ({ event, day: nextDay(event, now) })).filter(({ day }) => day >= today).sort((a, b) => `${a.day}${a.event.time}`.localeCompare(`${b.day}${b.event.time}`)).slice(0, 5).map(({ event, day }) => `${event.title} ${day}${event.time ? ` ${event.time}` : ''}`); // repeating ones by their next day
   // Which parts of the app they actually use (counts only), so Meridian can tell what helps them.
   const used = [
     (state.focusSessions || []).length && `${(state.focusSessions || []).filter(item => item.type === 'focus').length} focus sessions`,
@@ -229,39 +242,54 @@ const actions = {
   progress: link('See progress', 'progress.html'),
   calendar: link('Open calendar', 'calendar.html'),
   water: act('Log a glass of water', () => { setWater((Number(getState().water[getDayKey()]) || 0) + 1); return `Logged. That’s ${plural(Number(getState().water[getDayKey()]) || 0, 'glass')} today.`; }),
-  devotional: act('Mark devotional read', () => { markDevotionalRead(); return 'Devotional marked as read for today.'; })
+  devotional: act('Mark devotional read', () => { markDevotionalRead(); return 'Devotional marked as read for today.'; }),
+  report: act('Report a problem', () => { void import('./report.js').then(module => module.openReport()); return ''; })
 };
 
+// Whole words only: "weather" isn't about eating, and "universe" isn't a Bible verse.
 const intents = [
-  { id: 'reset', test: /\breset\b|recharge|reboot|reset button/ },
-  { id: 'week', test: /set ?up my week|set up (the|this) week|plan (my|the|this) week|my week/ },
-  { id: 'stress', test: /stress|anxi|worr|overwhelm|sad|down|depress|lonely|angry/ },
-  { id: 'plan', test: /plan|what (should|do) i do|where (do|should) i start|next step|routine|schedule|my day/ },
-  { id: 'workout', test: /work ?out|exercise|train|gym|lift|cardio|run|push.?up|squat|strength|muscle/ },
-  { id: 'tired', test: /tired|exhaust|sleep|rest|sore|burn(ed|t)? out|no energy|fatigue|sick/ },
-  { id: 'focus', test: /focus|study|distract|procrastinat|concentrat|productiv|lazy|phone/ },
-  { id: 'faith', test: /faith|pray|prayer|scripture|bible|verse|god|jesus|christ|church|devotion|worship|spirit/ },
-  { id: 'food', test: /food|eat|meal|diet|nutrition|protein|snack|junk|sugar|hungry|calorie|breakfast|lunch|dinner/ },
-  { id: 'water', test: /water|hydrat|drink/ },
-  { id: 'progress', test: /progress|how am i|how('?m| am) i doing|stats|streak|week|review/ },
-  { id: 'motivation', test: /motivat|give up|quit|discipline|consisten|habit|can'?t|struggl|fail/ },
+  { id: 'reset', test: /\breset\b|\brecharge|\breboot\b/ },
+  { id: 'week', test: /set ?up my week|set up (the|this) week|plan (my|the|this) week|\bmy week\b/ },
+  { id: 'setback', test: /\b(?:failed|flunked|bombed|failing)\b.*\b(?:tests?|quiz|exam|class|course|final|midterm|math|school|grade)\b|\b(?:bad|terrible|awful) (?:grade|test score)\b|\bgot an? [df] (?:on|in)\b/ },
+  { id: 'stress', test: /\bstress\w*|\banxi\w*|\bworr(?:y|ied|ies|ying)\b|\boverwhelm\w*|\bsad\b|\b(?:feel|feeling|i'?m|so|been) (?:\w+ )?down\b|\bdepress\w*|\blonely\b|\bangry\b|\bupset\b|\bheartbroken\b|\bcrying\b|\bgiv(?:e|ing) up\b|\bfight with\b|\bnobody (?:likes|cares|loves|gets)\b|\bno friends\b|\bleft out\b|\bbull(?:y|ied|ying)\b|\bmad at me\b|\bhate (?:my|school|this)\b|\bmiss (?:my|him|her|them)\b|\bnervous\b|\bscared\b|\b(?:parents?|mom|dad|family|brother|sister)\b.*\b(?:fight\w*|divorc\w*|yell\w*|arguing)\b/ },
+  { id: 'missed', test: /\b(?:missed|skipped|forgot|broke)\b.*\b(?:work ?out|habits?|devotional|gym|yesterday|day|streak|water|reading)\b/ },
+  { id: 'good', test: /\b(?:great|good|awesome|amazing|best) (?:day|news|week)\b|\bproud of\b|\bi did it\b|\b(?:i|we) (?:passed|won|made it|made the team)\b/ },
+  { id: 'bored', test: /\bbored\b|\bnothing to do\b/ },
+  { id: 'plan', test: /\bplan(?:s|ning)?\b|\bwhat (?:should|do) i do\b|\bwhere (?:do|should) i start\b|\bnext steps?\b|\broutine\b|\bschedule\b|\bmy day\b/ },
+  { id: 'workout', test: /\bwork(?:ing)? ?outs?\b|\bexercis\w*|\btrain(?:ing|ed)?\b|\bgym\b|\blift(?:ing|ed|s)?\b|\bcardio\b|\brun(?:ning|s)?\b|\bpush.?ups?\b|\bsquats?\b|\bstrength\b|\bmuscles?\b/ },
+  { id: 'tired', test: /\btired\b|\bexhaust\w*|\bsleep\w*|\brest(?:ing)?\b|\bsore\b|\bburn(?:ed|t)? out\b|\bno energy\b|\bfatigue\w*|\bsick\b/ },
+  { id: 'focus', test: /\bfocus\w*|\bstud(?:y|ying|ied)\b|\bdistract\w*|\bprocrastinat\w*|\bconcentrat\w*|\bproductiv\w*|\blazy\b|\bphone\b/ },
+  { id: 'faith', test: /\bfaith\b|\bpray\w*|\bscriptures?\b|\bbible\b|\bverses?\b|\bgod(?:'s)?\b|\bjesus\b|\bchrist\b|\bchurch\b|\bdevotion\w*|\bworship\w*|\bspiritual\w*/ },
+  { id: 'food', test: /\bfoods?\b|\beat(?:ing)?\b|\bmeals?\b|\bdiet\b|\bnutrition\w*|\bprotein\b|\bsnacks?\b|\bjunk\b|\bsugar\b|\bhungry\b|\bcalories?\b|\bbreakfast\b|\blunch\b|\bdinner\b/ },
+  { id: 'water', test: /\bwater\b|\bhydrat\w*|\bdrink\w*/ },
+  { id: 'progress', test: /\bprogress\b|\bhow am i\b|\bhow(?:'?m| am) i doing\b|\bstats\b|\bstreaks?\b|\bweek\b|\breview\b/ },
+  { id: 'motivation', test: /\bmotivat\w*|\bquit(?:ting)?\b|\bdisciplin\w*|\bconsisten\w*|\bhabits?\b|\bcan'?t\b|\bstruggl\w*|\bfail(?:ed|ing|ure)?\b/ },
   { id: 'thanks', test: /^(thanks|thank you|thx|ty)\b/ },
-  { id: 'greeting', test: /^(hi|hey|hello|yo|good (morning|afternoon|evening)|sup)\b/ }
+  { id: 'night', test: /^(good ?night|gn|bye|goodbye|see you|see ya|cya)\b/ },
+  { id: 'again', test: /^(?:what|huh|wdym|\?+)[?!.]*$|\byou'?re wrong\b|\bnot what i (?:asked|meant|said|wanted)\b|\bthat'?s (?:wrong|not right)\b|\bwrong answer\b|\byou don'?t (?:get|understand)\b/ },
+  { id: 'chatter', test: /^(?:ok(?:ay)?|k|kk|cool|nice|great|good|sure|alright|yes|yeah|yep|yup|no|nope|nah|lol|lmao|ha(?:ha)+|wow|hm+|idk|maybe)[.!?]*$/ },
+  { id: 'greeting', test: /^(hi|hey|hello|yo|good (morning|afternoon|evening)|sup|what'?s up|how are you|how'?s it going)\b/ }
 ];
+// A question about the world ("who won the game?"), not about you: only the AI can answer those.
+const asksFact = text => /\s/.test(text) && /^(?:so )?(?:how (?:many|much|old|tall|big|far|long|fast|does|do|did)|what(?:'?s| is| are| was| were| does| did)?|who(?:'?s)?|when|where|which|why|is|are|does|define|translate|solve)\b/.test(text) && !/\b(?:i|i'?m|i'?ve|me|my|mine|we|our|workouts?|verse|verses)\b/.test(text);
 
 // Nothing logged yet: no habits, workouts, focus, faith or water. A checklist would feel like homework.
 export const isFreshStart = context => !context.xp && !context.workoutsThisWeek && !context.focusSessionsThisWeek && !context.habitsDone.length && !context.devotionalToday && !context.waterToday && !context.focusMinutesToday;
 
-export function offlineReply(message, context = buildContext(), { welcome = false } = {}) {
-  const text = message.toLowerCase();
-  let matched = intents.filter(intent => intent.test.test(text)).map(intent => intent.id);
+export function offlineReply(message, context = buildContext(), { welcome = false, guest = false } = {}) {
+  const text = message.toLowerCase().replace(/[\u2018\u2019]/g, "'").trim();
+  let matched = guest && asksFact(text) && !intents.at(-1).test.test(text) ? [] : intents.filter(intent => intent.test.test(text)).map(intent => intent.id);
   // "Plan my week" is about setting things up, not a progress report or today's checklist.
   if (matched.includes('week')) matched = matched.filter(id => id !== 'progress' && id !== 'plan');
+  // Some messages need one answer, not a second topic on top: a failed test, a hard moment, good news.
+  const alone = ['again', 'chatter', 'night', 'setback', 'stress', 'good', 'missed'].find(id => matched.includes(id));
+  if (alone) matched = [alone];
   if (isCrisis(message)) return { text: CRISIS_TEXT, actions: CRISIS_ACTIONS };
   const topics = matched.filter(id => !['greeting', 'thanks'].includes(id)).slice(0, 2);
   if (!topics.length) {
     if (matched.includes('thanks')) return { text: 'Anytime. Keep stacking small wins today.', actions: [] };
     if (matched.includes('greeting')) return welcome || isFreshStart(context) ? reply.welcome(context) : reply.plan(context, true);
+    if (guest) return { text: 'I can’t answer that one without the AI. Sign in (it’s free) and you can ask me anything.\n\nWithout it I can still add events, reminders, goals and habits, tell you what’s on your calendar or what’s left today, and find anything in the app.', actions: [link('Sign in free', 'login.html'), { label: 'What can you do?', ask: 'help' }] };
     return { text: 'I can help you plan your day, pick a workout, focus, pray, eat well, or review your progress. Try one of the suggestions below, or tell me what you’re working on.', actions: [] };
   }
   const parts = topics.map(topic => reply[topic](context));
@@ -299,6 +327,29 @@ const reply = {
     const note = context.workedOutToday ? 'You already trained today, so keep this light or swap it for a walk. ' : context.daysSinceWorkout !== null && context.daysSinceWorkout >= 3 ? `It’s been ${plural(context.daysSinceWorkout, 'day')} since your last workout, so ease back in. ` : '';
     return { text: `${note}A 15-minute ${context.level} circuit, 3 rounds with 60 seconds rest:\n• ${moves.join('\n• ')}\nWarm up for 3 minutes first. Pray or play worship between rounds. Stop if anything hurts. This is general guidance, not medical advice.\nWant scripture and a timer with it? Try today’s worship workout.`, actions: [actions.worship, actions.workouts] };
   },
+  again() {
+    return { text: 'Sorry, I got that wrong. Say it another way, or pick one of these.', actions: [ask('What can you do?', 'help'), ask('Plan my day'), ask('What’s left today?')] };
+  },
+  chatter() {
+    return { text: 'Anything else? You can tell me what’s coming up, like “Chem test Friday at 8”.', actions: [ask('What’s left today?'), ask('What can you do?', 'help')] };
+  },
+  night(context) {
+    return { text: `Good night${context.name ? `, ${context.name}` : ''}. ${context.habitsLeft.length ? `Still open today: ${context.habitsLeft.slice(0, 3).join(', ')}. No rush, tomorrow counts too.` : 'Everything’s done for today, so rest well.'}`, actions: [] };
+  },
+  good() {
+    return { text: 'That’s great, I’m glad to hear it! Write down one line about it, so you can look back on it later.', actions: [link('Write it in my Journal', 'journal.html')] };
+  },
+  missed(context) {
+    return { text: `One missed day doesn’t erase the others. Start small today: ${context.habitsLeft[0] ? `two minutes of “${context.habitsLeft[0]}”` : context.workedOutToday ? 'you already moved, so that’s a win' : 'a 10-minute walk counts'}.`, actions: [actions.habits, actions.workouts] };
+  },
+  setback() {
+    return { text: 'I’m sorry, that stings. One grade isn’t the whole class, and it isn’t who you are.\n1. Take a breather first.\n2. Then go through what you missed, one question at a time, and turn each one into a flashcard.\n3. Ask your teacher about corrections, a retake, or extra help. Most say yes.', actions: [link('Practice in Study', 'focus.html#study'), link('See what I need next', 'focus.html#study-tools')] };
+  },
+  bored(context) {
+    const due = dueCount(getState());
+    const ideas = ['Take a 10-minute walk, no phone', due ? `Review ${plural(due, 'flashcard')}` : 'Write down one thing you want to learn this month', context.habitsLeft[0] ? `Do “${context.habitsLeft[0]}” now, so it’s done` : 'Text a friend and plan something for the weekend'];
+    return { text: `Try one of these:\n• ${ideas.join('\n• ')}`, actions: [due ? link('Review flashcards', 'focus.html#study') : actions.habits, actions.focus] };
+  },
   tired(context) {
     const trained = context.workoutsThisWeek >= context.plannedWorkoutDays ? ` You’ve already hit ${plural(context.workoutsThisWeek, 'workout')} this week, so a rest day is earned.` : '';
     return { text: `Rest is part of stewardship, not a failure.${trained} Today: a 10-minute walk, gentle stretching, water, and lights out 30 minutes earlier. Aim for 7–9 hours. If you feel unwell or exhausted for days, check in with a doctor.`, actions: [actions.water] };
@@ -319,7 +370,7 @@ const reply = {
     return { text: `You’re at ${plural(context.waterToday, 'glass')} today${context.waterToday >= 8 ? ', target hit' : ` of 8`}. Keep a bottle in sight and drink a glass with every meal.`, actions: [actions.water] };
   },
   stress() {
-    return { text: 'Pause for 60 seconds: breathe in for 4, hold for 4, out for 6. Then pray Philippians 4:6–7 in your own words and name the one thing you can control next. A short walk helps too. If this feeling sticks around, talk to someone you trust or a counselor.', actions: [actions.faith] };
+    return { text: 'That sounds hard, and I’m sorry. Pause for 60 seconds: breathe in for 4, hold for 4, out for 6. Then pray Philippians 4:6–7 in your own words and name the one thing you can control next. A short walk helps too. If this feeling sticks around, talk to someone you trust or a counselor.', actions: [actions.faith] };
   },
   progress(context) {
     const habits = context.habitsDone.length + context.habitsLeft.length;
@@ -479,7 +530,7 @@ export function mountNadir(root) {
         }
         else if (action.id && actionsById[action.id]) {
           const button = h('button', { type: 'button', class: 'nadir-action' }, action.label);
-          button.addEventListener('click', () => { const result = actionsById[action.id].run(); toast(result); button.disabled = true; button.textContent = '✓ Done'; });
+          button.addEventListener('click', () => { const result = actionsById[action.id].run(); if (!result) return; toast(result); button.disabled = true; button.textContent = '✓ Done'; });
           row.append(button);
         }
       });
@@ -523,10 +574,13 @@ export function mountNadir(root) {
             // A change that can be undone (moving or deleting an event) offers Undo in the toast.
             if (message && typeof message === 'object') {
               const { text: said, undo } = message;
-              toast(said, undo ? { actionLabel: 'Undo', duration: 7000, onAction: () => { undo(); toast('Undone.'); } } : {});
+              const change = undo ? { summary: pending.summary, undo } : null;
+              lastChange = change;
+              toast(said, change ? { actionLabel: 'Undo', duration: 7000, onAction: () => { if (lastChange === change) lastChange = null; undo(); toast('Undone.'); } } : {});
               finish(true, said);
               return;
             }
+            lastChange = null; // the last change can't be taken back, and undoing an older one would be a surprise
             toast(message); finish(true, message);
           });
           no.addEventListener('click', () => finish(false, 'Cancelled. Nothing was changed.'));
@@ -586,9 +640,10 @@ export function mountNadir(root) {
   const scrollToEnd = (force = false) => { if (force || getState().appPrefs.chatAutoScroll) log.scrollTop = log.scrollHeight; };
   // Actions are stored by id so the buttons keep working after a reload.
   const actionsById = Object.fromEntries(Object.entries(actions).filter(([, action]) => action.run).map(([id, action]) => [id, action]));
-  const serialize = list => list.map(action => action.href ? { label: action.label, href: action.href } : action.fill ? { label: action.label, fill: action.fill } : action.ask ? { label: action.label, ask: action.ask } : { label: action.label, id: Object.keys(actionsById).find(id => actionsById[id] === action) });
+  const serialize = list => list.map(action => action.href ? { label: action.label, href: action.href } : action.fill ? { label: action.label, fill: action.fill } : action.ask ? { label: action.label, ask: action.ask } : { label: action.label, id: action.id || Object.keys(actionsById).find(id => actionsById[id] === action) });
 
   const proposals = new Map();
+  let lastChange = null; // what "undo" takes back: the last thing you confirmed here
   const add = (role, text, itemActions = [], extra = {}) => {
     const item = { role, text, actions: serialize(itemActions), at: Date.now(), ...extra };
     history.push(item);
@@ -622,12 +677,20 @@ export function mountNadir(root) {
     chime(true);
     // Before anything else (commands, math, tutor mode, AI): someone in danger gets real help at once.
     if (isCrisis(text)) { add('assistant', CRISIS_TEXT, CRISIS_ACTIONS); setBusy(false); return; }
-    if (isHelp(text)) { add('assistant', HELP_TEXT, STARTERS.filter(item => item.fill).map(item => ({ label: item.label, fill: item.fill }))); setBusy(false); return; }
+    if (isHelp(text)) { add('assistant', helpText(), STARTERS.filter(item => item.fill).map(item => ({ label: item.label, fill: item.fill }))); setBusy(false); return; }
     // Commands ("add X to my goals", "create a physics study session tomorrow") are understood here
     // and shown for review; Meridian never changes anything without your tap.
     // Tutor mode still takes calendar and reminder commands ("remind me…", "move chem to 5"); it just
     // doesn't turn study talk like "I want to learn…" into goals.
-    const command = !tutorChatOn() ? parseCommand(text)
+    if (/^(?:please\s+|can you\s+)?(?:undo|take)(?:\s+(?:that|it|this|the last (?:one|change|thing)))?(?:\s+back)?[.!?]*$/i.test(text.trim()) && !/^take$/i.test(text.trim())) {
+      const change = lastChange; lastChange = null;
+      if (change) change.undo();
+      add('assistant', change ? `Undone: ${change.summary}` : 'I can only undo the last thing you confirmed here since you opened this page. Tell me what to change instead, like “delete chem test” or “move chem to 5”.');
+      setBusy(false);
+      return;
+    }
+    const ai = mode.dataset.mode === 'ai';
+    const command = !tutorChatOn() ? parseCommand(text) || understand(text, new Date(), { ai })
       : /^(?:please\s+|can you\s+)?(?:remind|schedule|move|reschedule|push|delete|cancel|add\s.*\b(?:calendar|reminder)\b)/i.test(text.trim()) ? parseCommand(text) : null;
     if (command) {
       if (command.kind === 'show') add('assistant', command.text, command.links || []);
@@ -636,7 +699,7 @@ export function mountNadir(root) {
       return;
     }
     // "What's my workout today?" gets your real plan (the same answer as the Workouts coach), AI or not.
-    const planned = tutorChatOn() ? null : planWorkoutReply(text);
+    const planned = tutorChatOn() ? null : planWorkoutReply(text) || planWorkoutReply(fixTypos(text));
     if (planned) { add('assistant', planned.text, planned.actions); chime(false); setBusy(false); return; }
     const math = quickMath(text);
     if (math) { add('assistant', math); chime(false); setBusy(false); return; }
@@ -658,8 +721,8 @@ export function mountNadir(root) {
     controller = null;
     live?.remove();
     typing.remove();
-    const ai = answer && !answer.failed && (answer.ai || answer.stopped);
-    const result = ai ? answer : answer?.failed && tutor ? { text: 'I couldn’t reach the AI to answer that, so tutor mode can’t help right now.', actions: [link('Open Study', 'focus.html#study')] } : (tutor ? tutorOfflineReply() : offlineReply(text, context));
+    const written = answer && !answer.failed && (answer.ai || answer.stopped);
+    const result = written ? answer : answer?.failed && tutor ? { text: 'I couldn’t reach the AI to answer that, so tutor mode can’t help right now.', actions: [link('Open Study', 'focus.html#study')] } : (tutor ? tutorOfflineReply() : offlineReply(text, context, { guest: !answer?.failed && supabaseConfigured && !aiLocked() }));
     const extra = answer?.ai ? { ai: true, ...(tutor ? { tutor: true } : {}) } : {};
     const replyActions = [...(result.actions || [])];
     let reply = resolveCalc(result.text || '');

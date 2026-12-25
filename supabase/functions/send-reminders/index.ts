@@ -10,17 +10,21 @@ const WINDOW_MINUTES = 45; // a late scheduler run still sends, but a reminder n
 const EVENT_WINDOW_MINUTES = 30; // an event reminder more than 30 minutes late is skipped
 const DAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 
-type CalendarEvent = { date?: string; time?: string; title?: string; reminder?: boolean; recurrence?: { frequency?: string; interval?: number; days?: string[]; until?: string } };
+type CalendarEvent = { date?: string; time?: string; title?: string; reminder?: boolean; skip?: string[]; recurrence?: { frequency?: string; interval?: number; days?: string[]; until?: string } };
 const dayNumber = (key: string) => { const [y, m, d] = key.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 86400000); };
 /** Same rule as js/calendar-utils.js occursOn: does this event happen on local day `key`? */
 export function occursOn(event: CalendarEvent, key: string) {
   const start = String(event.date || '');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || key < start || (event.recurrence?.until && key > event.recurrence.until)) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || key < start || (event.recurrence?.until && key > event.recurrence.until) || (Array.isArray(event.skip) && event.skip.includes(key))) return false;
   const frequency = event.recurrence?.frequency || 'none';
   if (frequency === 'none') return key === start;
   const interval = Math.max(1, Number(event.recurrence?.interval) || 1);
   const elapsed = dayNumber(key) - dayNumber(start);
   if (frequency === 'daily') return elapsed % interval === 0;
+  if (frequency === 'monthly' || frequency === 'yearly') {
+    const [y, m, d] = key.split('-').map(Number); const [startY, startM, startD] = start.split('-').map(Number);
+    return ((y - startY) * 12 + m - startM) % (frequency === 'yearly' ? 12 * interval : interval) === 0 && d === Math.min(startD, new Date(Date.UTC(y, m, 0)).getUTCDate());
+  }
   const weekday = (n: number) => (n + 4) % 7; // day 0 (1970-01-01) was a Thursday
   const days = event.recurrence?.days?.length ? event.recurrence.days : [DAY_CODES[weekday(dayNumber(start))]];
   const weekStart = (n: number) => n - weekday(n);

@@ -31,12 +31,12 @@ nav a[aria-current=page]{color:var(--ink);background:linear-gradient(135deg,var(
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:1.4rem}
 .card{position:relative;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:1.4rem;box-shadow:var(--shadow);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:transform .25s,border-color .25s,box-shadow .25s}
 .card::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:linear-gradient(90deg,var(--gold),var(--gold2),transparent)}
-@media(hover:hover) and (pointer:fine){.card:hover{transform:translateY(-4px);border-color:var(--gold);box-shadow:var(--shadow),0 0 28px var(--glow)}}
+@media(hover:hover) and (pointer:fine){.card:hover{transform:scale(1.006);border-color:var(--gold);box-shadow:var(--shadow),0 0 28px var(--glow)}}
 .card h2{font-size:1.3rem;color:var(--gold);margin-bottom:.7rem}
 .card p,.card small{color:var(--muted);margin-bottom:.8rem;display:block}
 .card .big{color:var(--text);font-size:1.15rem;font-family:var(--font-display);line-height:1.6}
 button,.btn{background:linear-gradient(135deg,var(--gold),var(--gold2));color:var(--ink);border:0;border-radius:10px;padding:.6rem 1.15rem;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block;margin:.2rem .3rem .2rem 0;box-shadow:0 4px 14px var(--glow);transition:transform .15s,box-shadow .2s}
-@media(hover:hover) and (pointer:fine){button:hover,.btn:hover{transform:translateY(-2px);box-shadow:0 8px 22px var(--glow)}}
+@media(hover:hover) and (pointer:fine){button:hover,.btn:hover{transform:scale(1.02);box-shadow:0 8px 22px var(--glow)}}
 button:active{transform:translateY(0)}
 button.ghost,.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line);box-shadow:none}
 button.ghost:hover{border-color:var(--gold);color:var(--gold2)}
@@ -726,7 +726,7 @@ textarea.note-body{min-height:380px;resize:vertical;font:1rem/1.7 system-ui,sans
 .template{display:grid;gap:.25rem;margin:0;padding:1rem;border-radius:14px;background:color-mix(in srgb,var(--bg1) 55%,transparent);border:1px solid var(--line);color:var(--text);box-shadow:none;text-align:left;font-weight:500}
 .template strong{font-size:1rem}
 .template span{color:var(--muted);font-size:.85rem}
-.template:hover{border-color:var(--gold);transform:translateY(-2px);box-shadow:0 8px 20px var(--glow)}
+.template:hover{border-color:var(--gold);transform:scale(1.02);box-shadow:0 8px 20px var(--glow)}
 .tip{color:var(--muted);font-size:.9rem;margin:0}
 code{font:.9em ui-monospace,Menlo,monospace;padding:.1rem .35rem;border-radius:6px;background:color-mix(in srgb,var(--bg1) 70%,transparent);border:1px solid var(--line);color:var(--gold2)}
 /* Study */
@@ -2123,6 +2123,7 @@ html.touring .dock,html.touring .plus-menu{visibility:hidden}
 @keyframes skill-pulse{50%{stroke-opacity:.45}}
 /* Meridian: a command to review before it happens, and the 👎 correction box. */
 .nadir-proposal{margin-top:.6rem;padding:.7rem .8rem;border:1px solid color-mix(in srgb,var(--gold) 55%,var(--line));border-radius:16px;background:color-mix(in srgb,var(--gold) 8%,transparent)}
+.nadir-proposal>p{white-space:pre-line}
 .nadir-proposal .eyebrow{margin:0 0 .25rem}
 .nadir-proposal p{margin:0 0 .5rem}
 .nadir-proposal-result{margin:.5rem 0 0;color:var(--muted);font-size:.92rem}
@@ -2196,6 +2197,7 @@ html.private-mode #site-header::after{content:'◐ Private';position:absolute;ri
 /* Older or low-memory phones: no glass blur, which can stutter there. */
 html.lite-glass *,html.lite-glass *::before,html.lite-glass *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 html.lite-glass :is(.card,.hero,.dock,#site-header,.side-drawer,.search-sheet,dialog){background-color:color-mix(in srgb,var(--bg1) 92%,var(--text) 8%)}
+html.lite-glass[data-mode=light] :is(.card,.hero,.dock,#site-header,.side-drawer,.search-sheet,dialog){background-color:color-mix(in srgb,var(--bg1) 98%,var(--text) 2%)}
 .whats-new ul{margin:.3rem 0 .7rem;padding-left:1.1rem}.whats-new li{margin:.25rem 0}
 .whats-new h2{font-size:1.1rem;margin:0}.whats-new ul{font-size:.92rem}.whats-new{margin-bottom:1rem}
 nav.study-jump{flex-wrap:nowrap}
@@ -2293,12 +2295,16 @@ html.app-locked body>*:not(.lock-screen){visibility:hidden}
 html.reveal-on .reveal.reveal-scale{transform:scale(.9)}
 html.reveal-on .reveal.reveal-scale.is-in{transform:none}
 
-/* Hover lift: tappable tiles rise under a mouse. Only on devices with a mouse, so on a phone a card never
-   stays lifted after a tap. */
+/* Hover lift: tappable tiles come forward under a mouse. Only on devices with a mouse, so on a phone a card never
+   stays lifted after a tap. They grow and never move away: what moves slips out from under the pointer at its edge,
+   drops back, and shakes. */
 @media(hover:hover) and (pointer:fine){
 	:is(.program-item,.deck,.worship-series,.note-item,.agenda-item,.guide-toc a,.skill-map){transition:transform var(--t-med) var(--spring),box-shadow var(--t-med),border-color var(--t-med)}
-	:is(.program-item,.deck,.worship-series,.note-item,.agenda-item):hover{transform:translateY(-3px);box-shadow:0 10px 26px rgba(0,0,0,.28),0 0 18px var(--glow)}
-	.guide-toc a:hover{transform:translateY(-2px)}
+	:is(.program-item,.deck,.worship-series,.note-item,.agenda-item):hover{transform:scale(1.012);box-shadow:0 10px 26px rgba(0,0,0,.28),0 0 18px var(--glow)}
+	.guide-toc a:hover{transform:scale(1.02)}
+	/* A pressed button shrinks. This invisible edge keeps it as big as before, so a click near the edge still lands on it. */
+	:where(button,.btn):where(:active:not([disabled],.hold-btn,.nadir-tutor-btn,.music-chip)){position:relative}
+	:where(button,.btn):where(:active:not([disabled],.hold-btn,.nadir-tutor-btn,.music-chip))::before{content:"";position:absolute;inset:-3.5%}
 }
 
 /* Parallax: the page title drifts slower than the page as it scrolls away. Scroll-driven, so it costs no

@@ -222,9 +222,10 @@ function migrate(value) {
     written: /^\d{4}-\d{2}-\d{2}$/.test(letter.written || '') ? letter.written : letter.opens, opens: letter.opens, opened: Boolean(letter.opened)
   }));
   next.calendarEvents = arrayOrEmpty(next.calendarEvents).map((event, index) => {
-    const item = objectOrEmpty(event);
+    const { skip, ...item } = objectOrEmpty(event);
+    const skipped = arrayOrEmpty(skip).filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day)).slice(-60); // single days taken out of a repeating event
     const recurrence = objectOrEmpty(item.recurrence);
-    const frequency = ['none', 'daily', 'weekly'].includes(recurrence.frequency) ? recurrence.frequency : 'none';
+    const frequency = ['none', 'daily', 'weekly', 'monthly', 'yearly'].includes(recurrence.frequency) ? recurrence.frequency : 'none';
     return {
       ...item,
       id: typeof item.id === 'string' && item.id ? item.id : `event-${index}`,
@@ -239,7 +240,8 @@ function migrate(value) {
         until: /^\d{4}-\d{2}-\d{2}$/.test(recurrence.until || '') ? recurrence.until : ''
       },
       reminder: Boolean(item.reminder),
-      remindedFor: typeof item.remindedFor === 'string' ? item.remindedFor : ''
+      remindedFor: typeof item.remindedFor === 'string' ? item.remindedFor : '',
+      ...(skipped.length ? { skip: skipped } : {})
     };
   });
   next.workoutLogs = arrayOrEmpty(next.workoutLogs);

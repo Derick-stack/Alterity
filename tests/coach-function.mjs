@@ -215,6 +215,8 @@ globalThis.fetch = realFetch; delete env.YOUTUBE_API_KEY;
   ok(/study_plan \{/.test(sys) && /add_goal \{/.test(sys) && !/add_event \{/.test(sys) && !/delete_everything/.test(sys), 'only the tools the app allows are described, unknown ones dropped');
   sent = []; r = await ask('Plan my week'); await r.text();
   ok(!/Actions you can propose/.test(sent[0].messages[0].content), 'no tools sent: none described');
+  sent = []; r = await ask('i have practice every tuesday at 5 and i need to pack my bag tonight', { tools: ['add_event', 'do'] }); await r.text();
+  ok(/do \{"commands"/.test(sent[0].messages[0].content) && /every Tuesday at 5pm/.test(sent[0].messages[0].content), 'the AI can hand several plain commands to the app', sent[0].messages[0].content.match(/Actions you can propose[^\n]*/)?.[0]);
   ok(/Essential answer first/.test(sent[0].messages[0].content) && /NEXT:/.test(sent[0].messages[0].content), 'answer rules (essential first, confidence, follow-ups) are in the prompt');
   sent = []; statuses = [503, 200]; r = await ask('Explain gravity'); const t = await r.text();
   ok(t === 'Hi' && sent.length === 2, 'a 503 is retried once and then works', String(sent.length));

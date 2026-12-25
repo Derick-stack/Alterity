@@ -112,7 +112,7 @@ export function showOnboardingIfNeeded() {
       const timeRow = h('div', { class: 'wizard-time-row', hidden: !values.reminders.enabled }, h('label', { for: 'wizard-time' }, 'Reminder time'), h('input', { id: 'wizard-time', type: 'time', value: values.reminders.time || '18:00' }));
       enabled.addEventListener('change', () => { timeRow.hidden = !enabled.checked; });
       content.push(timeRow);
-      content.push(h('p', { class: 'field-note' }, 'Optional. It shows while Alterity is open, or when you next open it.'));
+      content.push(h('p', { class: 'field-note' }, 'Optional. It shows while Alterity is open. Sign in later and it can reach you with Alterity closed, too.'));
     }
 
     const error = h('p', { class: 'form-error', role: 'alert', hidden: true });

@@ -60,7 +60,7 @@ const key = off => { const d = new Date(); d.setDate(d.getDate() - off); return 
   ok('Footer: links to data settings', (await page.getAttribute('footer a', 'href')) === 'settings.html#data');
 
   // 5. Habits page
-  await page.goto(B + 'habits.html'); await page.waitForTimeout(400);
+  await page.goto(B + 'habits.html'); await page.waitForSelector('#habit-presets .starter-chip');
   const chips = await page.$$eval('#habit-presets .starter-chip', els => els.map(e => e.textContent));
   ok('Habits: quick-add chips shown', chips.length >= 6 && !chips.some(c => /Drink 8 glasses/.test(c)), chips.join(' | '));
   ok('Habits: status help visible', await page.isVisible('.habit-status-help'));

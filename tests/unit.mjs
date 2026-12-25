@@ -1122,3 +1122,639 @@ test('offline: the file list has every file once, all of them real, and leaves n
   const files = [...readdirSync(new URL('.', root)).filter(name => name.endsWith('.html')), ...readdirSync(new URL('js/', root)).filter(name => name.endsWith('.js')).map(name => `js/${name}`), ...readdirSync(new URL('js/pages/', root)).map(name => `js/pages/${name}`)];
   assert.deepEqual(files.filter(file => !list.includes(file)), []);
 });
+
+// ---------- Meridian understands everyday sentences on this device, signed in or not ----------
+const filledState = (await import('node:module')).createRequire(import.meta.url)('./filled-state.cjs');
+const NOW = new Date(2027, 2, 10, 15, 0); // Wednesday, March 10, 3 pm
+/** An app that's been used, with its dates counted from NOW instead of today. */
+const usedApp = () => {
+  const shift = Math.round((new Date(2027, 2, 10, 12) - new Date(new Date().setHours(12, 0, 0, 0))) / 864e5);
+  const move = value => JSON.parse(JSON.stringify(value).replace(/\d{4}-\d{2}-\d{2}/g, key => { const [y, m, d] = key.split('-').map(Number); return store.getDayKey(new Date(y, m - 1, d + shift, 12)); }));
+  store.clearData();
+  store.update(state => { Object.assign(state, move(filledState())); });
+};
+const meridian = async () => { const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root)); return (text, options = {}) => parseCommand(text, NOW) || understand(text, NOW, options); };
+
+test('Meridian: events said plainly, with no “add”, become events to confirm', async () => {
+  usedApp();
+  const ask = await meridian();
+  for (const [said, title, when] of [
+    ['Chem test Friday at 8', 'Chem test', /Friday, Mar 12 at 8:00\sAM/], ['chem test on friday at 8am', 'Chem test', /Friday, Mar 12 at 8:00\sAM/],
+    ['I have a math quiz tomorrow', 'Math quiz', /Thursday, Mar 11 \(all day\)/], ['dentist april 14 3:30pm', 'Dentist', /Wednesday, Apr 14 at 3:30\sPM/],
+    ['basketball practice every tuesday and thursday at 5', 'Basketball practice', /every Tuesday and Thursday at 5:00\sPM/],
+    ['my essay is due monday', 'Essay is due', /Monday, Mar 15/], ['I work saturday 10am-2pm', 'Work', /Saturday, Mar 13 at 10:00\sAM/]
+  ]) {
+    const answer = ask(said);
+    assert.equal(answer?.kind, 'event', said);
+    assert.match(answer.summary, new RegExp(`“${title}”`), said);
+    assert.match(answer.summary, when, said);
+  }
+  const quiz = ask('Chem test Friday at 8');
+  assert.match(quiz.summary, /study sessions/, 'a test comes with a study plan, like the Calendar’s quick add');
+  quiz.apply();
+  const saved = store.getState();
+  assert.equal(saved.calendarEvents[0].title, 'Chem test');
+  assert.equal(saved.studyExams['Chem test'], '2027-03-12');
+  ask('basketball practice every tuesday and thursday at 5').apply();
+  assert.deepEqual(store.getState().calendarEvents[0].recurrence, { frequency: 'weekly', interval: 1, days: ['TU', 'TH'], until: '' });
+});
+
+test('Meridian: talking isn’t turned into events', async () => {
+  usedApp();
+  const ask = await meridian();
+  for (const said of ['I failed my chem test on Friday', 'I’m nervous about the test tomorrow', 'What is a mole?', 'Friday was awful', 'can you help me study for friday', 'I can’t wait for friday', 'My grandma has cancer', 'thanks', 'why is the sky blue', 'how do i study for a test', 'how do i focus better', 'show me a quick workout', 'I love basketball', 'tell me about Moses', 'I did great today and I want to talk about it', 'where is France', 'write an essay about dogs due friday', 'my friend is moving away saturday and i feel sad']) assert.equal(ask(said), null, said);
+});
+
+test('Meridian: repeats, time ranges and far dates are read right', async () => {
+  usedApp();
+  const ask = await meridian();
+  for (const [said, title, when] of [
+    ['remind me every day at 9pm to take out my contacts', 'Take out my contacts', /every day at 9:00\sPM/], ['remind me tomorrow to bring my calculator', 'Bring my calculator', /Thursday, Mar 11/],
+    ['remind me in 10 minutes to check the oven', 'Check the oven', /3:10\sPM/], ['remind me every weekday at 7am to pack lunch', 'Pack lunch', /every weekday at 7:00\sAM/],
+    ['remind me every morning at 7 to pray', 'Pray', /every day at 7:00\sAM/], ['block out sunday 9am church every week', 'Church', /every Sunday at 9:00\sAM/],
+    ['schedule study group saturday from 2 to 4', 'Study group', /Saturday, Mar 13 at 2:00\sPM/], ['schedule dentist in 2 weeks', 'Dentist', /Wednesday, Mar 24/], ['schedule camp in a month', 'Camp', /Saturday, Apr 10/]
+  ]) {
+    const answer = ask(said);
+    assert.equal(answer?.kind, 'event', said);
+    assert.match(answer.summary, new RegExp(`“${title}”`), `${said} → ${answer.summary}`);
+    assert.match(answer.summary, when, `${said} → ${answer.summary}`);
+  }
+  ask('remind me every day at 9pm to take out my contacts').apply();
+  assert.deepEqual([store.getState().calendarEvents[0].recurrence.frequency, store.getState().calendarEvents[0].reminder], ['daily', true]);
+  assert.match(ask('add a goal: run a 5k by may').summary, /“Run a 5k”, due Saturday, May 1/);
+  const habit = ask('add a habit to stretch every monday and friday');
+  assert.match(habit.summary, /“Stretch”.*Monday and Friday/);
+  habit.apply();
+  const { type, days } = store.getState().habitDefinitions.at(-1).schedule;
+  assert.deepEqual([type, days], ['weekdays', [1, 5]]);
+});
+
+test('Meridian: answers questions about your own calendar', async () => {
+  usedApp(); // Chemistry test Mar 13 10:00, Science fair Mar 22 (all day), Youth group weekly from Mar 3 (a Wednesday) 18:30
+  const ask = await meridian();
+  const say = said => { const answer = ask(said); assert.equal(answer?.kind, 'show', said); return answer.text; };
+  assert.match(say('what’s on my calendar today'), /6:30\sPM.*Youth group/, 'repeating events count');
+  assert.doesNotMatch(say('what’s on my calendar today'), /Science fair/);
+  assert.match(say('what do i have saturday'), /10:00\sAM.*Chemistry test/);
+  assert.match(say('what’s on my calendar tomorrow'), /Nothing/);
+  assert.match(say('am i free thursday'), /free/i);
+  assert.match(say('do i have anything saturday?'), /Chemistry test/);
+  assert.match(say('what’s coming up'), /Youth group[\s\S]*Chemistry test/);
+  assert.match(say('what’s on my calendar this week'), /Chemistry test/);
+  assert.match(say('when is my chemistry test'), /Saturday, Mar 13 at 10:00\sAM.*3 days/);
+  assert.match(say('what time is youth group'), /Wednesday, Mar 10 at 6:30\sPM/);
+  assert.match(ask('cancel youth group').summary, /every Wednesday/, 'not the date it first started');
+  assert.equal(ask('what time is it in Paris'), null);
+});
+
+test('Meridian: goals, habits, grades, cards and lifts, from what you’ve saved', async () => {
+  usedApp();
+  const ask = await meridian();
+  const text = said => ask(said)?.text || '';
+  assert.match(text('show my goals'), /Read 12 books[\s\S]*Finish the science fair project/);
+  store.update(state => { state.goals[0].log = [{ date: '2027-03-01', amount: 3 }]; });
+  assert.match(text('how close am i to reading 12 books'), /3 of 12 books/);
+  const log = ask('I read 1 book today');
+  assert.match(log.summary, /“Read 12 books”.*4 of 12/);
+  log.apply();
+  assert.equal(store.getState().goals[0].log.at(-1).amount, 1);
+  assert.match(text('what habits are left'), /Daily Three|left/i);
+  assert.match(text('what’s left today'), /Faith|Fitness|Focus/);
+  store.update(state => { delete state.habitLogs['2027-03-10']; });
+  for (const said of ['I drank my water', 'check off water', 'mark water done']) assert.match(ask(said)?.summary || '', /Drink 8 glasses of water/, said);
+  assert.match(ask('i did my reading')?.summary || '', /Read 10 pages/);
+  assert.match(text('what’s my grade in chemistry'), /8\d(\.\d)?%/);
+  assert.match(text('what do i need on my next chemistry test to get an A'), /Chemistry/);
+  assert.match(text('how many cards are due'), /card/);
+  assert.match(text('how much did i squat last time'), /Goblet squat/);
+  const run = ask('log a 30 minute run');
+  assert.match(run.summary, /run: 30 minutes/);
+  run.apply();
+  assert.deepEqual([store.getState().cardioLogs[0].type, store.getState().cardioLogs[0].minutes, store.getState().workoutLogs[0].minutes], ['Run', 30, 30]);
+  assert.match(ask('i ran 3 miles in 28 minutes').summary, /3 mi/);
+  assert.match(text('i ran 3 miles'), /How long/);
+  assert.match(ask('start a 25 minute focus timer').summary, /25/);
+});
+
+test('Meridian: finds anything in the app, does everyday math, and says what it is', async () => {
+  usedApp();
+  const ask = await meridian();
+  const link = said => ask(said)?.links?.[0]?.href;
+  for (const [said, place] of [['how do i turn on dark mode', 'settings.html#mode-options'], ['how do i export my data', 'settings.html#export'], ['where are my notes', 'focus.html#notes'], ['how do i add a friend', 'index.html#partners'], ['how do i change my daily three', 'settings.html#track-options'], ['open settings', 'settings.html'], ['go to workouts', 'workouts.html'], ['take me to the bible reading plan', 'faith.html#bible-plan'], ['turn on dark mode', 'settings.html#mode-options'], ['how do i delete my account', 'settings.html#account']]) assert.equal(link(said), place, said);
+  assert.match(ask('what’s 15% of 80').text, /= 12\b/);
+  assert.match(ask('20% off 45').text, /36/);
+  assert.match(ask('convert 5 miles to km').text, /8\.05 km/);
+  assert.match(ask('how many pounds is 60 kg').text, /132\.3 lb/);
+  assert.match(ask('are you a real person').text, /software|not a person/i);
+});
+
+test('Meridian: forgives typos, but never guesses at deleting', async () => {
+  usedApp();
+  const { fixTypos } = await import(new URL('js/meridian-answers.js', root));
+  const ask = await meridian();
+  const again = said => ask(said) || ask(fixTypos(said));
+  assert.match(again('remnd me to call mom tomoro at 5').summary, /“Call mom” on Thursday, Mar 11 at 5:00\sPM/);
+  assert.match(again('shedule dentist tuesdy 3pm').summary, /“Dentist”.*Tuesday, Mar 16 at 3:00\sPM/);
+  assert.equal(fixTypos('My grandma has cancer'), 'My grandma has cancer');
+  assert.equal(fixTypos('the match on friday'), 'the match on friday');
+});
+
+test('Meridian: changing what’s there: later, one day off, a new name, or gone', async () => {
+  usedApp();
+  const ask = await meridian();
+  const find = title => store.getState().calendarEvents.find(event => event.title === title);
+  assert.match(ask('push the science fair back a week').summary, /Monday, Mar 22 to Monday, Mar 29/);
+  assert.match(ask('move the chemistry test 2 days earlier').summary, /to Thursday, Mar 11 at 10:00\sAM/);
+  assert.match(ask('move chemistry test an hour later').summary, /at 11:00\sAM/);
+  // The test's date in Study goes with it, so the study plan stays right.
+  const moved = ask('move chemistry test to monday').apply();
+  assert.deepEqual([find('Chemistry test').date, store.getState().studyExams.Chemistry], ['2027-03-15', '2027-03-15']);
+  moved.undo();
+  assert.deepEqual([find('Chemistry test').date, store.getState().studyExams.Chemistry], ['2027-03-13', '2027-03-13']);
+  // One week off, without losing the rest.
+  const off = ask('cancel youth group this week');
+  assert.match(off.summary, /Skip “Youth group” on Wednesday, Mar 10/);
+  off.apply();
+  assert.match(ask('when is youth group').text, /Wednesday, Mar 17/);
+  assert.equal(cal.occursOn(find('Youth group'), new Date(2027, 2, 10)), false);
+  assert.match(cal.serializeICS([find('Youth group')]), /EXDATE:20270310T183000/);
+  assert.match(ask('no youth group next week').summary, /Mar 17/);
+  assert.match(ask('rename chemistry test to chem final').summary, /“Chemistry test” to “Chem final”/);
+  ask('rename chemistry test to chem final').apply();
+  assert.ok(find('Chem final'));
+  const goal = ask('delete my goal read 12 books');
+  assert.match(goal.summary, /Delete the goal “Read 12 books”/);
+  const undo = goal.apply().undo;
+  assert.equal(store.getState().goals.some(item => item.title === 'Read 12 books'), false);
+  undo();
+  assert.equal(store.getState().goals.some(item => item.title === 'Read 12 books'), true);
+  assert.match(ask('delete the water habit').summary, /“Drink 8 glasses of water”/);
+  ask('delete the water habit').apply();
+  assert.equal(store.getState().habitDefinitions.find(item => item.id === 'water').archived, true, 'its history is kept');
+});
+
+test('Meridian: “Friday” on a Friday is next week, and misspelled requests keep clean titles', async () => {
+  usedApp();
+  const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const wednesday = said => understand(said, NOW);
+  assert.match(wednesday('chem test wednesday at 8').summary, /Mar 17/);
+  assert.match(wednesday('chem test today at 8pm').summary, /Mar 10 at 8:00\sPM/);
+  assert.match(wednesday('shedule dentist tuesday 3pm').summary, /“Dentist”/);
+  const { parseCommand } = await import(new URL('js/commands.js', root));
+  assert.match(parseCommand('schedule my history project due april 20', NOW).summary, /“History project due”/);
+  const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root));
+  store.update(state => { state.water = {}; });
+  assert.match(offlineReply('how much water did i have', buildContext()).text, /0 glasses/);
+  assert.match(offlineReply('what is a mole', buildContext(), { guest: true }).text, /sign in/i);
+});
+
+test('calendar: every month and every year', () => {
+  const on = (event, ...day) => cal.occursOn({ recurrence: { interval: 1, days: [], until: '', ...event.recurrence }, ...event }, new Date(...day));
+  const birthday = { date: '2027-05-03', recurrence: { frequency: 'yearly' } };
+  assert.deepEqual([on(birthday, 2027, 4, 3), on(birthday, 2028, 4, 3), on(birthday, 2028, 5, 3), on(birthday, 2028, 4, 4), on(birthday, 2026, 4, 3)], [true, true, false, false, false]);
+  const rent = { date: '2027-01-31', recurrence: { frequency: 'monthly' } };
+  assert.deepEqual([on(rent, 2027, 1, 28), on(rent, 2027, 2, 31), on(rent, 2027, 3, 30), on(rent, 2027, 3, 29)], [true, true, true, false], 'the 31st falls on the last day of a shorter month');
+  const leap = { date: '2028-02-29', recurrence: { frequency: 'yearly' } };
+  assert.deepEqual([on(leap, 2029, 1, 28), on(leap, 2032, 1, 29), on(leap, 2032, 1, 28)], [true, true, false]);
+  // Kept by the app, and in and out of a calendar file.
+  store.clearData(); store.restoreData({ calendarEvents: [{ id: 'b', title: 'Mom’s birthday', ...birthday }] });
+  const kept = store.getState().calendarEvents[0];
+  assert.equal(kept.recurrence.frequency, 'yearly');
+  const file = cal.serializeICS([kept]);
+  assert.match(file, /RRULE:FREQ=YEARLY/);
+  assert.equal(cal.parseICS(file)[0].recurrence.frequency, 'yearly');
+  assert.equal(cal.parseICS(file.replace('FREQ=YEARLY', 'FREQ=MONTHLY;BYDAY=2TU'))[0].recurrence.frequency, 'none', 'a pattern it can’t follow is one event, not a wrong repeat');
+});
+
+test('Meridian: the way people really type', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const wrong = [];
+  const check = (said, kind, pattern, options = {}) => {
+    const answer = parseCommand(said, NOW) || understand(said, NOW, options);
+    const text = answer ? (answer.kind === 'show' ? answer.text : answer.summary) : '';
+    if ((answer?.kind || null) !== kind || (pattern && !pattern.test(text))) wrong.push(`${said}\n        → ${answer ? `[${answer.kind}] ${text.replace(/\n/g, ' / ')}` : 'null'}   (wanted ${kind} ${pattern || ''})`);
+  };
+  // Dates and events
+  check('yo add bio test on the 15th', 'event', /“Bio test”.*Monday, Mar 15/);
+  check('hey can you add chem lab friday at 2', 'event', /“Chem lab”.*Friday, Mar 12 at 2:00\sPM/);
+  check('put moms birthday on may 3 every year', 'event', /“Moms birthday”.*every year on May 3/);
+  check('dads birthday is june 9 every year', 'event', /“Dads birthday”.*every year on Jun(?:e)? 9/);
+  check('rent due on the 1st every month', 'event', /“Rent due”.*every month on the 1st/);
+  check('work saturday 9 to 5', 'event', /“Work”.*Saturday, Mar 13 at 9:00\sAM/);
+  check('practice 4 to 6 tomorrow', 'event', /“Practice”.*Thursday, Mar 11 at 4:00\sPM/);
+  check('read chapters 3 to 5 for tomorrow', null);
+  check('movie night friday 7', 'event', /“Movie night”.*Friday, Mar 12 at 7:00\sPM/);
+  check('i have practice at 4 today', 'event', /“Practice”.*Wednesday, Mar 10 at 4:00\sPM/);
+  check('i got a dentist appointment next tuesday at 2:30', 'event', /“Dentist appointment”.*Tuesday, Mar 16 at 2:30\sPM/);
+  check('gym at 6', 'event', /“Gym”.*Wednesday, Mar 10 at 6:00\sPM/);
+  check('meeting with mr. lopez monday at lunch', 'event', /“Meeting with mr\. lopez”.*Monday, Mar 15 at 12:00\sPM/);
+  check('add flag football tryouts mar 19 at 3pm and remind me', 'event', /“Flag football tryouts”.*Mar 19 at 3:00\sPM.*remind/i);
+  check('add chem tst friday', 'event', /“Chem test”/);
+  check('my chemistry test moved to monday', 'event-move', /“Chemistry test” from Saturday, Mar 13.*to Monday, Mar 15/);
+  check('bio quiz got moved to thursday', 'event', /“Bio quiz”.*Thursday, Mar 11/);
+  check('youth group is at 7 now', 'event-move', /“Youth group”.*7:00\sPM/);
+  check('make youth group start at 7', 'event-move', /“Youth group”.*7:00\sPM/);
+  check('delete everything on friday', 'show', /one at a time/i);
+  check('clear my calendar', 'show', /one at a time/i);
+  // Questions about days
+  check('whats due this week', 'show', /Chemistry test/);
+  check('what hw do i have', 'show', /Chemistry test/);
+  check('how many days until my chemistry test', 'show', /3 days/);
+  check('how long until the science fair', 'show', /12 days/);
+  check('how many days until christmas', 'show', /290 days/);
+  check('when is easter', 'show', /Sunday, Mar 28.*18 days/);
+  check('when is thanksgiving', 'show', /Thursday, Nov 25/);
+  check('how many days until summer', 'show', /“summer”.*calendar/i);
+  check('what day is it', 'show', /Wednesday, March 10, 2027/);
+  check('what time is it', 'show', /3:00\sPM/);
+  check('when am i free tomorrow', 'show', /free/i);
+  check('when am i free today', 'show', /Youth group/);
+  // Reminders
+  check('remind me', 'show', /What should I remind you about/);
+  check('remind me an hour before my chemistry test', 'event', /Remind you: “Chemistry test at 10:00\sAM”.*Saturday, Mar 13 at 9:00\sAM/);
+  check('remind me the day before the science fair', 'event', /“Science fair is tomorrow”.*Sunday, Mar 21 at 6:00\sPM/);
+  check('remind me 30 minutes before youth group', 'event', /“Youth group at 6:30\sPM”.*Wednesday, Mar 10 at 6:00\sPM/);
+  check('remind me about the science fair', 'event-remind', /“Science fair”.*Monday, Mar 22 at 9:00\sAM/);
+  check('remind me about my chemistry test', 'show', /already.*“Chemistry test”/);
+  check('remind me when i get home to do laundry', 'show', /time/);
+  check('wake me up at 6', 'show', /alarm/i);
+  check('set an alarm for 6am', 'show', /alarm/i);
+  // Timers and goals
+  check('pomodoro', 'timer', /25 minutes/);
+  check('stop the timer', 'show', /No timer/);
+  check('save $200 by june', 'goal', /“Save \$200”.*Jun 1/);
+  // Logging
+  check('i worked out for 45 minutes', 'workout', /45 minutes/);
+  check('i lifted for an hour', 'workout', /60 minutes/);
+  check('i did my workout', 'show', /how long/i);
+  check('i did 50 pushups', 'show', /50/);
+  check('skip my workout today', 'workout-skip', /Full body A/);
+  check('i drank 2 glasses of water', 'water', /2 glasses.*2 of 8/);
+  check('log water', 'water', /1 glass.*1 of 8/);
+  check('i read my devotional', 'devotional', /devotional/);
+  check('i prayed today', 'faith', /Faith/);
+  check('i read john 3', 'faith', /John 3/);
+  check('i got a 92 on my chem test', 'grade', /92%.*Chemistry tests.*86\.9% to 87\.3%/);
+  check('i got 18/20 on my chemistry quiz', 'grade', /90%.*Chemistry quizzes/);
+  check('i got a 75 on my bio test', 'show', /Bio/);
+  // Faith
+  check('what should i read today', 'show', /Day 3 of 30.*Matthew 6–8/);
+  check('verse about strength', 'show', /Philippians 4:13|Isaiah 40:31/);
+  check('give me a bible verse for anxiety', 'show', /Philippians 4:6–7|1 Peter 5:7/);
+  // Looking back
+  check('how many workouts did i do this month', 'show', /4 workouts/);
+  check('how long did i focus this week', 'show', /100 minutes/);
+  check('how many miles did i run this month', 'show', /3\.1 mi/);
+  check('what did i do yesterday', 'show', /25 minutes of focus/);
+  check('what level am i', 'show', /Level 7.*640 XP/);
+  // School
+  check('whats my gpa', 'show', /3\.0/);
+  check('what should i study first', 'show', /Chemistry/);
+  check('make a study plan', 'show', /Chemistry/);
+  check('make a study plan', null, null, { ai: true });
+  // Notes and to-dos
+  check('make a note: ask about the lab', 'note', /“Ask about the lab”/);
+  check('note to self buy poster board', 'note', /“Buy poster board”/);
+  check('add milk to my to-do list', 'task', /“Milk”/);
+  check('search my notes for molar', 'show', /Moles/);
+  check('open my chem notes', 'show', /Moles/);
+  // The app itself
+  check('sign out', 'show', /Account/);
+  check('delete my account', 'show', /Account/);
+  check('change my name to alex', 'name', /“Alex”/);
+  check('call me alex', 'name', /“Alex”/);
+  check('make the text bigger', 'show', /Text size/);
+  check('change the color to blue', 'show', /Accent color/);
+  check('is my data private', 'show', /this device/);
+  check('whats new', 'show', /Daily Three/);
+  check('i found a bug', 'show', /report/i);
+  check('play some music', 'show', /music/i);
+  check('play worship music', 'show', /Worship music/);
+  check('make me a workout plan', 'show', /strength or your sport/i);
+  check('make me a workout plan', null, null, { ai: true });
+  check('my knee hurts', 'show', /doctor/);
+  check('my knee hurts', null, null, { ai: true });
+  // Math
+  check('whats 3/4 as a percent', 'show', /75%/);
+  check('square root of 144', 'show', /= 12$/);
+  check('20% tip on 35', 'show', /7.*42/);
+  check('what is 5 squared', 'show', /= 25$/);
+  check('solve 2x + 3 = 11', 'show', /x = 4/);
+  check('3x - 5 = 10', 'show', /x = 5/);
+  // Left for the AI, or for an honest “I can’t answer that here”
+  ['whats the weather', 'tell me a joke', 'how do i get better at chemistry', 'i failed my test', 'what is the capital of france', 'how many calories in a banana', 'write me a story about a dragon', 'i miss my friend', 'my mom is sick', 'should i quit the team', 'what does the bible say about tattoos', 'why do we have seasons', 'i want to talk about friday', 'is water wet', 'who won the game last night'].forEach(said => check(said, null, null, { ai: true }));
+  assert.equal(wrong.length, 0, `${wrong.length} misread:\n      ${wrong.join('\n      ')}`);
+});
+
+test('Meridian: what those requests do when you confirm, and undo', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const today = store.getDayKey(NOW);
+  const ask = said => { const answer = parseCommand(said, NOW) || understand(said, NOW); assert.ok(answer?.apply, said); return answer; };
+  const state = () => store.getState();
+  /** Confirm it, look, undo it, and everything is as it was. */
+  const round = (said, look, expected) => {
+    usedApp();
+    const whole = () => JSON.parse(JSON.stringify({ ...state(), firstWeek: null })); // the first-week checklist keeps its ticks
+    const before = whole();
+    const done = ask(said).apply();
+    assert.deepEqual(look(state()), expected, said);
+    assert.equal(typeof done.undo, 'function', `${said}: can be undone`);
+    done.undo();
+    assert.deepEqual(whole(), before, `${said}: undo puts everything back`);
+  };
+  const event = title => current => { const found = current.calendarEvents.find(item => item.title === title); return found && [found.date, found.time, found.recurrence.frequency, found.reminder]; };
+  round('put moms birthday on may 3 every year', event('Moms birthday'), ['2027-05-03', '', 'yearly', false]);
+  round('add flag football tryouts mar 19 at 3pm and remind me', event('Flag football tryouts'), ['2027-03-19', '15:00', 'none', true]);
+  round('remind me an hour before my chemistry test', event('Chemistry test at 10:00 AM'), ['2027-03-13', '09:00', 'none', true]);
+  round('remind me about the science fair', event('Science fair'), ['2027-03-22', '', 'none', true]);
+  round('Chem quiz friday at 8', current => [Boolean(event('Chem quiz')(current)), current.studyExams['Chem quiz'] || current.studyExams.Chem], [true, '2027-03-12']);
+  round('save $200 by june', current => current.goals.at(-1).title, 'Save $200');
+  round('add a habit: stretch', current => current.habitDefinitions.at(-1).title, 'Stretch');
+  round('skip my workout today', current => current.workoutRoutines[0].skip, [today]);
+  round('i worked out for 45 minutes', current => [current.workoutLogs[0].minutes, current.workoutLogs[0].date], [45, today]);
+  round('i got a 92 on my chem test', current => current.studyGrades.Chemistry.scores.tests, [88, 91, 92]);
+  round('make a note: ask about the lab', current => current.studyNotes[0].title, 'Ask about the lab');
+  round('add milk to my to-do list', current => current.focusTasks.at(-1).title, 'Milk');
+  round('change my name to alex', current => current.name, 'Alex');
+  round('change my book goal to 20 books', current => [current.goals[0].target, current.goals[0].title], [20, 'Read 20 books']);
+  round('cancel my reminder about the chemistry test', event('Chemistry test'), ['2027-03-13', '10:00', 'none', false]);
+  round('i did legs for an hour', current => [current.workoutLogs[0].title, current.workoutLogs[0].minutes], ['Legs', 60]);
+});
+
+test('Meridian: verses by topic are word for word, and topics are matched as whole words', async () => {
+  const { VERSES, verseFor } = await import(new URL('js/verses.js', root));
+  assert.ok(VERSES.length >= 40 && VERSES.every(([ref, text]) => /^\d? ?[A-Z][a-z]+ \d+:\d+(?:–\d+)?$/.test(ref) && text.length > 20 && !/[[\]#<>]/.test(text)));
+  assert.equal(new Set(VERSES.map(([ref]) => ref)).size, VERSES.length);
+  assert.match(verseFor('a verse about being scared')[0], /Joshua 1:9|Isaiah 41:10/);
+  assert.match(verseFor('verse for my math test')[0], /James 1:5|Proverbs 3:5–6/);
+  assert.equal(verseFor('a verse about giraffes'), null);
+  const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root));
+  usedApp();
+  const guest = said => offlineReply(said, buildContext(), { guest: true }).text;
+  for (const said of ['whats the weather', 'tell me about the universe', 'is airplane mode bad', 'quite a lot of brunch', 'how many calories in a banana', 'who won the game last night', 'when was the civil war']) assert.match(guest(said), /without the AI/, said);
+  assert.match(guest('i failed my test'), /sorry/i);
+  assert.match(guest('im bored'), /flashcards|walk/i);
+  assert.match(guest('i feel sad'), /sorry|hard|heavy/i);
+  assert.match(guest('im so tired'), /Rest/);
+  assert.match(guest('give me a quick workout'), /circuit/);
+});
+
+test('Meridian: what the AI is told is next on your calendar includes what repeats', async () => {
+  usedApp();
+  const { mentorContext } = await import(new URL('js/nadir.js', root));
+  const { upcoming } = mentorContext(store.getState(), NOW);
+  assert.deepEqual(upcoming.slice(0, 2), ['Youth group 2027-03-10 18:30', 'Chemistry test 2027-03-13 10:00']);
+});
+
+test('Meridian: moving something that repeats moves its weekday too, and says so', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const ask = said => parseCommand(said, NOW) || understand(said, NOW);
+  const group = () => store.getState().calendarEvents.find(event => event.title === 'Youth group');
+  usedApp();
+  const later = ask('make youth group start at 7');
+  assert.match(later.summary, /“Youth group” from every Wednesday at 6:30\sPM to every Wednesday at 7:00\sPM/);
+  const before = JSON.stringify(group());
+  const day = ask('move youth group to thursday');
+  assert.match(day.summary, /from every Wednesday at 6:30\sPM to every Thursday at 6:30\sPM/);
+  const done = day.apply();
+  assert.deepEqual([10, 11, 17, 18].map(date => cal.occursOn(group(), new Date(2027, 2, date))), [false, true, false, true]);
+  done.undo();
+  assert.equal(JSON.stringify(group()), before);
+  // The same when the weekday is written into the repeat.
+  ask('basketball practice every tuesday at 5').apply();
+  ask('move basketball practice to friday').apply();
+  const practice = store.getState().calendarEvents.find(event => event.title === 'Basketball practice');
+  assert.deepEqual([16, 19, 23, 26].map(date => cal.occursOn(practice, new Date(2027, 2, date))), [false, true, false, true], 'it was to start on Tuesday the 16th');
+  // On several days there's no telling which one is meant.
+  ask('choir every monday and wednesday at 4').apply();
+  assert.match(ask('move choir to friday').text, /every Monday and Wednesday.*calendar/s);
+  assert.match(ask('move choir to 5').summary, /every Monday and Wednesday at 5:00\sPM/);
+  // Things the app doesn't keep are said plainly, never pretended.
+  assert.match(ask('i weigh 150').text, /doesn’t keep body weight/);
+  assert.match(ask('i slept 7 hours').text, /sleep/);
+});
+
+test('Meridian: several days, two things at once, date ranges, and other everyday turns of phrase', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const wrong = [];
+  const check = (said, kind, pattern, options = {}) => {
+    const answer = parseCommand(said, NOW) || understand(said, NOW, options);
+    const text = answer ? (answer.kind === 'show' ? answer.text : answer.summary) : '';
+    if ((answer?.kind || null) !== kind || (pattern && !pattern.test(text))) wrong.push(`${said}\n        → ${answer ? `[${answer.kind}] ${text.replace(/\n/g, ' / ')}` : 'null'}   (wanted ${kind} ${pattern || ''})`);
+  };
+  check('track practice mon wed fri at 3:30', 'event', /“Track practice”.*every Monday, Wednesday and Friday at 3:30\sPM/);
+  check('practice mondays and thursdays at 4', 'event', /“Practice”.*every Monday and Thursday at 4:00\sPM/);
+  check('bible study every thursday night at 7', 'event', /“Bible study”.*every Thursday at 7:00\sPM/);
+  check('party friday night at 9', 'event', /“Party”.*Friday, Mar 12 at 9:00\sPM/);
+  check('summer camp june 14 to june 18', 'event', /“Summer camp”.*every day from Monday, Jun 14 to Friday, Jun 18/);
+  check('spring break march 13-21', 'event', /“Spring break”.*every day from Saturday, Mar 13 to Sunday, Mar 21/);
+  check('spring break starts march 20', 'event', /“Spring break”.*Saturday, Mar 20/);
+  check('practice every tuesday at 5 until may 25', 'event', /“Practice”.*every Tuesday at 5:00\sPM.*until Tuesday, May 25/);
+  check('i have church tomorrow at 10 and then lunch with grandma at 1', 'events', /“Church”.*Thursday, Mar 11 at 10:00\sAM.*“Lunch with grandma”.*Thursday, Mar 11 at 1:00\sPM/s);
+  check('add english essay due the 15th and math test the 16th', 'events', /“English essay due”.*Mar 15.*“Math test”.*Mar 16/s);
+  check('macaroni and cheese night friday at 6', 'event', /“Macaroni and cheese night”/);
+  check('set up a study session for chemistry on sunday', 'event', /“Chemistry study”.*Sunday, Mar 14/);
+  check('schedule a haircut', 'show', /When/);
+  check('add practice to my calendar', 'show', /When/);
+  check('i need to study for my math test on friday', 'event', /“Math test”.*Friday, Mar 12/);
+  check('when does youth group start', 'show', /6:30\sPM/);
+  check('how busy is next week', 'show', /Youth group|Chemistry/);
+  // Reminders
+  check('remind me the night before my chemistry test to pack a calculator', 'event', /Remind you: “Pack a calculator”.*Friday, Mar 12 at 8:00\sPM/);
+  check('dont let me forget to email mr smith tomorrow', 'event', /Remind you: “Email mr smith”.*Mar 11/);
+  check('text grandma at 5', 'event', /Remind you: “Text grandma”.*5:00\sPM/);
+  check('what reminders do i have', 'show', /Chemistry test/);
+  check('cancel my reminder about the chemistry test', 'event-remind', /“Chemistry test”/);
+  // Goals and habits
+  check('i finished my goal', 'show', /Which/);
+  check('change my book goal to 20 books', 'goal-target', /“Read 12 books”.*20/);
+  check('i did my habits', 'show', /already/);
+  check('uncheck water', 'habit-undo', /“Drink 8 glasses of water”/);
+  check('which habits did i miss this week', 'show', /Drink 8 glasses of water: \d of 7/);
+  // Workouts
+  check('i ran a mile in 8 minutes', 'cardio', /1 mi, 8 minutes/);
+  check('ran 5k this morning 27 min', 'cardio', /5 km, 27 minutes/);
+  check('i swam 20 laps', 'show', /How long/);
+  check('did legs today for an hour', 'workout', /“Legs”, 60 minutes/);
+  check('whats my best squat', 'show', /Goblet squat.*lb/);
+  // School and faith
+  check('i got an 88 in english', 'show', /“English”/);
+  check('i got an A on my essay', 'show', /number/);
+  check('make me a practice test', 'show', /Study/);
+  check('make me a practice test', null, null, { ai: true });
+  check('what does john 3:16 say', 'show', /For God so loved the world/);
+  check('what does romans 8:28 say', 'show', /Romans 8:28/);
+  // About Meridian and the app
+  check('who made you', 'show', /Meridian/);
+  check('are you chatgpt', 'show', /Meridian/);
+  check('what do you know about me', 'show', /moles and grams/);
+  check('turn on dark mode', 'show', /already on/i);
+  check('light mode', 'mode', /light/i);
+  check('how do i connect my google calendar', 'show', /Google/);
+  check('does this work offline', 'show', /without internet/);
+  check('is this free', 'show', /free/i);
+  // Everyday math
+  check('whats 7 times 8', 'show', /= 56$/);
+  check('whats half of 90', 'show', /= 45$/);
+  check('average of 80 90 and 100', 'show', /= 90$/);
+  check('whats 2 to the power of 8', 'show', /= 256$/);
+  check('convert 3 hours to minutes', 'show', /180 min/);
+  check('how many ounces in a pound', 'show', /16 oz/);
+  check('how many cups in a gallon', 'show', /16 cups/);
+  check('5\'10 in cm', 'show', /177\.8 cm/);
+  check('5 miles to km', 'show', /8\.05 km/);
+  // Not a list of two, not a range, not a request
+  check('chapters 3 to 5 are so hard', null, null, { ai: true });
+  check('what is the difference between mitosis and meiosis', null, null, { ai: true });
+  check('tell me about ruth and boaz', null, null, { ai: true });
+  check('i had a great day today', null, null, { ai: true });
+  check('text me a good idea for a project', null, null, { ai: true });
+  check('how many people live in texas', null, null, { ai: true });
+  assert.equal(wrong.length, 0, `${wrong.length} misread:\n      ${wrong.join('\n      ')}`);
+  // Two at once are two events, and one undo.
+  const two = parseCommand('add english essay due the 15th and math test the 16th', NOW) || understand('add english essay due the 15th and math test the 16th', NOW);
+  const before = store.getState().calendarEvents.length;
+  const done = two.apply();
+  assert.equal(store.getState().calendarEvents.length + (store.getState().studyExams['Math test'] ? 1 : 0), before + 2);
+  done.undo();
+  assert.deepEqual([store.getState().calendarEvents.length, store.getState().studyExams['Math test']], [before, undefined]);
+  const camp = understand('summer camp june 14 to june 18', NOW); camp.apply();
+  const saved = store.getState().calendarEvents[0];
+  assert.deepEqual([13, 14, 18, 19].map(day => cal.occursOn(saved, new Date(2027, 5, day))), [false, true, true, false]);
+});
+
+test('Meridian without the AI: small talk and hard moments get a human answer, not an error', async () => {
+  usedApp();
+  const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root));
+  const guest = said => offlineReply(said, buildContext(), { guest: true }).text;
+  for (const [said, pattern] of [['i got into a fight with my friend', /sorry/i], ['nobody likes me', /sorry/i], ['i feel like giving up on school', /sorry/i], ['i had a great day today', /great/i], ['im so proud of myself', /great|proud/i], ['i missed my workout yesterday', /one missed day/i], ['goodnight', /good night/i], ['ok', /anything else/i], ['lol', /anything else/i], ['thats not what i asked', /another way/i], ['youre wrong', /another way/i], ['what', /another way/i], ['how are you', /./]]) {
+    assert.match(guest(said), pattern, said);
+    assert.doesNotMatch(guest(said), /without the AI|circuit/, said);
+  }
+});
+
+test('older iPhones: no script uses a pattern Safari only reads since iOS 16.4 (it would stop the whole page)', async () => {
+  const { readdirSync } = await import('node:fs');
+  const files = [...readdirSync(new URL('js/', root)).filter(name => name.endsWith('.js')).map(name => `js/${name}`), ...readdirSync(new URL('js/pages/', root)).map(name => `js/pages/${name}`), 'sw.js'];
+  const found = files.filter(file => /\(\?<[=!]/.test(readFileSync(new URL(file, root), 'utf8')));
+  assert.deepEqual(found, []);
+  // The two that had one still find formulas and split sentences the same way.
+  const { hasMath } = await import(new URL('js/rich-text.js', root));
+  assert.deepEqual(['$x^2$', 'so $a + b$ is', 'it costs $5 and $10', '$ 5$', '$5 $', '$$x$$'].map(hasMath), [true, true, false, false, false, true]);
+  const cards = extractCards('Osmosis is the movement of water through a membrane. Diffusion is the movement of particles, e.g. gas, from high to low. Pi is about 3.14 in value.');
+  assert.ok(cards.some(card => /Osmosis/i.test(`${card.front} ${card.back}`) && !/Diffusion/.test(`${card.front} ${card.back}`)), JSON.stringify(cards));
+  assert.ok(cards.some(card => /e\.g\. gas/.test(`${card.front} ${card.back}`)), JSON.stringify(cards));
+});
+
+test('Meridian: “next week” is the week on the calendar, and more turns of phrase', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const FRIDAY = new Date(2027, 2, 12, 15, 0);
+  const wrong = [];
+  const check = (said, kind, pattern, { now = NOW, ai = false } = {}) => {
+    const answer = parseCommand(said, now) || understand(said, now, { ai });
+    const text = answer ? (answer.kind === 'show' ? answer.text : answer.summary) : '';
+    if ((answer?.kind || null) !== kind || (pattern && !pattern.test(text))) wrong.push(`${said}\n        → ${answer ? `[${answer.kind}] ${text.replace(/\n/g, ' / ')}` : 'null'}   (wanted ${kind} ${pattern || ''})`);
+  };
+  // On Friday, next week is Sunday to Saturday after this one, not “a week from today”.
+  store.update(state => { state.calendarEvents.push({ id: 'w', title: 'Lab day', date: '2027-03-15', time: '09:00', type: 'custom', recurrence: { frequency: 'none', interval: 1, days: [], until: '' }, reminder: false }); });
+  check('what’s on my calendar next week', 'show', /Lab day/, { now: FRIDAY });
+  check('no youth group next week', 'event-skip', /Wednesday, Mar 17/, { now: FRIDAY });
+  check('cancel youth group this week', 'show', /isn’t on this week/, { now: FRIDAY });
+  check('do i have any tests next week', 'show', /Nothing to be tested on next week/, { now: FRIDAY });
+  check('do i have any tests this week', 'show', /Chemistry test/, { now: FRIDAY });
+  // Reminders by other names, and things that have to be done
+  check('add a reminder to water the plants every sunday', 'event', /Remind you: “Water the plants” every Sunday/);
+  check('ping me at 7:30 to do my reading', 'event', /Remind you: “Do my reading”.*7:30\sPM/);
+  check('i need to turn in my permission slip by thursday', 'event', /“Turn in my permission slip”.*Thursday, Mar 11.*remind/i);
+  check('we have a half day on friday', 'event', /“Half day”.*Friday, Mar 12/);
+  check('my shift is 4 to 9 on sunday', 'event', /“Shift”.*Sunday, Mar 14 at 4:00\sPM/);
+  // Questions
+  check('cancel practice tomorrow', 'show', /don’t see “practice”/);
+  check('is my chemistry test on monday', 'show', /No.*Saturday, Mar 13/);
+  check('is my chemistry test on saturday', 'show', /Yes.*10:00\sAM/);
+  check('how long till my next test', 'show', /Chemistry test.*3 days/);
+  check('how much time do i have before the science fair', 'show', /12 days/);
+  check('anything due tomorrow', 'show', /Nothing due/);
+  // Done, and looking back
+  check('i’m done with the science fair project', 'goal-done', /science fair/);
+  check('done with water', 'show', /already checked off/);
+  check('how am i doing on my reading goal', 'show', /0 of 12 books/);
+  check('played basketball for 2 hours', 'workout', /“Basketball”, 120 minutes/);
+  check('when was my last workout', 'show', /Full body A.*Mon, Mar 8/);
+  check('what did i lift on monday', 'show', /Goblet squat/);
+  check('25 minute timer', 'timer', /25 minutes/);
+  check('start studying', 'timer', /minutes/);
+  check('what’s my chemistry average', 'show', /86\.9%/);
+  check('which chapter am i on in the bible', 'show', /Matthew 6–8/);
+  // The app
+  check('can i use this on my computer', 'show', /Yes/);
+  check('hide the faith page', 'show', /Hide pages/);
+  check('is it going to rain tomorrow', null, null, { ai: true });
+  check('is the bank open on monday', null, null, { ai: true });
+  check('i need to talk about something', null, null, { ai: true });
+  check('tell me at what age kids learn to read', null, null, { ai: true });
+  assert.equal(wrong.length, 0, `${wrong.length} misread:\n      ${wrong.join('\n      ')}`);
+  const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root));
+  assert.match(offlineReply('my parents are fighting', buildContext(), { guest: true }).text, /sorry/i);
+});
+
+test('Meridian: a last round of real sentences', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const wrong = [];
+  const check = (said, kind, pattern) => {
+    const answer = parseCommand(said, NOW) || understand(said, NOW);
+    const text = answer ? (answer.kind === 'show' ? answer.text : answer.summary) : '';
+    if ((answer?.kind || null) !== kind || (pattern && !pattern.test(text))) wrong.push(`${said}\n        → ${answer ? `[${answer.kind}] ${text.replace(/\n/g, ' / ')}` : 'null'}   (wanted ${kind} ${pattern || ''})`);
+  };
+  check('no school monday', 'event', /“No school”.*Monday, Mar 15/);
+  check('baby shower sat march 20 from 1 to 3', 'event', /“Baby shower”.*Saturday, Mar 20 at 1:00\sPM/);
+  check('add my moms bday to my calendar its april 2', 'event', /“Moms bday”.*Apr 2/);
+  check('cancel my dentist appointment', 'show', /don’t see “dentist appointment”/);
+  check('is there church this sunday', 'show', /Sunday, Mar 14/);
+  check('what do i got going on this week', 'show', /Youth group/);
+  check('add stretching to my habits', 'habit', /“Stretching”/);
+  check('make water a daily habit', 'habit', /“Water”/);
+  check('i already did my workout today', 'show', /How long/i);
+  check('i did 3 sets of squats', 'show', /squats/);
+  check('is today a rest day', 'show', /Full body A/);
+  check('set timer 15 min', 'timer', /15 minutes/);
+  check('when is my next study session', 'show', /Chemistry/);
+  check('to do: call the bank', 'task', /“Call the bank”/);
+  check('how far have i read in my bible plan', 'show', /Day 3 of 30/);
+  check('what is 3 squared plus 4 squared', 'show', /= 25$/);
+  check('make the app purple', 'show', /Accent color/);
+  check('log me out', 'show', /Account/);
+  assert.equal(wrong.length, 0, `${wrong.length} misread:\n      ${wrong.join('\n      ')}`);
+  const { offlineReply, buildContext, isHelp } = await import(new URL('js/nadir.js', root));
+  assert.match(offlineReply('my friend is mad at me', buildContext(), { guest: true }).text, /sorry/i);
+  assert.ok(isHelp('what else can you do') && isHelp('What can I ask you?') && !isHelp('what can you do about my grades'));
+});
+
+test('Meridian’s AI can hand over plain commands: read here, several on one card, one undo, and only what it may touch', async () => {
+  usedApp();
+  const act = await import(new URL('js/meridian-actions.js', root));
+  const build = commands => act.buildAction({ tool: 'do', args: { commands } }, store.getState(), NOW);
+  assert.ok(act.allowedTools().includes('do'));
+  const whole = () => JSON.parse(JSON.stringify({ ...store.getState(), firstWeek: null }));
+  const before = whole();
+  const three = build(['Practice every Tuesday at 5pm', 'Remind me tonight at 8pm to pack my bag', 'I got a 92 on my chemistry test']);
+  assert.equal(three.kind, 'do');
+  for (const part of [/“Practice”.*every Tuesday at 5:00\sPM/, /“Pack my bag”.*8:00\sPM/, /92%.*Chemistry/]) assert.match(three.summary, part);
+  const done = three.apply();
+  const events = store.getState().calendarEvents.map(event => event.title);
+  assert.ok(events.includes('Practice') && events.includes('Pack my bag') && store.getState().studyGrades.Chemistry.scores.tests.includes(92));
+  done.undo();
+  assert.deepEqual(whole(), before);
+  assert.equal(build(['I drank 2 glasses of water']).kind, 'water', 'one command is just its own card');
+  assert.match(build(['Practice every Tuesday at 5pm', 'florble the wug']).summary, /“florble the wug”/, 'what it couldn’t read is said');
+  // Never from the AI: deleting goals or habits, changing your name, or anything it can't read. And every switch in Settings still holds.
+  for (const said of ['delete my goal read 12 books', 'delete the water habit', 'change my name to Bob', 'what is on my calendar', 'florble the wug']) assert.ok(build([said]).error, said);
+  assert.ok(build([]).error && build('Practice every Tuesday').error && build(Array(9).fill('I drank 1 glass of water')).error);
+  store.update(state => { state.appPrefs.aiAccess = { ...state.appPrefs.aiAccess, calendar: false }; });
+  assert.ok(build(['Practice every Tuesday at 5pm']).error, 'calendar turned off for Meridian');
+  assert.equal(build(['I ran 3 miles in 28 minutes']).kind, 'cardio');
+});

@@ -237,8 +237,9 @@ export function liteGlass(nav = navigator) {
 export const WHATS_NEW = {
   version: '2026-12-25',
   items: [
+    'Meridian understands plain sentences: “Chem test Friday at 8”, “I ran 3 miles in 28 minutes”, “I got a 92 on my chem test”. Say “undo” to take one back.',
     'Leave whenever you like: a timer, workout, practice test or lesson you started is still there when you come back.',
-    'One streak: finish your Daily Three. XP and levels moved to Progress.',
+    'One streak to watch: full days of your Daily Three.',
     'Reminders show on every page, and can go in your phone’s calendar.',
     'One Journal for reflections, gratitude, prayers and workout notes.',
     'Search finds every page and setting, typos included. “Future” is now “Goals”.',

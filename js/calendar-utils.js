@@ -19,13 +19,18 @@ export function routinesForDate(routines, date) {
 
 export function occursOn(event, date) {
   const key = dateKey(date);
-  if (key < event.date || (event.recurrence?.until && key > event.recurrence.until)) return false;
+  if (key < event.date || (event.recurrence?.until && key > event.recurrence.until) || event.skip?.includes(key)) return false; // skip: single days taken out of a repeating event
   const frequency = event.recurrence?.frequency || 'none';
   if (frequency === 'none') return key === event.date;
   const start = fromKey(event.date);
   const interval = Math.max(1, event.recurrence?.interval || 1);
   // Round, not floor: across a daylight-saving change two local midnights are 23 or 25 hours apart.
   if (frequency === 'daily') return Math.round((fromKey(key) - start) / 86400000) % interval === 0;
+  // The 31st (or February 29) falls on the last day of a shorter month.
+  if (frequency === 'monthly' || frequency === 'yearly') {
+    const months = (date.getFullYear() - start.getFullYear()) * 12 + date.getMonth() - start.getMonth();
+    return months % (frequency === 'yearly' ? 12 * interval : interval) === 0 && date.getDate() === Math.min(start.getDate(), new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate());
+  }
   const days = event.recurrence?.days?.length ? event.recurrence.days : [dayCodes[start.getDay()]];
   const elapsedWeeks = Math.round((startOfWeek(fromKey(key)) - startOfWeek(start)) / 604800000);
   return elapsedWeeks >= 0 && elapsedWeeks % interval === 0 && days.includes(dayCodes[date.getDay()]);
@@ -65,6 +70,7 @@ export function serializeICS(events) {
       if (event.recurrence.days?.length) rule.push(`BYDAY=${event.recurrence.days.join(',')}`);
       if (event.recurrence.until) rule.push(`UNTIL=${event.recurrence.until.replaceAll('-', '')}`);
       lines.push(`RRULE:${rule.join(';')}`);
+      (event.skip || []).forEach(key => lines.push(event.time ? `EXDATE:${key.replaceAll('-', '')}T${event.time.replace(':', '')}00` : `EXDATE;VALUE=DATE:${key.replaceAll('-', '')}`));
     }
     // Rings at the time (all-day: 9 in the morning).
     if (event.reminder) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escapeICS(event.title)}`, event.time ? 'TRIGGER:PT0M' : 'TRIGGER:PT9H', 'END:VALARM');
@@ -87,7 +93,9 @@ export function parseICS(text) {
           const at = part.indexOf('=');
           return at > -1 ? [part.slice(0, at).toUpperCase(), part.slice(at + 1)] : ['', ''];
         }).filter(([key]) => key));
-        const frequency = rule.FREQ === 'DAILY' ? 'daily' : rule.FREQ === 'WEEKLY' ? 'weekly' : 'none';
+        // "The second Tuesday" and lists of dates aren't something the app can repeat: those come in as one event.
+        const plain = !rule.BYDAY && !rule.BYSETPOS && !/,/.test(`${rule.BYMONTHDAY || ''}${rule.BYMONTH || ''}`);
+        const frequency = ['DAILY', 'WEEKLY'].includes(rule.FREQ) || (['MONTHLY', 'YEARLY'].includes(rule.FREQ) && plain) ? rule.FREQ.toLowerCase() : 'none';
         const until = rule.UNTIL ? parseICSDate(rule.UNTIL)?.date || '' : '';
         const categories = (current.categories || '').toLowerCase();
         const type = categories.includes('workout') ? 'workout' : categories.includes('faith') || categories.includes('prayer') ? 'faith' : categories.includes('focus') ? 'focus' : categories.includes('deadline') ? 'deadline' : 'custom';

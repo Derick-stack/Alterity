@@ -88,7 +88,7 @@ export function neededOnNextTest(entry, target = entry.target) {
 }
 export const letter = percent => (percent >= 93 ? 'A' : percent >= 90 ? 'A−' : percent >= 87 ? 'B+' : percent >= 83 ? 'B' : percent >= 80 ? 'B−' : percent >= 77 ? 'C+' : percent >= 73 ? 'C' : percent >= 70 ? 'C−' : percent >= 67 ? 'D+' : percent >= 60 ? 'D' : 'F');
 const parseScores = text => text.split(/[\s,;]+/).map(value => Number(value.replace('%', ''))).filter(value => Number.isFinite(value) && value >= 0 && value <= 150).slice(0, 60);
-const blankGrades = () => ({ weights: { tests: 55, quizzes: 35, homework: 10 }, scores: { tests: [], quizzes: [], homework: [] }, target: 90 });
+export const blankGrades = () => ({ weights: { tests: 55, quizzes: 35, homework: 10 }, scores: { tests: [], quizzes: [], homework: [] }, target: 90 });
 
 // ---------- Speaking practice ----------
 export const PHRASES = {

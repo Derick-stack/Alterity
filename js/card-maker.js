@@ -24,7 +24,8 @@ const trimEnd = text => text.replace(/[\s.;,]+$/, '');
 function splitSentences(paragraph) {
   // Split on sentence punctuation without breaking "e.g.", "Dr.", verse references or decimals.
   const protectedText = paragraph.replace(/\b(e\.g|i\.e|etc|vs|Dr|Mr|Mrs|Ms|St|Jr|Sr|approx|No)\./g, '$1\u0000');
-  return protectedText.split(/(?<=[.!?])\s+(?=[A-Z0-9“"(])/).map(sentence => sentence.replace(/\u0000/g, '.').trim()).filter(Boolean);
+  // (Marked first, then split: Safari before iOS 16.4 can't look behind in a pattern, and wouldn't load this file.)
+  return protectedText.replace(/([.!?])\s+(?=[A-Z0-9“"(])/g, '$1\u0001').split('\u0001').map(sentence => sentence.replace(/\u0000/g, '.').trim()).filter(Boolean);
 }
 
 function fromExplicit(line) {

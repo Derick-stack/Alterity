@@ -11,7 +11,7 @@ December 2026. Measured on a 390×844 phone viewport with Playwright, not guesse
 ## 2. Busy everyday user (parent, student, works full time)
 
 - **Won't use it:** it's a website, not an app. There was no way to put it on the home screen, and with no connection it simply failed. Habit apps live on the home screen; a bookmark gets forgotten. **Fixed:** it's installable (Settings → Data has an Install button; iPhone gets Add to Home Screen instructions), and pages you've visited open offline.
-- **Won't use it:** reminders only fire while a tab is open. Every competitor sends real push notifications. The settings copy is honest about this, but it's still a real reason people drift away. Not fixed: real push needs a server sending web push.
+- **Won't use it:** reminders only fire while a tab is open. Every competitor sends real push notifications. The settings copy is honest about this, but it's still a real reason people drift away. **Fixed (December 2026):** signed-in people who allow notifications get web push (`supabase/functions/send-reminders`, which has to be deployed with its keys), and any reminder can go into the phone’s own calendar.
 - **Would use it:** check-offs take one tap, you can log yesterday, and missing a day doesn't shame you.
 
 ## 3. Fitness enthusiast

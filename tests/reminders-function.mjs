@@ -87,8 +87,8 @@ globalThis.Date = RealDate;
 // The function has its own copy of "does this event fall on this day": it has to agree with the app's.
 const { occursOn: server } = await import(join(dir, 'fn.mjs')); const app = await import(new URL('../js/calendar-utils.js', import.meta.url));
 let checked = 0; const differ = [];
-for (const recurrence of [{ frequency: 'none' }, { frequency: 'daily', interval: 1 }, { frequency: 'daily', interval: 3 }, { frequency: 'weekly', interval: 1, days: [] }, { frequency: 'weekly', interval: 1, days: ['MO', 'WE', 'SU'] }, { frequency: 'weekly', interval: 2, days: ['TU', 'SA'] }, { frequency: 'weekly', interval: 1, days: ['FR'], until: '2027-04-02' }]) for (const start of ['2027-01-03', '2027-02-26', '2027-03-10']) for (let day = 0; day < 120; day += 1) {
-  const date = new Date(2027, 0, 1 + day); const key = app.dateKey(date); const item = { date: start, recurrence }; checked += 1;
+for (const recurrence of [{ frequency: 'monthly', interval: 1 }, { frequency: 'monthly', interval: 2 }, { frequency: 'yearly', interval: 1 }, { frequency: 'none' }, { frequency: 'daily', interval: 1 }, { frequency: 'daily', interval: 3 }, { frequency: 'weekly', interval: 1, days: [] }, { frequency: 'weekly', interval: 1, days: ['MO', 'WE', 'SU'] }, { frequency: 'weekly', interval: 2, days: ['TU', 'SA'] }, { frequency: 'weekly', interval: 1, days: ['FR'], until: '2027-04-02' }]) for (const start of ['2027-01-03', '2027-02-26', '2027-03-10']) for (let day = 0; day < 120; day += 1) {
+  const date = new Date(2027, 0, 1 + day); const key = app.dateKey(date); const item = { date: start, recurrence, skip: ['2027-01-18', '2027-03-12', '2027-03-14'] }; checked += 1; // days taken out of a repeating event
   if (server(item, key) !== app.occursOn(item, date)) differ.push(`${JSON.stringify(recurrence)} from ${start} on ${key}`);
 }
 ok(!differ.length, `the server and the app agree on ${checked} dates, also across daylight saving`, differ.slice(0, 3).join(' | '));

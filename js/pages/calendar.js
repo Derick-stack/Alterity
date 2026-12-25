@@ -4,6 +4,7 @@ import { askToNotify } from '../reminders.js';
 import { addToPhoneCalendar } from '../phone-calendar.js';
 import { addDays, dateKey, dayCodes, fromKey, googleCalendarUrl, occursOn, parseICS, routinesForDate, serializeICS, startOfWeek } from '../calendar-utils.js';
 import { ensureEventPush } from '../push.js';
+import { saveQuickEvent } from '../quick-event.js';
 import { STUDY_TIMES, WEIGHTS, guessWeight, parseQuickAdd, planStudy } from '../study-plan.js';
 
 const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -94,7 +95,7 @@ export function initCalendar() {
       const edit = h('button', { type: 'button', class: 'ghost small-btn' }, 'Edit');
       edit.addEventListener('click', () => openEventDialog(event.date, event));
       const remove = h('button', { type: 'button', class: 'x', 'aria-label': `Delete ${event.title}` }, '×');
-      remove.addEventListener('click', () => deleteEvent(event));
+      remove.addEventListener('click', () => deleteEvent(event, date));
       // Send it to the calendar you already use: Google opens prefilled; Apple and Outlook get a .ics file.
       const google = h('a', { class: 'ghost small-btn btn', href: googleCalendarUrl(event), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Add ${event.title} to Google Calendar` }, 'Google');
       const apple = h('button', { type: 'button', class: 'ghost small-btn', 'aria-label': `Add ${event.title} to Apple or Outlook calendar` }, '.ics');
@@ -164,11 +165,33 @@ export function initCalendar() {
     return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   }
 
-  async function deleteEvent(event) {
+  function deleteEvent(event, date) {
     const saved = getState().calendarEvents.find(item => item.id === event.id);
-    update(state => { state.calendarEvents = state.calendarEvents.filter(item => item.id !== event.id); });
-    toast(event.recurrence?.frequency && event.recurrence.frequency !== 'none' ? 'Repeating event deleted (every repeat).' : 'Calendar event deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { update(state => state.calendarEvents.push(saved)); render(); } });
-    render();
+    const restore = () => { update(state => { state.calendarEvents = [saved, ...state.calendarEvents.filter(item => item.id !== saved.id)]; }); render(); };
+    const all = () => {
+      update(state => { state.calendarEvents = state.calendarEvents.filter(item => item.id !== event.id); });
+      toast(`Deleted “${event.title}”.`, { actionLabel: 'Undo', duration: 6000, onAction: restore });
+      render();
+    };
+    if (!date || (event.recurrence?.frequency || 'none') === 'none') { all(); return; }
+    // It repeats: this day, or all of them?
+    const day = date.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+    const once = h('button', { type: 'button' }, 'Skip this day only');
+    const always = h('button', { type: 'button', class: 'ghost' }, 'Delete every one');
+    const cancel = h('button', { type: 'button', class: 'ghost' }, 'Cancel');
+    const dialog = h('dialog', { class: 'dialog', 'aria-labelledby': 'delete-repeat-title' }, h('h2', { id: 'delete-repeat-title' }, `Remove “${event.title}”?`), h('p', {}, `It repeats. Skip ${day}, or delete all of them?`), h('div', { class: 'dialog-actions' }, cancel, always, once));
+    once.addEventListener('click', () => {
+      dialog.close();
+      updateCalendarEvent(event.id, { skip: [...(saved.skip || []), dateKey(date)] });
+      toast(`Skipped “${event.title}” on ${day}.`, { actionLabel: 'Undo', duration: 6000, onAction: restore });
+      render();
+    });
+    always.addEventListener('click', () => { dialog.close(); all(); });
+    cancel.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+    once.focus();
   }
 
   function renderDay(date) {
@@ -243,8 +266,8 @@ export function initCalendar() {
       item.addEventListener('click', click => {
         if (!click.target.closest('button')) openEventDialog(event.date, event);
       });
-      const remove = h('button', { class: 'x event-delete', type: 'button', 'aria-label': `Delete ${event.title}${event.recurrence?.frequency !== 'none' ? ' series' : ''}` }, '×');
-      remove.addEventListener('click', click => { click.stopPropagation(); deleteEvent(event); });
+      const remove = h('button', { class: 'x event-delete', type: 'button', 'aria-label': `Delete ${event.title}${event.recurrence?.frequency !== 'none' ? ' (it repeats)' : ''}` }, '×');
+      remove.addEventListener('click', click => { click.stopPropagation(); deleteEvent(event, occurrenceDate); });
       item.append(remove);
     }
     if (event.virtual) item.setAttribute('aria-label', `${event.typeLabel}: ${event.title}`);
@@ -269,7 +292,7 @@ export function initCalendar() {
       id: `${block.id}-${key}`, title: `${block.kind}: ${block.name}`, date: key, time: block.time, type: 'focus', study: true,
       typeLabel: `Study block · ${block.minutes} min${block.moved ? ' · moved to fit' : ''}`, virtual: true, readOnly: true
     }));
-    const tests = Object.entries(state.studyExams).filter(([name, date]) => date === key && !recurring.some(event => event.type === 'deadline' && event.title.toLowerCase() === name.toLowerCase())).map(([name]) => ({
+    const tests = Object.entries(state.studyExams).filter(([name, date]) => date === key && !recurring.some(event => event.title.toLowerCase().includes(name.toLowerCase()))).map(([name]) => ({
       id: `exam-${name}-${key}`, title: name, date: key, time: '', type: 'deadline', typeLabel: WEIGHTS[state.studyWeights[name] || guessWeight(name)].label, virtual: true, readOnly: true
     }));
     return [...plannedWorkouts, ...recurring, ...logs, ...deadlines, ...study, ...tests].sort((left, right) => (left.time || '').localeCompare(right.time || '') || left.title.localeCompare(right.title));
@@ -284,7 +307,7 @@ export function initCalendar() {
     const existingDays = existing?.recurrence?.days || [];
     const startDay = existing ? dayCodes[fromKey(existing.date).getDay()] : '';
     const existingRepeat = existing?.recurrence?.frequency === 'weekly' && (existingDays.length > 1 || (existingDays.length === 1 && existingDays[0] !== startDay)) ? 'custom' : existing?.recurrence?.frequency || 'none';
-    const recurrence = h('select', { id: 'event-recurrence' }, [['none', 'Does not repeat'], ['daily', 'Every day'], ['weekly', 'Every week'], ['custom', 'Custom weekdays']].map(([value, label]) => h('option', { value, selected: existingRepeat === value }, label)));
+    const recurrence = h('select', { id: 'event-recurrence' }, [['none', 'Does not repeat'], ['daily', 'Every day'], ['weekly', 'Every week'], ['custom', 'Custom weekdays'], ['monthly', 'Every month'], ['yearly', 'Every year']].map(([value, label]) => h('option', { value, selected: existingRepeat === value }, label)));
     const until = h('input', { id: 'event-until', type: 'date', value: existing?.recurrence?.until || '' });
     const days = h('fieldset', { class: 'calendar-days-picker', hidden: true }, h('legend', {}, 'Repeat on'), dayCodes.slice(1).concat(dayCodes[0]).map(code => {
       const index = dayCodes.indexOf(code);
@@ -305,7 +328,7 @@ export function initCalendar() {
       days,
       h('label', { for: 'event-until' }, 'Repeat until (optional)'), until,
       h('label', { class: 'choice', for: 'event-reminder' }, reminder, h('span', {}, 'Remind me')),
-      h('p', { class: 'field-note' }, 'It shows on any page while Alterity is open, or when you next open it. To be reminded with it closed, save, then add it to your phone’s calendar.'),
+      h('p', { class: 'field-note' }, 'Signed in with notifications allowed, it can reach you with Alterity closed. Otherwise it shows while Alterity is open. To be extra sure, save, then add it to your phone’s calendar.'),
       message,
       h('div', { class: 'dialog-actions' }, close, h('button', { type: 'submit' }, existing ? 'Save changes' : 'Add event')));
     form.addEventListener('submit', async event => {
@@ -395,9 +418,10 @@ export function initCalendar() {
       const parsed = parseQuickAdd(input.value);
       if (!parsed) { preview.textContent = ''; return null; }
       const when = fromKey(parsed.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-      const repeat = parsed.repeat === 'daily' ? ' · every day' : parsed.repeat === 'weekly' ? ` · every ${parsed.days.map(code => dayNames[dayCodes.indexOf(code)].slice(0, 3)).join(', ')}` : '';
+      const repeat = ['daily', 'monthly', 'yearly'].includes(parsed.repeat) ? ` · every ${{ daily: 'day', monthly: 'month', yearly: 'year' }[parsed.repeat]}` : parsed.repeat === 'weekly' ? ` · every ${parsed.days.map(code => dayNames[dayCodes.indexOf(code)].slice(0, 3)).join(', ')}` : '';
+      const last = parsed.until ? ` until ${fromKey(parsed.until).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : '';
       const extra = parsed.exam ? ` · plans ${WEIGHTS[parsed.weight].offsets.length} study sessions` : '';
-      preview.textContent = `${parsed.title} · ${when}${parsed.time ? ` · ${formatTime(parsed.time)}${parsed.minutes ? ` for ${parsed.minutes} min` : ''}` : ''}${repeat} · ${typeLabel(parsed.type)}${extra}`;
+      preview.textContent = `${parsed.title} · ${when}${parsed.time ? ` · ${formatTime(parsed.time)}${parsed.minutes ? ` for ${parsed.minutes} min` : ''}` : ''}${repeat}${last} · ${typeLabel(parsed.type)}${extra}`;
       return parsed;
     };
     input.addEventListener('input', describe);
@@ -405,19 +429,7 @@ export function initCalendar() {
       event.preventDefault();
       const parsed = describe();
       if (!parsed) { input.focus(); return; }
-      const state = getState();
-      if (parsed.exam) {
-        // Link to a class when its name is in the text ("Biology quiz" → Biology).
-        const classes = [...new Set([...state.studyNotebooks, ...Object.values(state.studyCards).map(card => card.deck).filter(Boolean)])].filter(name => name !== 'General');
-        const name = classes.find(item => parsed.title.toLowerCase().includes(item.toLowerCase())) || parsed.title;
-        update(draft => { draft.studyExams[name] = parsed.date; draft.studyWeights[name] = parsed.weight; });
-      }
-      if (parsed.time || !parsed.exam) {
-        addCalendarEvent({
-          title: parsed.title, date: parsed.date, time: parsed.time || '', type: parsed.type, minutes: parsed.minutes || undefined,
-          recurrence: { frequency: parsed.repeat, interval: 1, days: parsed.repeat === 'weekly' ? parsed.days : [], until: '' }, reminder: false, remindedFor: ''
-        });
-      }
+      saveQuickEvent(parsed);
       selected = parsed.date;
       cursor = fromKey(parsed.date);
       input.value = '';
