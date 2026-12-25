@@ -78,6 +78,19 @@ const SIZES = [['a phone in Safari', 390, 664], ['a small phone in Safari', 375,
     await ctx.close();
   }
 
+  { // The chat on a phone: the time on your own message is as readable as the message, and nothing sits on the next line.
+    const { ctx, page } = await open(390, 664);
+    await go(page, 'index.html');
+    await page.fill('#ask-input', 'hello'); await page.press('#ask-input', 'Enter');
+    await page.locator('.nadir-user .nadir-time').first().waitFor({ timeout: 6000 }).catch(() => {});
+    const chat = await page.evaluate(() => {
+      const mine = document.querySelector('.nadir-user'); const [note, pills] = [document.querySelector('[data-nadir-note]'), document.querySelector('.nadir-head-tools')].map(item => item.getBoundingClientRect());
+      return { same: getComputedStyle(mine.querySelector('.nadir-time')).color === getComputedStyle(mine).color, gap: Math.round(note.top - pills.bottom) };
+    });
+    ok(chat.same, 'the time on your own message is readable'); ok(chat.gap >= 6, 'the note under the chat’s buttons has room', String(chat.gap));
+    await ctx.close();
+  }
+
   { // Tapping into the Ask box brings up its buttons, and they stay while you use them.
     const { ctx, page } = await open(390, 664);
     await go(page, 'index.html');
