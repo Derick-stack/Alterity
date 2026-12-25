@@ -4,6 +4,7 @@
 // header; and a swipe right anywhere to go back. Desktop keeps the header nav (search opens with "/").
 import { tick } from './haptics.js';
 import { h, icon, applyTheme } from './ui.js';
+import { dayText } from './calendar-utils.js';
 import { PLACES } from './places.js';
 import { getState, subscribe, update } from './store.js';
 
@@ -41,7 +42,7 @@ export function searchIndex(state, pages) {
   add(state.workoutRoutines, 'Workout', 'workouts.html#routine-builder');
   add(state.studyNotes, 'Note', 'focus.html#notes');
   add(state.goals, 'Goal', 'future.html');
-  add(state.calendarEvents, 'Event', 'calendar.html', event => `${event.title || ''}${event.date ? ` · ${event.date}` : ''}`);
+  add(state.calendarEvents, 'Event', 'calendar.html', event => `${event.title || ''}${event.date ? ` · ${dayText(event.date)}` : ''}`);
   add(state.prayerRequests, 'Prayer', 'faith.html#prayer-request-form');
   // Personal search: what's inside your things, not just their names. Matching words in a note's body,
   // a goal's steps or a reflection find it too, and a short snippet shows where.

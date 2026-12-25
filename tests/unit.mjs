@@ -321,6 +321,18 @@ test('mastery tests: saved tests are cleaned, broken questions dropped', () => {
   assert.deepEqual(test.mistakes, { misread: 0, forgot: 0, time: 0, concept: 0 });
 });
 
+const { dayText } = await import(new URL('js/calendar-utils.js', root));
+
+test('dates in words: the year only when it isn’t obvious', () => {
+  const today = new Date(2026, 11, 25);
+  assert.equal(dayText('2027-01-19', today), 'Tue, Jan 19');
+  assert.equal(dayText('2026-12-11', today), 'Fri, Dec 11');
+  assert.equal(dayText('2027-09-03', today), 'Sep 3, 2027');
+  assert.equal(dayText('2025-11-20', today), 'Nov 20, 2025');
+  assert.equal(dayText('', today), '');
+  assert.equal(dayText('someday', today), 'someday', 'anything that isn’t a date is left alone');
+});
+
 const planner = await import(new URL('js/build-planner.js', root));
 
 test('goal planner: every goal, sport and kind of equipment gives a full week from real exercises', () => {

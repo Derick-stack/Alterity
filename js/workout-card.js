@@ -1,4 +1,5 @@
 // A workout note as a picture you can post or send.
+import { dayText } from './calendar-utils.js';
 import { formatSet } from './fitness.js';
 import { h, toast } from './ui.js';
 
@@ -15,7 +16,7 @@ export async function shareWorkoutCard(post) {
   context.fillText('Alterity · Workout log', 64, 82);
   context.fillStyle = '#e8ecf4';
   context.font = '28px Arial';
-  context.fillText(`${post.date} · ${post.mood} · energy ${post.energy}/10`, 64, 140);
+  context.fillText(`${dayText(post.date)} · ${post.mood} · energy ${post.energy}/10`, 64, 140);
   let y = 205;
   const lines = [post.text, ...(post.exercises || []).map(exercise => `${exercise.name}: ${exercise.sets.map(formatSet).join(', ')}`)].filter(Boolean);
   lines.forEach(line => {

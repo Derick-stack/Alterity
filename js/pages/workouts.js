@@ -8,6 +8,7 @@ import { initWorkoutCoach } from '../workout-coach.js';
 import { mountBuildPlanner } from '../build-planner.js';
 import { announceWorkout } from '../workout-habit.js';
 import { MUSCLE_GROUPS } from '../workout-plan.js';
+import { dayText } from '../calendar-utils.js';
 import { mountCardio } from '../cardio.js';
 import { EQUIPMENT_LABELS, WARM_UP, bestSet, compareScores, describeBest, formCues, formatSet, formatVolume, fromDisplayWeight, toDisplayWeight, weightUnit } from '../fitness.js';
 
@@ -471,7 +472,7 @@ export function initWorkouts() {
     const previous = getState().workoutSessions.find(session => session.exercises?.some(item => sameExercise(item) && item.sets?.length));
     const prior = previous?.exercises?.find(item => sameExercise(item) && item.sets?.length);
     stage.replaceChildren();
-    const previousText = prior?.sets?.length ? `Last time (${previous.date}): ${prior.sets.map(formatSet).join(', ')}` : 'No previous sets logged for this exercise.';
+    const previousText = prior?.sets?.length ? `Last time (${dayText(previous.date)}): ${prior.sets.map(formatSet).join(', ')}` : 'No previous sets logged for this exercise.';
     const cues = formCues(exercise || { id: entry.id, name: entry.name });
     stage.append(...[h('p', { class: 'eyebrow' }, `${entry.section ? `${entry.section} · ` : ''}Exercise ${activeRun.index + 1} of ${activeRun.exercises.length}`), h('h3', {}, entry.name || exercise?.name || entry.id), h('p', {}, exercise?.instructions || ''),
       cues.length ? h('details', { class: 'form-cue-box', open: activeRun.index === 0 && !entry.sets.length }, h('summary', {}, 'Form cues'), h('ul', { class: 'form-cues' }, cues.map(cue => h('li', {}, cue)))) : null,
@@ -652,7 +653,7 @@ export function initWorkouts() {
     const list = $('#session-history');
     list.replaceChildren();
     if (!sessions.length) list.append(emptyState('li', 'No finished workouts yet.', 'Start a 10-minute workout', quickStart));
-    sessions.slice(0, 20).forEach(session => list.append(h('li', {}, h('div', {}, h('strong', {}, session.title), h('span', {}, `${session.date} · ${Math.max(1, Math.round(session.durationSeconds / 60))} min · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'}`)), h('span', {}, session.volume ? formatVolume(session.volume) : `Bodyweight · ${totalReps(session)} reps`))));
+    sessions.slice(0, 20).forEach(session => list.append(h('li', {}, h('div', {}, h('strong', {}, session.title), h('span', {}, `${dayText(session.date)} · ${Math.max(1, Math.round(session.durationSeconds / 60))} min · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'}`)), h('span', {}, session.volume ? formatVolume(session.volume) : `Bodyweight · ${totalReps(session)} reps`))));
     const groups = new Map();
     sessions.forEach(session => (session.exercises || []).forEach(exercise => {
       const volume = exercise.sets.reduce((sum, set) => sum + set.reps * set.weight, 0);

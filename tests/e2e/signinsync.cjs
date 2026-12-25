@@ -6,32 +6,8 @@ const { chromium } = require('playwright');
 let fails = 0; const ok = (c, m, x = '') => { console.log((c ? 'PASS ' : 'FAIL ') + m + (c ? '' : ' — ' + x)); if (!c) fails++; };
 const BASE = 'http://localhost:8765/';
 const ME = { id: '00000000-0000-4000-8000-000000000001', email: 'me@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: { provider: 'email' } };
-let db = {};
-let failWrites = false;
-const filters = url => [...url.searchParams].filter(([key]) => !['select', 'on_conflict', 'order', 'limit'].includes(key)).map(([key, value]) => [key, value.replace(/^eq\./, '')]);
-async function fakeRest(route) {
-  const req = route.request();
-  const url = new URL(req.url());
-  const table = url.pathname.replace(/.*\/rest\/v1\//, '');
-  const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
-  if (table.startsWith('rpc/')) return json([]);
-  db[table] ??= [];
-  const match = row => filters(url).every(([key, value]) => String(row[key]) === value);
-  if (req.method() === 'GET') return json(db[table].filter(match));
-  if (req.method() === 'POST') {
-    if (failWrites) return json({ message: 'Service unavailable' }, 503);
-    const rows = [].concat(JSON.parse(req.postData() || '[]'));
-    const keys = (url.searchParams.get('on_conflict') || 'user_id').split(',');
-    for (const row of rows) {
-      const index = db[table].findIndex(existing => keys.every(key => String(existing[key]) === String(row[key])));
-      if (index >= 0) db[table][index] = { ...db[table][index], ...row }; else db[table].push(row);
-    }
-    return route.fulfill({ status: 201, contentType: 'application/json', body: '' });
-  }
-  if (req.method() === 'DELETE') { db[table] = db[table].filter(row => !match(row)); return route.fulfill({ status: 204, body: '' }); }
-  return json([]);
-}
-const cloudWith = notes => { db = { settings: [{ user_id: ME.id, data: { studyNotes: notes, onboarding: { completed: true, skipped: true, startedAt: 1 } } }] }; };
+const cloud = require('../fake-database.cjs')();
+const cloudWith = notes => { cloud.db = { settings: [{ user_id: ME.id, data: { studyNotes: notes, onboarding: { completed: true, skipped: true, startedAt: 1 } } }] }; };
 const note = id => ({ id, title: id, body: 'x', notebook: 'General', createdAt: 1, updatedAt: 1 });
 const waitFor = async (check, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await check()) return true; await new Promise(r => setTimeout(r, 150)); } return false; };
 
@@ -43,7 +19,7 @@ async function device(browser, { signedIn = true, linked = true, guestNotes = []
     if (signedIn && !localStorage.getItem('was-signed-in')) { localStorage.setItem('was-signed-in', '1'); localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: me })); }
   }, [ME, signedIn, linked, guestNotes, standalone]);
   await ctx.route('**/auth/v1/**', route => route.fulfill({ status: route.request().url().includes('logout') ? 204 : 200, contentType: 'application/json', body: route.request().url().includes('logout') ? '' : JSON.stringify(ME) }));
-  await ctx.route('**/rest/v1/**', fakeRest);
+  await ctx.route('**/rest/v1/**', cloud.rest);
   await ctx.route('**/functions/v1/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
   const page = await ctx.newPage();
   const errors = [];
@@ -71,8 +47,8 @@ const allErrors = [];
 
   // 1b. What the person called out: the workout schedule and settings come across, plus the planner answers and tomorrow's plan.
   cloudWith([]);
-  db.settings[0].data = { ...db.settings[0].data, workoutPrefs: { warmUp: false, setRest: 75, exerciseRest: 150 }, buildProfile: { build: 'lean', age: '16-17' }, tomorrowPlan: { date: '2099-01-01', text: 'Leg day' } };
-  db.workouts = [{ user_id: ME.id, routine_id: 'r-mon', title: 'Monday: Back + Biceps', schedule_days: [1], data: { id: 'r-mon', title: 'Monday: Back + Biceps', days: [1], active: true, exercises: [{ id: 'custom-row', name: 'One-arm dumbbell rows', sets: 4, reps: 12, unit: 'reps', weight: 20, rest: 90, notes: '' }] } }];
+  cloud.db.settings[0].data = { ...cloud.db.settings[0].data, workoutPrefs: { warmUp: false, setRest: 75, exerciseRest: 150 }, buildProfile: { build: 'lean', age: '16-17' }, tomorrowPlan: { date: '2099-01-01', text: 'Leg day' } };
+  cloud.db.workouts = [{ user_id: ME.id, routine_id: 'r-mon', title: 'Monday: Back + Biceps', schedule_days: [1], data: { id: 'r-mon', title: 'Monday: Back + Biceps', days: [1], active: true, exercises: [{ id: 'custom-row', name: 'One-arm dumbbell rows', sets: 4, reps: 12, unit: 'reps', weight: 20, rest: 90, notes: '' }] } }];
   {
     const d = await device(browser, { linked: false });
     await waitFor(async () => await dot(d.page) === 'ok');
@@ -82,7 +58,7 @@ const allErrors = [];
     ok(got.buildProfile.build === 'lean' && got.tomorrowPlan.text === 'Leg day', 'planner answers and tomorrow’s plan come across', JSON.stringify([got.buildProfile, got.tomorrowPlan]));
     allErrors.push(...d.errors); await d.ctx.close();
   }
-  db.workouts = [];
+  cloud.db.workouts = [];
 
   // 2. A new device with its own guest data: "Use my account only" loads the account and drops the guest data.
   cloudWith([note('laptop-note')]);
@@ -95,7 +71,7 @@ const allErrors = [];
     await d.page.locator('dialog[open]', { hasText: 'Use your account only' }).getByRole('button', { name: 'Use my account only' }).click();
     ok(await waitFor(async () => await localNotes(d.page) === 'laptop-note'), 'use my account only: this device now shows the account', await localNotes(d.page));
     ok(await waitFor(async () => await dot(d.page) === 'ok'), 'and is syncing');
-    ok(!(db.settings[0].data.studyNotes || []).some(item => item.id === 'phone-guest'), 'the guest note was not copied to the account');
+    ok(!(cloud.db.settings[0].data.studyNotes || []).some(item => item.id === 'phone-guest'), 'the guest note was not copied to the account');
     allErrors.push(...d.errors); await d.ctx.close();
   }
 
@@ -104,7 +80,7 @@ const allErrors = [];
   {
     const d = await device(browser, { linked: false, guestNotes: [note('phone-guest')] });
     await d.page.locator('dialog[open]').getByRole('button', { name: 'Combine with my account' }).click();
-    ok(await waitFor(() => (db.settings[0].data.studyNotes || []).map(item => item.id).sort().join(',') === 'laptop-note,phone-guest'), 'combine: the account gets both', JSON.stringify(db.settings[0].data.studyNotes?.map(item => item.id)));
+    ok(await waitFor(() => (cloud.db.settings[0].data.studyNotes || []).map(item => item.id).sort().join(',') === 'laptop-note,phone-guest'), 'combine: the account gets both', JSON.stringify(cloud.db.settings[0].data.studyNotes?.map(item => item.id)));
     ok(await waitFor(async () => await localNotes(d.page) === 'laptop-note,phone-guest'), 'and this device shows both');
     allErrors.push(...d.errors); await d.ctx.close();
   }
@@ -126,12 +102,12 @@ const allErrors = [];
   {
     const d = await device(browser);
     await waitFor(async () => await dot(d.page) === 'ok');
-    failWrites = true;
+    cloud.failWrites = true;
     await d.page.evaluate(async () => { const { update } = await import('./js/store.js'); update(state => { state.studyNotes.push({ id: 'offline-note', title: 'o', body: 'x', notebook: 'General', createdAt: 1, updatedAt: 1 }); }); });
     ok(await waitFor(async () => await dot(d.page) === 'error'), 'a failed sync turns the dot red', String(await dot(d.page)));
     ok(/keep trying/.test((await d.page.locator('.toast').allTextContents()).join(' ')), 'and says it will keep trying');
-    failWrites = false;
-    ok(await waitFor(() => (db.settings?.[0]?.data?.studyNotes || []).some(item => item.id === 'offline-note'), 25000), 'it retries by itself and the note reaches the cloud');
+    cloud.failWrites = false;
+    ok(await waitFor(() => (cloud.db.settings?.[0]?.data?.studyNotes || []).some(item => item.id === 'offline-note'), 25000), 'it retries by itself and the note reaches the cloud');
     ok(await waitFor(async () => await dot(d.page) === 'ok'), 'and the dot goes back to green');
     allErrors.push(...d.errors); await d.ctx.close();
   }

@@ -4,6 +4,13 @@ export const dateKey = date => `${date.getFullYear()}-${String(date.getMonth() +
 export const fromKey = key => { const [year, month, day] = key.split('-').map(Number); return new Date(year, month - 1, day); };
 export const addDays = (date, amount) => { const result = new Date(date); result.setDate(result.getDate() + amount); return result; };
 export const startOfWeek = date => addDays(date, -date.getDay());
+/** "2027-01-19" as people write it: "Tue, Jan 19", with the year only when it's half a year away or more. */
+export function dayText(key, today = new Date()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key || '')) return key || '';
+  const date = fromKey(key);
+  const far = date.getFullYear() !== today.getFullYear() && Math.abs(date - today) > 183 * 86400000;
+  return date.toLocaleDateString(undefined, far ? { month: 'short', day: 'numeric', year: 'numeric' } : { weekday: 'short', month: 'short', day: 'numeric' });
+}
 
 export function routinesForDate(routines, date) {
   // A routine can skip single dates ("Skip this day" on the calendar) without leaving the weekly plan.
