@@ -10,6 +10,7 @@ import { eventProposal, followUp, mayNeedHelp, nextDay, parseCommand } from './c
 import { SAID, restoreTitle, toEnglish, translate } from './languages.js';
 import { weatherAsk, weatherReply } from './weather.js';
 import { canSpeak, stopSpeaking, toggleSpeak } from './speak.js';
+import { firstWord, markSaid } from './meridian-first.js';
 import { allChatKeys, deleteOpenChat, listChats, newChat, switchChat } from './chats.js';
 import { fixTypos, understand } from './meridian-answers.js';
 import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
@@ -977,6 +978,9 @@ export function mountNadir(root) {
   }
   if (history.length) { history.forEach(render); scrollToEnd(true); } else greet();
   showChats();
+  // Speaking first: "Chem test in 3 days. Study today?" (once a day, only when nothing's planned).
+  const first = firstWord(getState());
+  if (first) { markSaid(first.id); add('assistant', first.text, first.links); }
 
   // Say plainly which coach is answering, so "offline" never reads as an error.
   const note = $('[data-nadir-note]', root);

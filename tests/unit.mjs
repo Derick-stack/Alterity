@@ -2468,3 +2468,43 @@ test('Meridian: weather from Open-Meteo, with only the city sent', async () => {
   assert.match(broken.text, /couldn’t get the weather/);
   for (const file of ['index.html', 'calendar.html', 'focus.html']) assert.match(readFileSync(new URL(file, root), 'utf8'), /connect-src [^;]*https:\/\/api\.open-meteo\.com https:\/\/geocoding-api\.open-meteo\.com/);
 });
+
+test('Meridian: several chats, read-aloud text and speaking first', async () => {
+  const chats = await import(new URL('js/chats.js', root));
+  for (const key of Object.keys(localStorage)) if (/^alterity-chat|lassitude-nadir-chat/.test(key)) localStorage.removeItem(key);
+  localStorage.setItem('lassitude-nadir-chat', JSON.stringify([{ role: 'user', text: 'Help me with my chem test', at: 1 }, { role: 'assistant', text: 'Sure', at: 2 }]));
+  assert.equal(chats.listChats().length, 1);
+  const second = chats.newChat();
+  assert.deepEqual(JSON.parse(localStorage.getItem('lassitude-nadir-chat')), [], 'a new chat starts empty');
+  assert.equal(chats.newChat(), second, 'an empty chat is not doubled');
+  localStorage.setItem('lassitude-nadir-chat', JSON.stringify([{ role: 'user', text: 'Workout ideas', at: 5 }]));
+  const list = chats.listChats();
+  assert.deepEqual(list.map(item => item.title), ['Workout ideas', 'Help me with my chem test']);
+  assert.ok(chats.switchChat(list[1].id));
+  assert.equal(JSON.parse(localStorage.getItem('lassitude-nadir-chat'))[0].text, 'Help me with my chem test');
+  chats.deleteOpenChat();
+  assert.equal(JSON.parse(localStorage.getItem('lassitude-nadir-chat'))[0].text, 'Workout ideas', 'deleting opens the next one');
+  assert.equal(chats.listChats().length, 1);
+  assert.match(chats.titleOf([{ role: 'user', text: 'x'.repeat(10) + ' ' + 'y'.repeat(50) }]), /…$/);
+
+  const { spoken } = await import(new URL('js/speak.js', root));
+  assert.equal(spoken('**Nice!** 🎉\n- Drink water\n- [Open Today](index.html)'), 'Nice!. Drink water. Open Today');
+  assert.equal(spoken('So $\\frac{1}{2}$ of it'), 'So 1 over 2 of it');
+
+  const { firstWord, markSaid } = await import(new URL('js/meridian-first.js', root));
+  localStorage.removeItem('alterity-meridian-first');
+  const NOW = new Date(2027, 2, 10, 15, 5);
+  const R = { frequency: 'none', interval: 1, days: [], until: '' };
+  const base = { hiddenSections: [], studyExams: {}, studyDays: {}, calendarEvents: [{ id: 'c', title: 'Chem test', date: '2027-03-13', time: '08:00', type: 'study', recurrence: R }] };
+  const said = firstWord(base, NOW);
+  assert.equal(said.text, 'Chem test in 3 days. Study today?');
+  assert.equal(said.links[0].ask, 'When can I study for Chem today?');
+  markSaid(said.id);
+  assert.equal(firstWord(base, NOW), null, 'once a day');
+  localStorage.removeItem('alterity-meridian-first');
+  assert.equal(firstWord({ ...base, calendarEvents: [...base.calendarEvents, { id: 's', title: 'Chem study', date: '2027-03-10', time: '16:00', type: 'study', recurrence: R }] }, NOW), null, 'quiet when study is planned today');
+  assert.equal(firstWord({ ...base, studyDays: { '2027-03-10': 1 } }, NOW), null, 'quiet after studying today');
+  assert.equal(firstWord({ ...base, calendarEvents: [{ ...base.calendarEvents[0], date: '2027-03-20' }] }, NOW), null, 'quiet when the test is far off');
+  assert.equal(firstWord({ ...base, studyExams: { Biology: '2027-03-11' }, calendarEvents: [] }, NOW).text, 'Biology test is tomorrow. Study today?');
+  assert.equal(firstWord(base, new Date(2027, 2, 10, 22, 0)), null, 'not late at night');
+});
