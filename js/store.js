@@ -232,7 +232,7 @@ function migrate(value) {
       title: typeof item.title === 'string' ? item.title : 'Untitled event',
       date: /^\d{4}-\d{2}-\d{2}$/.test(item.date || '') ? item.date : getDayKey(),
       type: ['workout', 'faith', 'focus', 'deadline', 'custom'].includes(item.type) ? item.type : 'custom',
-      time: /^\d{2}:\d{2}$/.test(item.time || '') ? item.time : '09:00',
+      time: item.time === '' || /^\d{2}:\d{2}$/.test(item.time || '') ? item.time : '09:00', // '' is an all-day event
       recurrence: {
         frequency,
         interval: Math.max(1, Math.min(30, Number.parseInt(recurrence.interval, 10) || 1)),
@@ -648,9 +648,12 @@ export function recordWorkout(title, minutes, date = getDayKey()) {
   });
 }
 
+const stampOf = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 export function addCalendarEvent(event) {
   return update(draft => {
-    draft.calendarEvents.unshift({ ...event, id: event.id || `event-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` });
+    // Adding something that already happened today shouldn't ring straight away.
+    const passed = event.reminder && !event.remindedFor && `${event.date} ${event.time || '09:00'}` <= stampOf(new Date());
+    draft.calendarEvents.unshift({ ...event, ...(passed ? { remindedFor: getDayKey() } : {}), id: event.id || `event-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` });
     draft.firstWeek.calendarEvent = true;
   });
 }

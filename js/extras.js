@@ -1,5 +1,6 @@
 // Small touches that make Alterity feel like yours: Private mode, app sounds, smart reminders,
 // profiles, home layout, a greeting that follows your priorities, and milestone memories.
+import { showReminder } from './reminders.js';
 import { RUN_KEYS, getDayKey, getState, personalHour, subscribe, update } from './store.js';
 import { h, toast } from './ui.js';
 
@@ -70,9 +71,7 @@ function checkNudges() {
   const [nudge] = smartNudges();
   if (!nudge) return;
   markFired(nudge.id);
-  if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-    try { const note = new Notification(nudge.title, { body: nudge.body, tag: `alterity-${nudge.id}` }); note.onclick = () => { focus(); location.href = nudge.url; }; return; } catch { /* fall back to a toast */ }
-  }
+  if (document.hidden) { void showReminder({ title: nudge.title, body: nudge.body, url: nudge.url, tag: `alterity-${nudge.id}` }); return; }
   toast(`${nudge.title}. ${nudge.body}`, { duration: 9000, actionLabel: 'Open', onAction: () => { location.href = nudge.url; } });
 }
 

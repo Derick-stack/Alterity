@@ -7,7 +7,8 @@ if (window.top !== window.self) {
 import { mountLock } from './app-lock.js';
 import { mountShell } from './ui.js';
 import { initHelp } from './pages/help.js';
-import { showOnboardingIfNeeded, startReminderScheduler } from './pages/onboarding.js';
+import { showOnboardingIfNeeded } from './pages/onboarding.js';
+import { startReminders } from './reminders.js';
 import { initAuthHeader } from './auth-ui.js';
 import { mountRunPill } from './run-pill.js';
 
@@ -38,7 +39,7 @@ const page = document.body.dataset.page;
 const entry = pages[page];
 void (entry ? import(`./pages/${entry[0]}.js`).then(module => module[entry[1]]()) : Promise.resolve()).then(() => {
   if (page && !['loginPage', 'accountPage'].includes(page)) {
-    startReminderScheduler();
+    startReminders();
     // The welcome wizard only opens on Today and Start, so a shared link to another page opens straight to it.
     if (['home', 'startPage'].includes(page)) showOnboardingIfNeeded();
   }

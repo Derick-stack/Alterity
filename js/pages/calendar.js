@@ -1,5 +1,7 @@
 import { addCalendarEvent, getDayKey, getState, update, updateCalendarEvent } from '../store.js';
 import { $, $$, confirmDialog, h, saved, toast } from '../ui.js';
+import { askToNotify } from '../reminders.js';
+import { addToPhoneCalendar } from '../phone-calendar.js';
 import { addDays, dateKey, dayCodes, fromKey, googleCalendarUrl, occursOn, parseICS, routinesForDate, serializeICS, startOfWeek } from '../calendar-utils.js';
 import { STUDY_TIMES, WEIGHTS, guessWeight, parseQuickAdd, planStudy } from '../study-plan.js';
 
@@ -35,7 +37,6 @@ export function initCalendar() {
   $('#calendar-import').addEventListener('change', importICS);
   initQuickAdd();
   render();
-  scheduleReminders();
 
   function moveCursor(direction) {
     if (view === 'month') cursor = new Date(cursor.getFullYear(), cursor.getMonth() + direction, 1);
@@ -277,7 +278,7 @@ export function initCalendar() {
     const dialog = h('dialog', { class: 'dialog calendar-dialog', 'aria-labelledby': 'calendar-dialog-title' });
     const title = h('input', { id: 'event-name', type: 'text', maxlength: '100', required: true, value: existing?.title || '' });
     const date = h('input', { id: 'event-date', type: 'date', required: true, value: existing?.date || dateKeyValue });
-    const time = h('input', { id: 'event-time', type: 'time', value: existing?.time || '09:00' });
+    const time = h('input', { id: 'event-time', type: 'time', value: existing ? existing.time : '09:00' });
     const type = h('select', { id: 'event-type' }, eventTypes.map(([value, label]) => h('option', { value, selected: (existing?.type || 'custom') === value }, label)));
     const existingDays = existing?.recurrence?.days || [];
     const startDay = existing ? dayCodes[fromKey(existing.date).getDay()] : '';
@@ -297,13 +298,13 @@ export function initCalendar() {
     const form = h('form', { class: 'calendar-event-form' },
       h('label', { for: 'event-name' }, 'Event name'), title,
       h('label', { for: 'event-date' }, 'Date'), date,
-      h('label', { for: 'event-time' }, 'Time'), time,
+      h('label', { for: 'event-time' }, 'Time ', h('span', { class: 'field-note' }, '(empty means all day)')), time,
       h('label', { for: 'event-type' }, 'Type'), type,
       h('label', { for: 'event-recurrence' }, 'Repeat'), recurrence,
       days,
       h('label', { for: 'event-until' }, 'Repeat until (optional)'), until,
-      h('label', { class: 'choice', for: 'event-reminder' }, reminder, h('span', {}, 'Remind me with a browser notification')),
-      h('p', { class: 'field-note' }, 'Reminders appear only while this site is open. Notification permission is requested only when you save with reminders enabled.'),
+      h('label', { class: 'choice', for: 'event-reminder' }, reminder, h('span', {}, 'Remind me')),
+      h('p', { class: 'field-note' }, 'It shows on any page while Alterity is open, or when you next open it. To be reminded with it closed, save, then add it to your phone’s calendar.'),
       message,
       h('div', { class: 'dialog-actions' }, close, h('button', { type: 'submit' }, existing ? 'Save changes' : 'Add event')));
     form.addEventListener('submit', async event => {
@@ -312,28 +313,20 @@ export function initCalendar() {
       if (until.value && until.value < date.value) { message.hidden = false; message.textContent = 'The repeat-until date must be on or after the event date.'; until.focus(); return; }
       const selectedDays = $$('input[name="repeat-day"]:checked', days).map(input => input.value);
       if (recurrence.value === 'custom' && !selectedDays.length) { message.hidden = false; message.textContent = 'Choose at least one day for this repeat pattern.'; return; }
-      let reminderEnabled = reminder.checked;
-      if (reminderEnabled) {
-        if (!('Notification' in window)) reminderEnabled = false;
-        else {
-          let permission = Notification.permission;
-          if (permission === 'default') {
-            try { permission = await Notification.requestPermission(); } catch { permission = 'denied'; }
-          }
-          reminderEnabled = permission === 'granted';
-        }
-      }
+      if (reminder.checked) await askToNotify();
       const repeat = recurrence.value;
       const weeklyDays = repeat === 'custom' ? selectedDays : repeat === 'weekly' ? [dayCodes[fromKey(date.value).getDay()]] : [];
       const savedEvent = {
-        title: title.value.trim(), date: date.value, time: time.value || '09:00', type: type.value,
+        title: title.value.trim(), date: date.value, time: time.value, type: type.value,
         recurrence: { frequency: repeat === 'custom' ? 'weekly' : repeat, interval: 1, days: weeklyDays, until: until.value },
-        reminder: reminderEnabled, remindedFor: ''
+        reminder: reminder.checked, remindedFor: ''
       };
       if (existing) updateCalendarEvent(existing.id, savedEvent);
       else addCalendarEvent(savedEvent);
       dialog.close();
-      if (reminder.checked && !reminderEnabled) toast('Event saved; browser notifications were unavailable or not allowed.'); else saved(existing ? 'Event updated.' : 'Event saved.');
+      const message = existing ? 'Event updated.' : 'Event saved.';
+      if (reminder.checked) saved(message, { duration: 9000, actionLabel: 'Add to phone calendar', onAction: () => addToPhoneCalendar({ id: existing?.id || getState().calendarEvents[0].id, ...savedEvent }) });
+      else saved(message);
       render();
     });
     dialog.addEventListener('close', () => dialog.remove(), { once: true });
@@ -418,7 +411,7 @@ export function initCalendar() {
       }
       if (parsed.time || !parsed.exam) {
         addCalendarEvent({
-          title: parsed.title, date: parsed.date, time: parsed.time || '09:00', type: parsed.type, minutes: parsed.minutes || undefined,
+          title: parsed.title, date: parsed.date, time: parsed.time || '', type: parsed.type, minutes: parsed.minutes || undefined,
           recurrence: { frequency: parsed.repeat, interval: 1, days: parsed.repeat === 'weekly' ? parsed.days : [], until: '' }, reminder: false, remindedFor: ''
         });
       }
@@ -454,19 +447,6 @@ export function initCalendar() {
     } catch {
       toast('Could not read that calendar file. Use a valid ICS file.');
     }
-  }
-
-  function scheduleReminders() {
-    window.setInterval(() => {
-      if (!('Notification' in window) || Notification.permission !== 'granted') return;
-      const now = new Date();
-      const key = getDayKey(now);
-      const minute = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-      getState().calendarEvents.filter(item => item.reminder && item.time === minute && item.remindedFor !== key && occursOn(item, now)).forEach(item => {
-        new Notification('Alterity calendar reminder', { body: item.title });
-        updateCalendarEvent(item.id, { remindedFor: key });
-      });
-    }, 30000);
   }
 }
 

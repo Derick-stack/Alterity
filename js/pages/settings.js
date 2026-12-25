@@ -9,6 +9,8 @@ import { readableExport } from '../export-text.js';
 import { slideToConfirm } from '../interactions.js';
 import { pickThreeOptions } from '../pick-three.js';
 import { disablePush, enablePush } from '../push.js';
+import { askToNotify, niceTime } from '../reminders.js';
+import { addToPhoneCalendar, dailyEvent } from '../phone-calendar.js';
 import { clearLog, readLog } from '../meridian-actions.js';
 
 const THEME_LABELS = { midnight: 'Midnight gold', emerald: 'Emerald', royal: 'Royal blue', ocean: 'Ocean', sunset: 'Warm sunset', rose: 'Rose', violet: 'Midnight violet' };
@@ -205,31 +207,19 @@ function setupNotifications() {
   timeInput.value = getState().reminders.time || '18:00';
   $('#reminderForm').addEventListener('submit', async event => {
     event.preventDefault();
-    const requested = enabledInput.checked;
-    let enabled = requested;
-    if (enabled) {
-      if (!('Notification' in window)) enabled = false;
-      else {
-        let permission = Notification.permission;
-        if (permission === 'default') {
-          try { permission = await Notification.requestPermission(); } catch { permission = 'denied'; }
-        }
-        enabled = permission === 'granted';
-      }
-    }
+    const enabled = enabledInput.checked;
     const time = timeInput.value || '18:00';
-    // Push reaches you with the app closed; without it the reminder only fires while a tab is open.
-    const push = enabled ? await enablePush({ time, areas: getState().dailyPicks }) : (await disablePush(), 'off');
+    const allowed = enabled && await askToNotify();
+    // Push reaches you with the app closed; without it the reminder shows while Alterity is open, or when you open it.
+    const push = allowed ? await enablePush({ time, areas: getState().dailyPicks }) : (await disablePush(), 'off');
     update(state => { state.reminders = { ...state.reminders, enabled, time, push: push === 'on' }; });
-    enabledInput.checked = enabled;
-    const message = !enabled
-      ? (requested ? 'Notifications are blocked or unavailable in this browser. Allow them in your browser’s site settings, then try again.' : 'Reminder turned off.')
-      : push === 'on' ? `Reminder set for ${time}. It arrives even when Alterity is closed.`
-        : push === 'signed-out' ? `Reminder set for ${time}, but only while Alterity is open in a tab. Sign in to get it with the app closed.`
-          : `Reminder set for ${time}. This browser can only show it while Alterity is open in a tab.`;
+    const message = !enabled ? 'Reminder turned off.'
+      : push === 'on' ? `Reminder set for ${niceTime(time)}. It arrives even when Alterity is closed.`
+        : `Reminder set for ${niceTime(time)}. It shows while Alterity is open, or when you next open it.${allowed ? '' : ' Notifications are off here, so it shows as a message.'}`;
     $('#reminder-status').textContent = message;
     toast(message);
   });
+  $('#reminder-phone').addEventListener('click', () => addToPhoneCalendar(dailyEvent(timeInput.value || '18:00')));
 }
 
 function setupTraining() {

@@ -228,7 +228,7 @@ function buildRows(userId, state) {
     workouts: state.workoutRoutines.map(routine => ({ ...base, routine_id: routine.id, title: routine.title, schedule_days: routine.days, data: routine })),
     workout_sessions: state.workoutSessions.map(session => ({ ...base, session_id: session.id, session_date: session.date, data: session })),
     workout_posts: state.workoutPosts.map(post => ({ ...base, post_id: post.id, post_date: post.date, data: post })),
-    calendar_events: state.calendarEvents.map(event => ({ ...base, event_id: event.id, event_date: event.date, title: event.title, event_type: event.type, event_time: event.time, recurrence: event.recurrence, data: event })),
+    calendar_events: state.calendarEvents.map(event => ({ ...base, event_id: event.id, event_date: event.date, title: event.title, event_type: event.type, event_time: event.time || '09:00', recurrence: event.recurrence, data: event })),
     goals: state.goals.map((goal, index) => ({ ...base, entry_id: goal.id || `goal-${index}-${goal.title || goal.t}`, title: goal.title || goal.t, due_date: goal.dueDate || null, data: goal })),
     journal_entries: state.journal.map((entry, index) => ({ ...base, entry_id: entry.id || `journal-${entry.date}-${index}`, entry_date: entry.date || entry.d, kind: entry.type || 'reflection', data: entry })),
     prayer_entries: state.prayerEntries.map(entry => ({ ...base, entry_id: entry.id, entry_date: entry.date, data: entry })),

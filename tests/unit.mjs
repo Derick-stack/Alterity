@@ -146,6 +146,47 @@ test('units: US phones start in pounds; a choice, or weights already logged, are
   store.clearData();
 });
 
+test('reminders: due now or in the last 12 hours, once per day they fall on', async () => {
+  globalThis.document ??= undefined;
+  const { dueEvents, dailyReminder } = await import(new URL('js/reminders.js', root));
+  const event = (over = {}) => ({ id: 'e', title: 'Study', date: '2027-01-05', time: '16:00', reminder: true, remindedFor: '', recurrence: { frequency: 'none', interval: 1, days: [], until: '' }, ...over });
+  const due = (over, ...when) => dueEvents({ calendarEvents: [event(over)] }, new Date(2027, 0, ...when)).map(item => item.day);
+  assert.deepEqual(due({}, 5, 15, 59), []);
+  assert.deepEqual(due({}, 5, 16, 0), ['2027-01-05']);
+  assert.deepEqual(due({}, 5, 23, 0), ['2027-01-05'], 'missed while the app was closed');
+  assert.deepEqual(due({}, 6, 5, 0), [], 'too old to be worth a reminder');
+  assert.deepEqual(due({ time: '22:00' }, 6, 1, 0), ['2027-01-05'], 'last night’s, after midnight');
+  assert.deepEqual(due({ remindedFor: '2027-01-05' }, 5, 17, 0), [], 'already shown');
+  assert.deepEqual(due({ reminder: false }, 5, 17, 0), []);
+  assert.deepEqual(due({ time: '' }, 5, 9, 0), ['2027-01-05'], 'all-day events ring at 9');
+  const weekly = { recurrence: { frequency: 'weekly', interval: 1, days: ['TU'], until: '' }, remindedFor: '2027-01-05' };
+  assert.deepEqual(due(weekly, 12, 16, 1), ['2027-01-12'], 'a repeating event rings again on its next day');
+  assert.deepEqual(due(weekly, 13, 16, 1), []);
+  store.clearData();
+  store.update(draft => { draft.reminders = { enabled: true, time: '18:00', lastSent: '' }; });
+  const evening = new Date(); evening.setHours(18, 5, 0, 0);
+  assert.match(dailyReminder(store.getState(), evening).body, /faith, fitness and focus/);
+  store.toggleDailyCheck('faith', true);
+  assert.match(dailyReminder(store.getState(), evening).body, /Still open today: fitness and focus/);
+  store.update(draft => { draft.reminders.push = true; });
+  assert.equal(dailyReminder(store.getState(), evening), null, 'with push on, the server sends it');
+});
+
+test('calendar: all-day events stay all day, and reminders carry an alarm', () => {
+  store.clearData();
+  store.addCalendarEvent({ id: 'trip', title: 'Trip', date: '2027-03-01', time: '', type: 'custom', reminder: false });
+  assert.equal(store.getState().calendarEvents[0].time, '', 'no time means all day, not 9 in the morning');
+  const file = cal.serializeICS([{ id: 'trip', title: 'Trip', date: '2027-03-01', time: '' }, { id: 'lab', title: 'Lab, part 2', date: '2027-03-02', time: '08:30', minutes: 45, reminder: true }]);
+  assert.match(file, /DTSTART;VALUE=DATE:20270301/);
+  assert.match(file, /DTSTART:20270302T083000\r\nDURATION:PT45M/);
+  assert.equal((file.match(/BEGIN:VALARM/g) || []).length, 1);
+  assert.match(file, /DTSTAMP:\d{8}T\d{6}Z/);
+  const back = cal.parseICS(file);
+  assert.deepEqual(back.map(event => [event.title, event.date, event.time]), [['Trip', '2027-03-01', ''], ['Lab, part 2', '2027-03-02', '08:30']], 'and come back the same');
+  const link = new URL(cal.googleCalendarUrl({ title: 'Check-in', date: '2027-03-02', time: '18:00', recurrence: { frequency: 'weekly', interval: 2, days: ['MO', 'WE'], until: '2027-04-01' } }, 5));
+  assert.equal(link.searchParams.get('recur'), 'RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;UNTIL=20270401');
+});
+
 test('active days: anything you do in the app counts, not only habits', async () => {
   const { activeDayCount, anythingDone } = await import(new URL('js/streak.js', root));
   store.clearData();

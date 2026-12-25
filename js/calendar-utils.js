@@ -40,13 +40,17 @@ function parseICSDate(value) {
     const local = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5])));
     return { date: dateKey(local), time: `${String(local.getHours()).padStart(2, '0')}:${String(local.getMinutes()).padStart(2, '0')}` };
   }
-  return { date: `${match[1]}-${match[2]}-${match[3]}`, time: match[4] ? `${match[4]}:${match[5]}` : '09:00' };
+  return { date: `${match[1]}-${match[2]}-${match[3]}`, time: match[4] ? `${match[4]}:${match[5]}` : '' };
 }
 
 export function serializeICS(events) {
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Alterity//Calendar//EN', 'CALSCALE:GREGORIAN'];
   events.forEach(event => {
-    lines.push('BEGIN:VEVENT', `UID:${escapeICS(event.id)}@lassitude`, `DTSTART:${event.date.replaceAll('-', '')}T${(event.time || '09:00').replace(':', '')}00`, `SUMMARY:${escapeICS(event.title)}`, `CATEGORIES:${escapeICS(event.type || 'custom')}`);
+    const day = event.date.replaceAll('-', '');
+    // An event without a time is an all-day event in every calendar.
+    lines.push('BEGIN:VEVENT', `UID:${escapeICS(event.id)}@lassitude`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`, event.time ? `DTSTART:${day}T${event.time.replace(':', '')}00` : `DTSTART;VALUE=DATE:${day}`);
+    if (event.time && Number(event.minutes) > 0) lines.push(`DURATION:PT${Math.round(Number(event.minutes))}M`);
+    lines.push(`SUMMARY:${escapeICS(event.title)}`, `CATEGORIES:${escapeICS(event.type || 'custom')}`);
     const frequency = event.recurrence?.frequency || 'none';
     if (frequency !== 'none') {
       const rule = [`FREQ=${frequency.toUpperCase()}`];
@@ -55,6 +59,8 @@ export function serializeICS(events) {
       if (event.recurrence.until) rule.push(`UNTIL=${event.recurrence.until.replaceAll('-', '')}`);
       lines.push(`RRULE:${rule.join(';')}`);
     }
+    // Rings at the time (all-day: 9 in the morning).
+    if (event.reminder) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escapeICS(event.title)}`, event.time ? 'TRIGGER:PT0M' : 'TRIGGER:PT9H', 'END:VALARM');
     lines.push('END:VEVENT');
   });
   lines.push('END:VCALENDAR');
@@ -115,6 +121,8 @@ export function googleCalendarUrl(event, minutes = 60) {
     dates = `${day}/${next.getFullYear()}${String(next.getMonth() + 1).padStart(2, '0')}${String(next.getDate()).padStart(2, '0')}`;
   }
   const params = new URLSearchParams({ action: 'TEMPLATE', text: event.title || 'Alterity event', dates, details: 'Added from Alterity' });
+  const { frequency, interval, days, until } = event.recurrence || {};
+  if (frequency && frequency !== 'none') params.set('recur', `RRULE:${[`FREQ=${frequency.toUpperCase()}`, interval > 1 && `INTERVAL=${interval}`, days?.length && `BYDAY=${days.join(',')}`, until && `UNTIL=${until.replaceAll('-', '')}`].filter(Boolean).join(';')}`);
   try { params.set('ctz', Intl.DateTimeFormat().resolvedOptions().timeZone); } catch { /* local time */ }
   return `https://calendar.google.com/calendar/render?${params}`;
 }

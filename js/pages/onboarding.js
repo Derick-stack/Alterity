@@ -1,4 +1,6 @@
-import { finishOnboarding, getState, getDayKey, update } from '../store.js';
+import { finishOnboarding, getState } from '../store.js';
+import { askToNotify } from '../reminders.js';
+import { addToPhoneCalendar, dailyEvent } from '../phone-calendar.js';
 import { $, $$, applyTheme, h, toast } from '../ui.js';
 import { pickThreeOptions } from '../pick-three.js';
 
@@ -61,27 +63,13 @@ export function showOnboardingIfNeeded() {
   };
 
   const finish = async () => {
-    let reminderEnabled = false;
-    let permissionDenied = false;
-    if (values.reminders.enabled) {
-      if (!('Notification' in window)) {
-        permissionDenied = true;
-      } else {
-        let permission = Notification.permission;
-        if (permission === 'default') {
-          try { permission = await Notification.requestPermission(); } catch { permission = 'denied'; }
-        }
-        reminderEnabled = permission === 'granted';
-        permissionDenied = !reminderEnabled;
-      }
-    }
-    values.reminders.enabled = reminderEnabled;
+    if (values.reminders.enabled) await askToNotify();
     // Meridian leans toward the same areas (Settings › Meridian › Focus areas).
     finishOnboarding({ ...values, goals: values.dailyPicks.filter(area => area !== 'study') });
     applyTheme();
     dialog.close();
-    toast(permissionDenied ? 'Setup saved. Browser notifications are unavailable or were not allowed.' : 'Your routine is ready.');
-    if (reminderEnabled) toast('Reminder set for when Alterity is open.');
+    toast('Your routine is ready.');
+    if (values.reminders.enabled) toast('Want the reminder with Alterity closed, too?', { duration: 12000, actionLabel: 'Add to phone calendar', onAction: () => addToPhoneCalendar(dailyEvent(values.reminders.time)) });
   };
 
   const render = () => {
@@ -120,11 +108,11 @@ export function showOnboardingIfNeeded() {
           [['bodyweight', 'Bodyweight only'], ['dumbbells', 'Dumbbells'], ['gym', 'Full gym']].map(([value, label]) => h('option', { value, selected: values.equipment === value }, label))));
       }
       const enabled = h('input', { id: 'wizard-reminders', type: 'checkbox', checked: values.reminders.enabled });
-      content.push(h('label', { class: 'choice', for: 'wizard-reminders' }, enabled, h('span', {}, 'Send me a daily browser reminder')));
+      content.push(h('label', { class: 'choice', for: 'wizard-reminders' }, enabled, h('span', {}, 'Remind me once a day')));
       const timeRow = h('div', { class: 'wizard-time-row', hidden: !values.reminders.enabled }, h('label', { for: 'wizard-time' }, 'Reminder time'), h('input', { id: 'wizard-time', type: 'time', value: values.reminders.time || '18:00' }));
       enabled.addEventListener('change', () => { timeRow.hidden = !enabled.checked; });
       content.push(timeRow);
-      content.push(h('p', { class: 'field-note' }, 'Optional. Reminders need browser permission and work while this site is open.'));
+      content.push(h('p', { class: 'field-note' }, 'Optional. It shows while Alterity is open, or when you next open it.'));
     }
 
     const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
@@ -159,19 +147,4 @@ export function showOnboardingIfNeeded() {
   document.body.append(dialog);
   dialog.showModal();
   render();
-}
-
-export function startReminderScheduler() {
-  const check = () => {
-    const state = getState();
-    if (!state.reminders.enabled || !('Notification' in window) || Notification.permission !== 'granted') return;
-    if (state.reminders.push) return; // the server sends it as a push notification instead
-    const now = new Date();
-    const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const today = getDayKey(now);
-    if (time < state.reminders.time || state.reminders.lastSent === today) return;
-    new Notification('Alterity reminder', { body: 'Take a moment for your routine today.' });
-    update(draft => { draft.reminders.lastSent = today; });
-  };
-  window.setInterval(check, 30000);
 }
