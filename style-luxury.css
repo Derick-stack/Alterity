@@ -31,12 +31,12 @@ nav a[aria-current=page]{color:var(--ink);background:linear-gradient(135deg,var(
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:1.4rem}
 .card{position:relative;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:1.4rem;box-shadow:var(--shadow);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:transform .25s,border-color .25s,box-shadow .25s}
 .card::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:linear-gradient(90deg,var(--gold),var(--gold2),transparent)}
-.card:hover{transform:translateY(-4px);border-color:var(--gold);box-shadow:var(--shadow),0 0 28px var(--glow)}
+@media(hover:hover) and (pointer:fine){.card:hover{transform:translateY(-4px);border-color:var(--gold);box-shadow:var(--shadow),0 0 28px var(--glow)}}
 .card h2{font-size:1.3rem;color:var(--gold);margin-bottom:.7rem}
 .card p,.card small{color:var(--muted);margin-bottom:.8rem;display:block}
 .card .big{color:var(--text);font-size:1.15rem;font-family:var(--font-display);line-height:1.6}
 button,.btn{background:linear-gradient(135deg,var(--gold),var(--gold2));color:var(--ink);border:0;border-radius:10px;padding:.6rem 1.15rem;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block;margin:.2rem .3rem .2rem 0;box-shadow:0 4px 14px var(--glow);transition:transform .15s,box-shadow .2s}
-button:hover,.btn:hover{transform:translateY(-2px);box-shadow:0 8px 22px var(--glow)}
+@media(hover:hover) and (pointer:fine){button:hover,.btn:hover{transform:translateY(-2px);box-shadow:0 8px 22px var(--glow)}}
 button:active{transform:translateY(0)}
 button.ghost,.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line);box-shadow:none}
 button.ghost:hover{border-color:var(--gold);color:var(--gold2)}
@@ -2275,3 +2275,79 @@ html.app-locked body>*:not(.lock-screen){visibility:hidden}
 	.settings-tabs{margin-right:calc(50% - 50vw);padding-right:1rem;scroll-padding-inline:0 1rem}
 	.settings-tabs [role=tab]{padding:.5rem .8rem;font-size:.95rem}
 }
+/* Narrow phones with large text: rows wrap instead of pushing the page wider than the screen. */
+.home-order li{grid-template-columns:minmax(0,1fr) auto;row-gap:.2rem}
+.home-order li .field-note{grid-column:1;grid-row:2}
+.home-order li .home-order-moves{grid-column:2;grid-row:1/span 2}
+.home-order-name{overflow-wrap:anywhere}
+.section-heading>h2{overflow-wrap:anywhere}
+.section-heading>*{min-width:0}
+.timer-card{grid-template-columns:minmax(0,1fr)}
+.timer-card>*{min-width:0}
+/* Bottom bar on narrow phones: labels keep their size when you pick larger text, so they never run
+   into each other (the rest of the page still grows). */
+@media(max-width:400px){
+	[data-text] .tab-link{font-size:11px}
+	.tab-link>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+	.timer-controls{gap:.5rem;flex-wrap:wrap}
+}
+/* Very narrow screens, or large text on a small phone: just the jar mark, so the header buttons never cover the name. */
+@media(max-width:359px){.brand-word{display:none}}
+@media(max-width:400px){[data-text=larger] .brand-word{display:none}}
+.brand{min-width:0;overflow:hidden}
+
+/* ---- Motion set: easing and springs (the --ease-out / --spring tokens), stagger and fade up (scroll
+   reveals in js/motion.js), view transitions between pages, and reduced motion were already here. ---- */
+
+/* Scale in: dialogs and small stat tiles grow into place with a soft spring. */
+@keyframes scale-in{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}
+.dialog[open]{animation:scale-in .32s var(--spring-soft)}
+html.reveal-on .reveal.reveal-scale{transform:scale(.9)}
+html.reveal-on .reveal.reveal-scale.is-in{transform:none}
+
+/* Hover lift: tappable tiles rise under a mouse. Only on devices with a mouse, so on a phone a card never
+   stays lifted after a tap. */
+@media(hover:hover) and (pointer:fine){
+	:is(.program-item,.deck,.worship-series,.note-item,.agenda-item,.track-option,.guide-toc a,.skill-map){transition:transform var(--t-med) var(--spring),box-shadow var(--t-med),border-color var(--t-med)}
+	:is(.program-item,.deck,.worship-series,.note-item,.agenda-item,.track-option):hover{transform:translateY(-3px);box-shadow:0 10px 26px rgba(0,0,0,.28),0 0 18px var(--glow)}
+	.guide-toc a:hover{transform:translateY(-2px)}
+}
+
+/* Parallax: the page title drifts slower than the page as it scrolls away. Scroll-driven, so it costs no
+   script; browsers without scroll timelines just scroll normally. */
+@supports (animation-timeline:view()){
+	@media(prefers-reduced-motion:no-preference){
+		:root:not([data-motion=reduce]) .hero>:is(h1,p,.field-note){animation:hero-drift linear both;animation-timeline:view();animation-range:exit 0% exit 100%}
+	}
+}
+@keyframes hero-drift{to{transform:translateY(46px);opacity:.35}}
+
+/* Marquee: a row of example actions loops by under "Start here". It pauses under a finger or the mouse,
+   and with reduced motion it becomes a still row that wraps. */
+.marquee{margin-top:1.1rem;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.marquee-track{display:flex;gap:.5rem;width:max-content;animation:marquee 38s linear infinite}
+.marquee:hover .marquee-track,.marquee:active .marquee-track{animation-play-state:paused}
+.marquee-track span{flex:none;padding:.35rem .8rem;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--muted);font-size:.88rem;white-space:nowrap}
+@keyframes marquee{to{transform:translateX(calc(-50% - .25rem))}}
+@media(prefers-reduced-motion:reduce){.marquee{-webkit-mask-image:none;mask-image:none}.marquee-track{animation:none;width:auto;flex-wrap:wrap}.marquee-track span:nth-child(n+12){display:none}}
+[data-motion=reduce] .marquee{-webkit-mask-image:none;mask-image:none}
+[data-motion=reduce] .marquee-track{width:auto;flex-wrap:wrap}
+[data-motion=reduce] .marquee-track span:nth-child(n+12){display:none}
+
+/* Pinned section ("A normal day"): the panel holds still at the top while the four parts of the day
+   scroll under it, and it changes to whichever part is in the middle of the screen. */
+.guide{overflow:clip}
+.guide-day.is-pinned{display:block}
+.pin-stage{display:none}
+.guide-day.is-pinned .pin-stage{position:sticky;top:calc(var(--header-h,4.2rem) + .5rem);z-index:2;display:flex;align-items:center;gap:.75rem;margin-bottom:.75rem;padding:.8rem 1rem;border:1px solid var(--glass-line,var(--line));border-radius:16px;background:color-mix(in srgb,var(--bg1) 88%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 10px 28px rgba(0,0,0,.3)}
+.pin-icon{font-size:1.6rem;line-height:1}
+.pin-label{flex:1;color:var(--gold2);font-size:1.05rem}
+.pin-dots{display:flex;gap:.3rem}
+.pin-dots i{width:.5rem;height:.5rem;border-radius:50%;background:var(--line);transition:background .3s,transform .3s var(--spring)}
+.pin-dots i.is-on{background:var(--gold2)}
+.pin-stage.is-changing :is(.pin-icon,.pin-label){animation:scale-in .35s var(--spring-soft)}
+.guide-day.is-pinned .pin-steps{display:grid;gap:.75rem}
+.guide-day.is-pinned [data-pin-step]{min-height:26vh;padding:.9rem 1rem;border:1px solid var(--line);border-radius:14px;opacity:.45;transition:opacity .3s,border-color .3s}
+.guide-day.is-pinned [data-pin-step].is-current{opacity:1;border-color:color-mix(in srgb,var(--gold2) 55%,var(--line))}
+[data-motion=reduce] .guide-day.is-pinned [data-pin-step]{opacity:1}
+@media(prefers-reduced-motion:reduce){.guide-day.is-pinned [data-pin-step]{opacity:1}}

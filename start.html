@@ -33,7 +33,8 @@
 <body data-page="startPage">
 <header id="site-header"></header>
 <main class="wrap">
-<section class="hero"><h1>Start here</h1><p>Build a steady first week, one real action at a time.</p><p class="field-note">Free to use, with no ads. No account needed: your progress saves in this browser, and you can sign in later to sync.</p></section>
+<section class="hero"><h1>Start here</h1><p>Build a steady first week, one real action at a time.</p><p class="field-note">Free to use, with no ads. No account needed: your progress saves in this browser, and you can sign in later to sync.</p>
+<div class="marquee" aria-hidden="true"><div class="marquee-track"><span>Read today’s verse</span><span>25-minute focus</span><span>Log a workout</span><span>Review 10 flashcards</span><span>Pray for a friend</span><span>Drink water</span><span>Plan tomorrow</span><span>Walk 15 minutes</span><span>Write one line of gratitude</span><span>Stretch</span><span>Study for your test</span></div></div></section>
 <div class="grid"><section class="card" data-tour="first-week"><h2>Your first week</h2><div class="today-ring first-week-ring" id="week-progress-wrap" role="progressbar" aria-label="First-week checklist progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div><strong id="week-percent">0%</strong><span>steps complete</span></div></div><p id="week-count" aria-live="polite"></p><ul class="list" id="steps"></ul></section>
 <section class="card" data-tour="calendar"><h2>Add a calendar event</h2><form id="calendarEventForm"><label for="event-title">Event name</label><input id="event-title" type="text" maxlength="80" required><label for="event-date">Date</label><input id="event-date" type="date" required><label for="event-type">Type</label><select id="event-type"><option value="custom" selected>Other</option><option value="workout">Workout</option><option value="faith">Prayer or faith</option><option value="focus">Focus block</option></select><button>Save event</button></form><ul class="list" id="start-events" aria-live="polite"></ul></section>
 <section class="card"><h2>How it works</h2><p>Habits earn 5 XP once per day, focus sessions earn up to 45 XP once per day, and each 100 XP is a level. Your streak counts days in a row with at least one habit checked.</p><p>You can use Alterity two ways. In <strong>guest mode</strong> there is no account: everything is saved only in this browser, so clearing site data erases it; use Export in Settings to back it up. If you <strong>create an account</strong>, your data is also synced to the cloud so you can use it on other devices, and the app asks before uploading anything from guest mode.</p></section></div>
@@ -58,11 +59,14 @@
 
 <section class="guide-part" id="guide-day" aria-labelledby="guide-day-title">
 <h3 id="guide-day-title">A normal day</h3>
-<div class="guide-day">
-<div><h4>Morning</h4><p>Open <a href="index.html">Today</a>. Read the verse or your reading plan on <a href="faith.html">Faith</a>, then check what’s on your <a href="calendar.html">Calendar</a>.</p></div>
-<div><h4>During the day</h4><p>Start a <a href="focus.html#timer">focus timer</a> for homework, review the flashcards that are due, and tap <strong>Yes</strong> on habits as you finish them.</p></div>
-<div><h4>Training</h4><p>On <a href="workouts.html">Workouts</a>, tap <strong>Start today’s workout</strong>. Log each set; rest timers start by themselves (1 min 30 between sets, 2 min between exercises).</p></div>
-<div><h4>Evening</h4><p>Finish your Daily Three, write one line of gratitude or prayer, and plan tomorrow on Today. Missed a day? Momentum drops a little, it doesn’t reset.</p></div>
+<div class="guide-day" data-pin>
+<div class="pin-stage" aria-hidden="true"><span class="pin-icon">🌅</span><strong class="pin-label">Morning</strong><span class="pin-dots"><i></i><i></i><i></i><i></i></span></div>
+<div class="pin-steps">
+<div data-pin-step data-icon="🌅"><h4>Morning</h4><p>Open <a href="index.html">Today</a>. Read the verse or your reading plan on <a href="faith.html">Faith</a>, then check what’s on your <a href="calendar.html">Calendar</a>.</p></div>
+<div data-pin-step data-icon="⏱️"><h4>During the day</h4><p>Start a <a href="focus.html#timer">focus timer</a> for homework, review the flashcards that are due, and tap <strong>Yes</strong> on habits as you finish them.</p></div>
+<div data-pin-step data-icon="🏋️"><h4>Training</h4><p>On <a href="workouts.html">Workouts</a>, tap <strong>Start today’s workout</strong>. Log each set; rest timers start by themselves (1 min 30 between sets, 2 min between exercises).</p></div>
+<div data-pin-step data-icon="🌙"><h4>Evening</h4><p>Finish your Daily Three, write one line of gratitude or prayer, and plan tomorrow on Today. Missed a day? Momentum drops a little, it doesn’t reset.</p></div>
+</div>
 </div>
 </section>
 

@@ -1,7 +1,9 @@
 // Page transitions and Apple-style scroll reveals.
 // Content is only hidden once this script runs, so pages still work if it fails.
 
-const REVEAL_TARGETS = 'main .card, main .workout-section, main .setting-group, main .program-item, main .worship-series, main .deck, main .focus-stat, main .history-stat, main .exercise-item';
+// Small stat tiles grow into place (scale in); everything else rises (fade up).
+const SCALE_TARGETS = '.focus-stat, .history-stat, .skill-map';
+const REVEAL_TARGETS = 'main .card, main .skill-map, main .workout-section, main .setting-group, main .program-item, main .worship-series, main .deck, main .focus-stat, main .history-stat, main .exercise-item';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce';
 
 export const viewTransitions = () => typeof CSS !== 'undefined' && CSS.supports?.('selector(:active-view-transition)') && 'CSSViewTransitionRule' in window;
@@ -61,7 +63,7 @@ export function initReveal() {
       element.classList.add('is-in');
       observer.unobserve(element);
       // Drop the reveal transition afterwards so hover effects keep their own timing.
-      element.addEventListener('transitionend', () => { element.classList.remove('reveal', 'is-in'); element.style.removeProperty('--reveal-delay'); }, { once: true });
+      element.addEventListener('transitionend', () => { element.classList.remove('reveal', 'reveal-scale', 'is-in'); element.style.removeProperty('--reveal-delay'); }, { once: true });
     });
   // Reveal as soon as any part is on screen: with a bottom margin, content at the very end of a page
   // could never scroll far enough to trigger and stayed hidden or half-faded.
@@ -79,6 +81,7 @@ export function initReveal() {
       siblings.set(element.parentElement, index + 1);
       element.style.setProperty('--reveal-delay', `${Math.min(index, 3) * 0.08}s`);
       element.classList.add('reveal');
+      if (element.matches(SCALE_TARGETS)) element.classList.add('reveal-scale');
       observer.observe(element);
     });
   };
@@ -92,4 +95,42 @@ export function initReveal() {
     if (innerHeight + scrollY < document.documentElement.scrollHeight - 4) return;
     document.querySelectorAll('.reveal:not(.is-in)').forEach(element => element.classList.add('is-in'));
   }, { passive: true });
+}
+
+// Pinned section: a panel holds still while the steps beside it scroll; it shows whichever step is in
+// the middle of the screen. Marquee: a row of examples loops by (it stands still with reduced motion).
+export function initScenes() {
+  document.querySelectorAll('[data-pin]').forEach(scene => {
+    const stage = scene.querySelector('.pin-stage');
+    const steps = [...scene.querySelectorAll('[data-pin-step]')];
+    if (!stage || !steps.length || !('IntersectionObserver' in window)) return;
+    const icon = stage.querySelector('.pin-icon');
+    const label = stage.querySelector('.pin-label');
+    const dots = [...stage.querySelectorAll('.pin-dots i')];
+    let current = -1;
+    const show = index => {
+      if (index === current) return;
+      current = index;
+      const step = steps[index];
+      stage.classList.remove('is-changing');
+      void stage.offsetWidth;
+      stage.classList.add('is-changing');
+      icon.textContent = step.dataset.icon || '';
+      label.textContent = step.querySelector('h4')?.textContent || '';
+      steps.forEach((item, i) => item.classList.toggle('is-current', i === index));
+      dots.forEach((dot, i) => dot.classList.toggle('is-on', i <= index));
+    };
+    scene.classList.add('is-pinned');
+    show(0);
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => { if (entry.isIntersecting) show(steps.indexOf(entry.target)); });
+    }, { rootMargin: '-45% 0px -45% 0px' });
+    steps.forEach(step => observer.observe(step));
+  });
+  document.querySelectorAll('.marquee-track').forEach(track => {
+    if (track.dataset.looped) return;
+    track.dataset.looped = 'true';
+    // A second copy makes the loop seamless: the row slides exactly one copy's width, then repeats.
+    [...track.children].forEach(item => track.append(item.cloneNode(true)));
+  });
 }

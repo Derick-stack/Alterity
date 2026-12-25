@@ -1,6 +1,6 @@
 import { getDayKey, getState, subscribe } from './store.js';
 import { initMesh } from './mesh.js';
-import { initPageTransitions, initReveal } from './motion.js';
+import { initPageTransitions, initReveal, initScenes } from './motion.js';
 import { brandContents } from './brand.js';
 import { mountDock } from './dock.js';
 import { initInteractions, revealTheme } from './interactions.js';
@@ -255,6 +255,7 @@ export function mountShell() {
   initMesh();
   initPageTransitions();
   requestAnimationFrame(initReveal);
+  initScenes();
   renderStats();
   subscribe(renderStats);
 }
