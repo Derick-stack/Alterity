@@ -2243,3 +2243,11 @@ test('dates in the app are the day where you are, not the day in London', async 
   const { yearReview } = await import(new URL('js/year-review.js', root));
   assert.equal(yearReview({ studyTests: [new Date(2026, 0, 1, 0, 30), new Date(2026, 11, 31, 23, 30)].map(at => ({ createdAt: at.getTime() })) }, 2026).tests, 2);
 });
+
+test('crisis check: real danger always counts, everyday sayings do not', async () => {
+  const { isCrisis } = await import(new URL('js/crisis.js', root));
+  const yes = ['I want to kill myself', 'i want to die', 'thinking about ending it all', 'please just kill me', 'I want someone to kill me', 'I keep cutting myself', 'I want to hurt myself', 'I hurt myself on purpose again', 'im gonna die tonight i have a plan', 'i am going to die', 'better off without me', 'suicidal', 'I want to end things', 'self harm', "I don't want to be alive", 'i cant go on like this', 'thinking of harming myself', 'I cut myself to feel something'];
+  const no = ['This homework is killing me', "this test's killing me", 'my feet are killing me', 'you are killing me lol', 'I hurt myself at the gym', 'I cut myself cooking dinner', "I'm going to die if I fail this test", 'gonna die of embarrassment', 'I want to end things with my boyfriend', 'calculus is killing me rn', 'I could die laughing', 'this class is going to kill me', 'my mom will kill me if I miss curfew'];
+  for (const text of yes) assert.ok(isCrisis(text), `should count: ${text}`);
+  for (const text of no) assert.ok(!isCrisis(text), `should not count: ${text}`);
+});
