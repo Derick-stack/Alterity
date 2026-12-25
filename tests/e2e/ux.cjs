@@ -27,7 +27,7 @@ const key = off => { const d = new Date(); d.setDate(d.getDate() - off); return 
   ok('Meridian: Shift+Enter adds a line', (await page.inputValue('#chatInput')).includes('\n'));
   await page.press('#chatInput', 'Enter'); await page.waitForTimeout(700);
   ok('Meridian: Enter sends', (await page.inputValue('#chatInput')) === '' && /line two/.test(await page.textContent('[data-nadir-log]')));
-  await page.reload(); await page.waitForTimeout(500);
+  await page.reload(); await page.waitForTimeout(500); await page.locator('[data-nadir-log] .nadir-action:has-text("Workout idea")').first().waitFor({ timeout: 6000 }).catch(() => {});
   ok('Meridian: reply buttons still work after reload', (await page.$$('[data-nadir-log] .nadir-action:has-text("Workout idea")')).length === 1);
   await page.click('[data-nadir-log] .nadir-action:has-text("Workout idea")'); await page.waitForTimeout(700);
   ok('Meridian: workout idea answers', /circuit/.test(await page.textContent('[data-nadir-log]')));
