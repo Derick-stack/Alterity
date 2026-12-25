@@ -215,8 +215,11 @@ export function readWhen(text, now = new Date()) {
   let interval = 1;
   // Something new happens once anyway: "dance at 6 on Tuesday, this week only".
   take(/(?:,\s*)?\b(?:(?:just|only)\s+(?:for\s+)?this\s+(?:week|once|time)|(?:for\s+)?this\s+(?:week|time)\s+only|just\s+once)\b:?/i);
+  // "Sometime next week", "towards the end of the month": the filler words go.
+  rest = rest.replace(/\b(?:sometime|some\s+time)\b(?=\s+(?:next|this|in|on|early|late|around|before|after|during|the|today|tomorrow|tonight|mon|tue|wed|thu|fri|sat|sun))|\b(?:sometime|some\s+time)\s*$|\btowards?\s+(?=the\s+end\b)/gi, ' ');
   let once = '';
   let nth = null;
+  let vague = '';
   const counted = rest.match(countedDay);
   if (counted) {
     const [said, each, counts, named, which, month, monthNamed, year] = counted;
@@ -344,6 +347,28 @@ export function readWhen(text, now = new Date()) {
   // "Sat Jan 9": the weekday beside a date is that same day, not part of the name.
   if (!date) { const beside = rest.match(new RegExp(`\\b(?:on\\s+)?${dayName},?\\s+(?=(?:the\\s+)?(?:${monthName}\\.?\\s+\\d|\\d{1,2}(?:\\/\\d|(?:st|nd|rd|th)\\b${NOT_A_DATE})))`, 'i')); if (beside) rest = rest.replace(beside[0], ' '); }
   if (date) { /* the first of several days */ }
+  // Vague on purpose: "first week of June", "early next week", "later this week". One day is picked and said.
+  else if ((match = take(new RegExp(`\\b(?:(?:in|during|by|for|around|sometime\\s+in)\\s+)?(?:the\\s+)?(first|second|third|fourth|last|1st|2nd|3rd|4th)\\s+week\\s+(?:of|in)\\s+${monthPattern}\\b`, 'i')))) {
+    const month = MONTHS.indexOf(match[2].toLowerCase().slice(0, 3));
+    const inYear = year => {
+      const first = new Date(year, month, 1);
+      // A week starting on a weekend starts on its Monday.
+      const start = first.getDay() === 6 ? addDays(first, 2) : first.getDay() === 0 ? addDays(first, 1) : first;
+      const count = /^last$/i.test(match[1]) ? 0 : countOf(match[1]);
+      if (!count) { const end = new Date(year, month + 1, 0); return addDays(end, -((end.getDay() + 6) % 7)); }
+      return count === 1 ? start : addDays(start, 7 * (count - 1) - ((start.getDay() + 6) % 7));
+    };
+    date = inYear(today.getFullYear());
+    if (date < today && month < today.getMonth()) date = inYear(today.getFullYear() + 1);
+    vague = match[0].trim();
+  } else if ((match = take(/\b(?:sometime\s+)?(early|late|later)\s+(this|next)\s+week\b|\blater\s+this\s+week\b/i))) {
+    const next = /^next$/i.test(match[2] || '');
+    const monday = addDays(today, (8 - today.getDay()) % 7 || 7);
+    if (!match[1]) date = addDays(today, Math.min(6 - today.getDay(), Math.max(2, 4 - today.getDay()))); // later this week: Thursday, or 2 days on
+    else if (/^early$/i.test(match[1])) date = next ? monday : today;
+    else date = next ? addDays(monday, 4) : addDays(today, Math.max(0, 5 - today.getDay()));
+    vague = match[0].trim();
+  }
   else if (take(/\b(?:on\s+)?(?:the\s+)?day\s+after\s+tomorrow\b/i)) date = addDays(today, 2);
   else if (take(/\b(?:the\s+)?week\s+after\s+next\b/i)) date = addDays(today, 14);
   // "A week from Friday", "two weeks from today", "3 days after June 4"
@@ -373,6 +398,7 @@ export function readWhen(text, now = new Date()) {
     const month = MONTHS.indexOf(match[2].toLowerCase().slice(0, 3));
     date = new Date(today.getFullYear(), month, { e: 5, m: 15, l: 25, b: 1, s: 1 }[match[1][0].toLowerCase()]);
     if (/^end/i.test(match[1])) date = new Date(today.getFullYear(), month + 1, 0);
+    if (date < today && month < today.getMonth()) date = new Date(date.getFullYear() + 1, /^end/i.test(match[1]) ? month + 1 : month, /^end/i.test(match[1]) ? 0 : date.getDate());
   }
   else if ((match = take(/\b(?:on\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b(?:,?\s+((?:19|20)\d{2})\b)?/i))) date = onDate(match[3], MONTHS.indexOf(match[2].toLowerCase().slice(0, 3)), match[1]);
   else if ((match = take(new RegExp(`\\b(?:by|before|until)\\s+(?:the\\s+)?(end\\s+of\\s+)?${monthPattern}\\b`, 'i')))) {
@@ -413,14 +439,14 @@ export function readWhen(text, now = new Date()) {
   }
   if (lasts && date) until = dateKey(addDays(later(date, amount(lasts[1]), lasts[2]), -1));
   rest = rest.replace(/\u0001/g, ':').replace(/\u0002/g, '').replace(/\s+(?=[,;])/g, '').replace(/([,;])(?:\s*[,;])+/g, '$1').replace(/^[\s,;]+|[\s,;]+$/g, ' ');
-  return { date, time, endTime, repeat, days, until, interval, rest, ...(lasting ? { lasting } : {}), ...(once ? { once } : {}), ...(nth ? { nth } : {}) };
+  return { date, time, endTime, repeat, days, until, interval, rest, ...(lasting ? { lasting } : {}), ...(once ? { once } : {}), ...(nth ? { nth } : {}), ...(vague ? { vague } : {}) };
 }
 
 export function parseQuickAdd(text, now = new Date()) {
   if (!String(text || '').trim()) return null;
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const when = readWhen(text, now);
-  const { time, endTime, repeat, until, interval, rest, once, nth } = when;
+  const { time, endTime, repeat, until, interval, rest, once, nth, vague } = when;
   let { date, days } = when;
   if (repeat === 'weekly' && !days.length) days = [CODES[(date || today).getDay()]];
   date ||= today;
@@ -435,5 +461,5 @@ export function parseQuickAdd(text, now = new Date()) {
     : /\b(study|homework|revise|review|read)\b/.test(lower) ? 'focus' : 'custom';
   const span = endTime && time ? (toMinutes(endTime) - toMinutes(time) + 1440) % 1440 : 0; // a shift can end after midnight
   const minutes = span && span <= 14 * 60 ? Math.max(15, span) : 0;
-  return { title: title.charAt(0).toUpperCase() + title.slice(1), date: dateKey(date), time, minutes, type, repeat, days, until, ...(interval > 1 ? { interval } : {}), ...(once ? { once } : {}), ...(nth ? { nth } : {}), exam, weight: exam ? guessWeight(lower) : '' };
+  return { title: title.charAt(0).toUpperCase() + title.slice(1), date: dateKey(date), time, minutes, type, repeat, days, until, ...(interval > 1 ? { interval } : {}), ...(once ? { once } : {}), ...(nth ? { nth } : {}), ...(vague ? { vague } : {}), exam, weight: exam ? guessWeight(lower) : '' };
 }

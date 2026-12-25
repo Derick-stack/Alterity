@@ -2265,3 +2265,20 @@ test('crisis check: real danger always counts, everyday sayings do not', async (
   for (const text of yes) assert.ok(isCrisis(text), `should count: ${text}`);
   for (const text of no) assert.ok(!isCrisis(text), `should not count: ${text}`);
 });
+
+test('dates: vague on purpose ("first week of June", "early next week") picks a day and says so', async () => {
+  const plan = await import(new URL('js/study-plan.js', root));
+  const NOW = new Date(2027, 2, 10, 10, 0); // a Wednesday
+  const read = said => { const r = plan.readWhen(said, NOW); return [r.date && `${r.date.getMonth() + 1}/${r.date.getDate()}/${r.date.getFullYear()}`, r.rest.trim(), r.vague || '']; };
+  assert.deepEqual(read('dentist first week of june'), ['6/1/2027', 'dentist', 'first week of june']);
+  assert.deepEqual(read('trip second week of april'), ['4/5/2027', 'trip', 'second week of april']);
+  assert.deepEqual(read('retreat last week of june'), ['6/28/2027', 'retreat', 'last week of june']);
+  assert.deepEqual(read('call grandma early next week'), ['3/15/2027', 'call grandma', 'early next week']);
+  assert.deepEqual(read('trip late next week'), ['3/19/2027', 'trip', 'late next week']);
+  assert.deepEqual(read('review later this week'), ['3/12/2027', 'review', 'later this week']);
+  assert.deepEqual(read('study sometime next week').slice(0, 2), ['3/17/2027', 'study']);
+  assert.deepEqual(read('test towards the end of the month').slice(0, 2), ['3/31/2027', 'test']);
+  assert.deepEqual(read('party early january').slice(0, 2), ['1/5/2028', 'party'], 'this January is over');
+  const { parseCommand } = await import(new URL('js/commands.js', root));
+  assert.match(parseCommand('dentist first week of june', NOW)?.summary || parseCommand('add dentist first week of june', NOW).summary, /my pick for “first week of june”/);
+});

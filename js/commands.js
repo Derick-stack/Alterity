@@ -84,13 +84,15 @@ function whenAll({ repeat, days, date, time, until, interval, nth }) {
 }
 /** Asked for "the first Sunday of every month", which the calendar can't do (js/study-plan.js: `once`): say it's just the next one. */
 const justNext = ({ once }) => (once ? ` That’s just the next one: I can’t repeat on the ${once} of every month yet.` : '');
+/** "First week of June" is a week: say which day was picked, and that another is fine. */
+const pickedDay = ({ vague }) => (vague ? ` That day is my pick for “${vague}”: say “make it Thursday” to change it.` : '');
 /** A card to confirm an event read from a sentence: `parsed` is what parseQuickAdd returns. */
 export function eventProposal(parsed, { remind = false, ring = false, defaulted = '' } = {}) {
   const when = whenAll(parsed);
   const plan = parsed.exam && !remind ? ` It also plans ${WEIGHTS[parsed.weight].offsets.length} study sessions before it.` : '';
   return {
     kind: 'event', confirm: remind ? 'Set reminder' : 'Add to calendar', href: 'calendar.html',
-    summary: (remind ? `Remind you: “${parsed.title}” ${when}${defaulted}.` : `Add “${parsed.title}” to your calendar ${when}${parsed.time ? '' : ' (all day)'}.${plan}${ring ? ` I’ll remind you ${parsed.time ? 'when it starts' : 'at 9:00 AM that day'}.` : ''}`) + justNext(parsed),
+    summary: (remind ? `Remind you: “${parsed.title}” ${when}${defaulted}.` : `Add “${parsed.title}” to your calendar ${when}${parsed.time ? '' : ' (all day)'}.${plan}${ring ? ` I’ll remind you ${parsed.time ? 'when it starts' : 'at 9:00 AM that day'}.` : ''}`) + justNext(parsed) + pickedDay(parsed),
     apply() {
       const undo = saveQuickEvent(parsed, { source: 'meridian', ...(remind || ring ? { reminder: true } : {}), ...(remind ? { type: 'custom' } : {}) });
       if (remind || ring) allowReminders();
@@ -580,7 +582,7 @@ export function parseCommand(input, now = new Date()) {
     // No time given: 9 in the morning on another day, 6 in the evening today.
     const time = when.time || ((day && when.repeat === 'none') || when.nth ? '09:00' : '18:00');
     const title = capital(stripWhen(remind[1], { keepLength: true })) || 'Reminder';
-    const parsed = { title, date: when.repeat === 'none' ? day || key(now) : key(when.date || now), time, minutes: 0, type: 'custom', repeat: when.repeat, days: when.repeat === 'weekly' && !when.days.length ? [dayCodes[(when.date || now).getDay()]] : when.days, exam: false, weight: '', once: when.once, ...(when.nth ? { nth: when.nth } : {}) };
+    const parsed = { title, date: when.repeat === 'none' ? day || key(now) : key(when.date || now), time, minutes: 0, type: 'custom', repeat: when.repeat, days: when.repeat === 'weekly' && !when.days.length ? [dayCodes[(when.date || now).getDay()]] : when.days, exam: false, weight: '', once: when.once, ...(when.nth ? { nth: when.nth } : {}), ...(when.vague ? { vague: when.vague } : {}) };
     return eventProposal(parsed, { remind: true, defaulted: named || day ? '' : ' (no time given, so 6 pm)' });
   }
 
