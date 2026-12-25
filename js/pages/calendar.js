@@ -36,10 +36,12 @@ export function initCalendar() {
   $('#calendar-add').addEventListener('click', () => openEventDialog(selected));
   $('#calendar-export').addEventListener('click', () => { $('.cal-more').open = false; exportICS(); });
   $('#calendar-import-button').addEventListener('click', () => { $('.cal-more').open = false; $('#calendar-import').click(); });
+  $('#calendar-feed').addEventListener('click', () => { $('.cal-more').open = false; import('../calendar-feed.js').then(module => module.openCalendarFeed()); });
   document.addEventListener('click', event => { const menu = $('.cal-more'); if (menu?.open && !menu.contains(event.target)) menu.open = false; });
   $('#calendar-import').addEventListener('change', importICS);
   initQuickAdd();
   render();
+  if (location.hash === '#feed') import('../calendar-feed.js').then(module => module.openCalendarFeed());
 
   function moveCursor(direction) {
     if (view === 'month') cursor = new Date(cursor.getFullYear(), cursor.getMonth() + direction, 1);

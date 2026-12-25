@@ -74,5 +74,10 @@ function water(said, now, state) {
   return show(`${glasses} of 8 glasses today.${glasses >= 8 ? ' Nice, that’s all of them.' : ' Say “I drank a glass of water” to add one.'}`, [to('Open water', 'progress.html#water')]);
 }
 
+function otherCalendar(said) {
+  if (!/\b(?:google|apple|icloud|outlook|iphone|phone'?s?|other)\s+calendar\b/i.test(said) || !/\b(?:sync|add|connect|link|put|show|see|get|export|send|subscribe|share|into|in|on|to)\b/i.test(said) || /\bimport|from (?:my )?(?:google|apple|outlook)/i.test(said)) return null;
+  return show('You can show your Alterity calendar in Google or Apple Calendar with a private link that keeps it up to date (one way: changes there don’t come back). Tap below, then “Add to Google Calendar” or “Add to Apple Calendar”.', [to('Get my calendar link', 'calendar.html#feed')]);
+}
+
 /** In this order, at the front of js/meridian-answers.js's readers. */
-export const TALK_READERS = [todoList, streak, notesList, habitList, water, whatNow, thanks];
+export const TALK_READERS = [otherCalendar, todoList, streak, notesList, habitList, water, whatNow, thanks];

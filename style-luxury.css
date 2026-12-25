@@ -2467,3 +2467,7 @@ fieldset.wizard-three{border:0;padding:0;margin:.4rem 0 0}
 	.today-go{min-height:44px}
 	.today-list{margin-top:.55rem}
 }
+.feed-buttons,.feed-manage{display:flex;flex-wrap:wrap;gap:.5rem;margin:.6rem 0}
+.feed-buttons .btn{width:auto;flex:1 1 12rem;text-align:center}
+.feed-copy{display:flex;gap:.5rem;align-items:center}
+.feed-copy .feed-link{flex:1;min-width:0;font-size:.8rem}

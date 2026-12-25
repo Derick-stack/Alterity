@@ -175,6 +175,18 @@ ok((await as(B, `delete from public.ai_feedback returning id`)).rows?.length ===
 for (let i = 0; i < 199; i += 1) await as(A, `insert into public.ai_feedback (user_id, answer) values ($1, 'x')`, [A]);
 ok(/up to 200/.test((await as(A, `insert into public.ai_feedback (user_id, answer) values ($1, 'x')`, [A])).error || ''), 'at most 200 feedback rows each');
 // Every table the API can reach must have row level security on, so a new table can't ship open.
+// private calendar link
+const feed = (await as(A, `select public.calendar_feed_token() as t`)).rows?.[0]?.t;
+ok(/^[a-f0-9]{48}$/.test(feed || ''), 'calendar link code made');
+ok((await as(A, `select public.calendar_feed_token() as t`)).rows?.[0]?.t === feed, 'the same code comes back');
+const fresh = (await as(A, `select public.calendar_feed_token(true) as t`)).rows?.[0]?.t;
+ok(fresh && fresh !== feed, 'a new code replaces the old one');
+ok((await as(B, `select * from public.calendar_feeds`)).rows?.length === 0, 'nobody else sees your calendar link');
+ok(/permission denied/.test((await as(B, `select * from public.calendar_feed_events($1)`, [fresh])).error || ''), 'only the server reads a calendar feed');
+await db.exec(`insert into public.calendar_events (user_id, event_id, event_date, title, event_type, data) values ('${A}', 'e1', '2027-03-10', 'Chem test', 'study', '{"id":"e1","date":"2027-03-10","time":"08:00","title":"Chem test"}')`);
+ok((await db.query(`select title from public.calendar_feed_events($1)`, [fresh])).rows?.[0]?.title === 'Chem test', 'the feed has your events');
+ok((await db.query(`select * from public.calendar_feed_events($1)`, [feed])).rows.length === 0, 'an old code shows nothing');
+ok(!(await as(A, `delete from public.calendar_feeds where user_id = $1`, [A])).error && (await db.query(`select * from public.calendar_feed_events($1)`, [fresh])).rows.length === 0, 'turning the link off stops it');
 const open = (await db.query(`select tablename from pg_tables where schemaname = 'public' and not rowsecurity`)).rows.map(row => row.tablename);
 ok(open.length === 0, 'row level security is on for every public table', open.join(', '));
 const anonGrants = (await db.query(`select distinct table_name from information_schema.role_table_grants where grantee = 'anon' and table_schema = 'public' and privilege_type in ('INSERT','UPDATE','DELETE')`)).rows.map(row => row.table_name).filter(name => name !== 'problem_reports'); // guests may file a problem report (rate-limited)
