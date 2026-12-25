@@ -78,7 +78,7 @@ const PRECACHE = [
   'js/study.js',
   'js/sync.js',
   'js/boot.js',
-  'js/dock.js', 'js/interactions.js', 'js/haptics.js', 'js/skill-tree.js', 'js/streak.js', 'js/levels.js', 'js/in-progress.js', 'js/run-pill.js', 'js/pick-three.js', 'js/drafts.js', 'js/workout-card.js', 'js/commands.js', 'js/meridian-actions.js', 'js/extras.js', 'js/app-lock.js', 'js/bible-reader.js', 'js/cardio.js', 'js/joints.js', 'js/sounds.js', 'js/export-text.js', 'js/vt.js', 'js/gate.js',
+  'js/dock.js', 'js/interactions.js', 'js/haptics.js', 'js/skill-tree.js', 'js/streak.js', 'js/levels.js', 'js/in-progress.js', 'js/run-pill.js', 'js/pick-three.js', 'js/drafts.js', 'js/places.js', 'js/workout-card.js', 'js/commands.js', 'js/meridian-actions.js', 'js/extras.js', 'js/app-lock.js', 'js/bible-reader.js', 'js/cardio.js', 'js/joints.js', 'js/sounds.js', 'js/export-text.js', 'js/vt.js', 'js/gate.js',
   'js/ui.js',
   'js/vendor/supabase-2.57.0.js',
   'js/workout-coach.js',

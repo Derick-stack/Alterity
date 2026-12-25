@@ -1,7 +1,7 @@
 import { AREA_PAGES, DAILY_AREAS, HIDEABLE, THEMES, clearData, exportData, getState, pickThree, restoreData, update, validateBackup } from '../store.js';
 import { mayHaveSession, supabaseConfigured } from '../config.js';
 import { chatMessageCount, chatTranscript, clearChatHistory, replySpeed } from '../nadir.js';
-import { $, $$, applyTheme, confirmDialog, h, toast } from '../ui.js';
+import { $, $$, applyTheme, arriveAt, confirmDialog, h, toast } from '../ui.js';
 import { activeProfile, addProfile, deleteProfile, homeLayout, profiles, renameProfile, setPrivateMode, signedIn, switchProfile } from '../extras.js';
 import { playCue } from '../sounds.js';
 import { checkPin, lockEnabled, lockNow, removeLock, setLock } from '../app-lock.js';
@@ -92,7 +92,16 @@ function setupTabs() {
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + keys[event.key] + tabs.length) % tabs.length;
     show(tabs[next].dataset.panel, true);
   });
-  show(location.hash.slice(1));
+  // settings.html#data opens a tab; settings.html#text-options opens the tab that has it and goes to it.
+  const go = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const target = PANELS.includes(id) ? null : document.getElementById(id);
+    const panel = target?.closest('.settings-panel');
+    show(panel ? panel.id.replace('panel-', '') : id);
+    if (panel) requestAnimationFrame(() => arriveAt(target));
+  };
+  window.addEventListener('hashchange', go);
+  go();
 }
 
 function setupProfile() {

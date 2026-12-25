@@ -1,6 +1,6 @@
 import { getDayKey, getState, update } from '../store.js';
 import { clearFocusRun, finishFocusRun, focusUnderway, noteFocusBack, noteFocusLeft, readFocusRun, saveFocusRun, secondsLeft } from '../in-progress.js';
-import { $, $$, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
+import { $, $$, arriveAt, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
 import { addToParkingLot, dueCount, initNotes, initStudy } from '../study.js';
 import { mountMusic } from '../music.js';
 import { glide, replay } from '../interactions.js';
@@ -35,6 +35,7 @@ export function fillSound(type, channel, rate) {
 }
 const SOUNDS = [['off', 'Off'], ['rain', 'Rain'], ['ocean', 'Ocean'], ['forest', 'Forest'], ['brown', 'Brown noise'], ['pink', 'Pink noise'], ['white', 'White noise'], ['drone', 'Soft drone']];
 const TABS = ['timer', 'notes', 'study'];
+const STUDY_PARTS = ['tutor', 'study-tools', 'glossary', 'study-classes'];
 const pageTitle = document.title;
 
 export function initFocus() {
@@ -89,6 +90,8 @@ export function initFocus() {
       // A shared-quiz link (focus.html#quiz=CODE) opens Study and asks to open that quiz.
       const shared = /^quiz=([A-Za-z0-9]{12})$/.exec(tab || '');
       if (shared) { tab = 'study'; window.setTimeout(() => document.dispatchEvent(new CustomEvent('shared-quiz', { detail: shared[1].toUpperCase() })), 0); }
+      // focus.html#glossary (or #tutor, #study-tools…) is part of the Study tab.
+      if (STUDY_PARTS.includes(tab)) { const part = tab; tab = 'study'; window.setTimeout(() => arriveAt(document.getElementById(part)), 0); }
       if (!TABS.includes(tab)) tab = 'timer';
       tabs.forEach(button => {
         const selected = button.dataset.ftab === tab;

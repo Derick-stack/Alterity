@@ -90,6 +90,17 @@ export function unfold(element) {
   if (details && !details.open) details.open = true;
 }
 
+/** Goes to one part of a page and marks it for a moment, so a link to a single setting or tool is easy to spot. */
+export function arriveAt(element) {
+  if (!element) return;
+  unfold(element);
+  if (element.matches('details')) element.open = true;
+  const box = element.closest('.setting-row') || element;
+  box.scrollIntoView({ behavior: 'instant', block: box.offsetHeight > innerHeight * 0.6 ? 'start' : 'center' });
+  box.classList.add('arrived');
+  window.setTimeout(() => box.classList.remove('arrived'), 2000);
+}
+
 export function initFolds(root = document) {
   const folds = readFolds();
   root.querySelectorAll('details[data-fold]').forEach(details => {
