@@ -9,7 +9,7 @@ const topics = [
   ['Habits', 'Daily, weekday and weekly habits with notes, your last 7 days and a 12-week heatmap.', 'habits.html'],
   ['Faith', 'Reading plans, prayer journal and requests, scripture memory cards, and a gratitude log.', 'faith.html'],
   ['Progress', 'Your trends, year in review, water, and badges.', 'progress.html'],
-  ['Future', 'Save goals with due dates, milestones, and vision items.', 'future.html'],
+  ['Goals', 'Goals with due dates, milestones, your year plan and a vision board.', 'future.html'],
   ['Settings', 'Profile, appearance, notifications, training, Meridian chat, data backup, account and legal.', 'settings.html'],
   ['Account', 'Sign in, sync across devices, change email or password, or delete your account.', 'account.html']
 ];

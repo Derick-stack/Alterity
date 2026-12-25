@@ -117,6 +117,11 @@ const key = (o = 0) => { const d = new Date(); d.setDate(d.getDate() - o); retur
   ok((await p.locator('.chart-table').count()) === (await p.locator('[data-chart]').count()), 'every chart has a table view');
   ok(errs.length === 0, 'no errors on progress', errs.join('|'));
   await ctx.close();
+  // The same lifts for someone who reads weights in pounds: the numbers change with the unit.
+  ({ ctx, p, errs } = await make({ workoutSessions: sessions, workoutPrefs: { unit: 'lb' } }));
+  await p.goto(B + 'progress.html', { waitUntil: 'networkidle' });
+  ok(/110 lb/.test(await p.textContent('[data-chart="lift"] .chart-value')), 'the lift chart is in pounds when you are', await p.textContent('[data-chart="lift"] .chart-value'));
+  await ctx.close();
 
   // 6. Reminder fallback message without push config
   ({ ctx, p, errs } = await make({}));

@@ -124,6 +124,28 @@ test('setup: the three you pick choose what is hidden', () => {
   assert.deepEqual(store.getState().hiddenSections, [], 'skipping setup hides nothing');
 });
 
+test('units: US phones start in pounds; a choice, or weights already logged, are never changed', () => {
+  assert.equal(store.homeUnit('America/Chicago', 'es-MX'), 'lb', 'where you are counts, not your language');
+  assert.equal(store.homeUnit('Asia/Manila', 'en-US'), 'kg', 'US English is the default in many countries');
+  assert.equal(store.homeUnit('UTC', 'en-US'), 'lb', 'no time zone to go by: the language decides');
+  assert.equal(store.homeUnit('Europe/London', 'en-GB'), 'kg');
+  assert.equal(store.homeUnit('America/Toronto', 'en-CA'), 'kg');
+  store.clearData(); // these tests run on New York time
+  assert.equal(store.getState().workoutPrefs.unit, 'lb');
+  store.update(draft => { draft.workoutPrefs.unit = 'kg'; draft.workoutPrefs.unitSet = true; });
+  store.update(draft => { draft.name = 'Sam'; });
+  assert.equal(store.getState().workoutPrefs.unit, 'kg', 'choosing kilograms sticks');
+  // An older save that never chose, once with weights logged in kilograms and once without.
+  const old = weight => ({ workoutPrefs: { unit: 'kg' }, workoutSessions: [{ id: 's', title: 'Lift', date: '2026-01-02', startedAt: 1, finishedAt: 2, durationSeconds: 60, exercises: [{ id: 'squat', name: 'Squat', unit: 'reps', sets: [{ reps: 5, weight }] }] }] });
+  store.restoreData(old(60));
+  assert.equal(store.getState().workoutPrefs.unit, 'kg', 'logged weights keep the unit they were typed in');
+  store.restoreData({ workoutSessions: old(60).workoutSessions });
+  assert.equal(store.getState().workoutPrefs.unit, 'kg', 'also when the save never mentioned a unit');
+  store.restoreData(old(0));
+  assert.equal(store.getState().workoutPrefs.unit, 'lb');
+  store.clearData();
+});
+
 test('active days: anything you do in the app counts, not only habits', async () => {
   const { activeDayCount, anythingDone } = await import(new URL('js/streak.js', root));
   store.clearData();

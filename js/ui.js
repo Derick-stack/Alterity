@@ -147,7 +147,7 @@ export function mountShell() {
     ['habits.html', 'Habits', 'habits'], ['faith.html', 'Faith', 'faith'], ['calendar.html', 'Calendar', 'calendar']
   ];
   const secondaryItems = [
-    ['progress.html', 'Progress', 'progress'], ['future.html', 'Future', 'future'],
+    ['progress.html', 'Progress', 'progress'], ['future.html', 'Goals', 'future'],
     ['start.html', 'Start here', 'start'], ['settings.html', 'Settings', 'settings']
   ];
   const current = location.pathname.split('/').pop() || 'index.html';

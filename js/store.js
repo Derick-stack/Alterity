@@ -15,6 +15,21 @@ export const THEMES = ['midnight', 'emerald', 'royal', 'ocean', 'sunset', 'rose'
 // Rest timer lengths in seconds: whole numbers from 0 (no rest) to 10 minutes.
 const restSeconds = (value, fallback) => { const number = Number.parseInt(value, 10); return Number.isFinite(number) ? Math.max(0, Math.min(600, number)) : fallback; };
 
+// Pounds and miles in the US, kilograms and kilometers elsewhere. Where the phone is says more than its
+// language: "en-US" is the default in many countries. Without a real time zone, the language decides.
+const US_ZONES = /^(America\/(New_York|Detroit|Kentucky\/\w+|Indiana\/\w+|Louisville|Indianapolis|Chicago|Menominee|North_Dakota\/\w+|Denver|Boise|Phoenix|Los_Angeles|Anchorage|Juneau|Sitka|Metlakatla|Yakutat|Nome|Adak|Puerto_Rico)|Pacific\/(Honolulu|Guam|Saipan|Pago_Pago)|US\/\w+)$/;
+export function homeUnit(zone, language) {
+  const usual = /^(UTC|GMT|Etc\/.*)?$/.test(zone || '') ? /^\w+(-\w{4})?-US\b/i.test(language || '') : US_ZONES.test(zone);
+  return usual ? 'lb' : 'kg';
+}
+let localUnit = '';
+const unitHere = () => {
+  if (!localUnit) { try { localUnit = homeUnit(Intl.DateTimeFormat().resolvedOptions().timeZone, globalThis.navigator?.language); } catch { localUnit = 'kg'; } }
+  return localUnit;
+};
+const usesWeights = state => arrayOrEmpty(state.workoutSessions).some(session => arrayOrEmpty(session?.exercises).some(exercise => arrayOrEmpty(exercise?.sets).some(set => Number(set?.weight) > 0)))
+  || arrayOrEmpty(state.workoutRoutines).some(routine => arrayOrEmpty(routine?.exercises).some(exercise => Number(exercise?.weight) > 0));
+
 const defaults = () => ({
   schemaVersion: SCHEMA_VERSION,
   name: '',
@@ -49,7 +64,7 @@ const defaults = () => ({
   workoutRoutines: [],
   workoutSessions: [],
   workoutPosts: [],
-  workoutPrefs: { sound: false, vibration: false, equipment: 'bodyweight', unit: 'kg', warmUp: true, autoHabit: true, setRest: 90, exerciseRest: 120 },
+  workoutPrefs: { sound: false, vibration: false, equipment: 'bodyweight', unit: unitHere(), unitSet: false, warmUp: true, autoHabit: true, setRest: 90, exerciseRest: 120 },
   devotionalRead: {},
   prayer: {},
   faithPlan: { planId: '', startDate: '', completedDays: [] },
@@ -285,8 +300,9 @@ function migrate(value) {
       private: true
     };
   });
+  const savedUnit = objectOrEmpty(previous.workoutPrefs).unit; // not the default: an old save may never have had one
   const workoutPrefs = { ...defaults().workoutPrefs, ...objectOrEmpty(next.workoutPrefs) };
-  next.workoutPrefs = { sound: Boolean(workoutPrefs.sound), vibration: Boolean(workoutPrefs.vibration), equipment: ['gym', 'dumbbells', 'bodyweight'].includes(workoutPrefs.equipment) ? workoutPrefs.equipment : 'bodyweight', unit: workoutPrefs.unit === 'lb' ? 'lb' : 'kg', warmUp: workoutPrefs.warmUp !== false, autoHabit: workoutPrefs.autoHabit !== false, setRest: restSeconds(workoutPrefs.setRest, 90), exerciseRest: restSeconds(workoutPrefs.exerciseRest, 120), avoid: arrayOrEmpty(workoutPrefs.avoid).filter(joint => ['knees', 'shoulders', 'back', 'wrists'].includes(joint)) };
+  next.workoutPrefs = { sound: Boolean(workoutPrefs.sound), vibration: Boolean(workoutPrefs.vibration), equipment: ['gym', 'dumbbells', 'bodyweight'].includes(workoutPrefs.equipment) ? workoutPrefs.equipment : 'bodyweight', unit: savedUnit === 'lb' ? 'lb' : workoutPrefs.unitSet || usesWeights(next) ? 'kg' : unitHere(), unitSet: Boolean(workoutPrefs.unitSet), warmUp: workoutPrefs.warmUp !== false, autoHabit: workoutPrefs.autoHabit !== false, setRest: restSeconds(workoutPrefs.setRest, 90), exerciseRest: restSeconds(workoutPrefs.exerciseRest, 120), avoid: arrayOrEmpty(workoutPrefs.avoid).filter(joint => ['knees', 'shoulders', 'back', 'wrists'].includes(joint)) };
   next.devotionalRead = objectOrEmpty(next.devotionalRead);
   next.prayer = objectOrEmpty(next.prayer);
   next.faithPlan = { ...defaults().faithPlan, ...objectOrEmpty(next.faithPlan), completedDays: arrayOrEmpty(next.faithPlan?.completedDays) };

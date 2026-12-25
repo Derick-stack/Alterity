@@ -107,7 +107,7 @@ export function parseCommand(input, now = new Date()) {
     if (!title) return null;
     return {
       kind: 'goal',
-      summary: `Add the goal “${title}”${dueDate ? `, due ${nice(dueDate)}` : ''}. You can add steps on the Future page.`,
+      summary: `Add the goal “${title}”${dueDate ? `, due ${nice(dueDate)}` : ''}. You can add steps on the Goals page.`,
       confirm: 'Add goal',
       href: 'future.html',
       apply() {

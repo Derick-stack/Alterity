@@ -1,6 +1,7 @@
 import { getDayKey, getState, setWater, subscribe, update } from '../store.js';
 import { isScheduled, mondayOf } from '../habit-utils.js';
 import { columnChart, lineChart } from '../charts.js';
+import { toDisplayWeight, weightUnit } from '../fitness.js';
 import { mountLevels } from '../levels.js';
 import { activeDayCount, doneCount, threeStreak } from '../streak.js';
 import { $, emptyState, h, saved, toast } from '../ui.js';
@@ -145,7 +146,8 @@ export function initProgress() {
         const sets = exercise.sets.filter(set => set.reps > 0 || set.weight > 0);
         if (!sets.length) return;
         const weighted = sets.some(set => set.weight > 0);
-        const best = weighted ? Math.max(...sets.map(set => set.weight)) : Math.max(...sets.map(set => set.reps));
+        // Weights are stored in kilograms; the chart reads in the unit you use.
+        const best = weighted ? toDisplayWeight(Math.max(...sets.map(set => set.weight))) : Math.max(...sets.map(set => set.reps));
         const key = exercise.id || exercise.name;
         if (!byExercise.has(key)) byExercise.set(key, { name: exercise.name, weighted, unit: exercise.unit, points: [] });
         const entry = byExercise.get(key);
@@ -172,7 +174,7 @@ export function initProgress() {
       holder.replaceChildren(emptyState('p', 'Finish a workout and your best set for each exercise is charted here.', 'Go to Workouts', () => { location.href = 'workouts.html'; }));
       return;
     }
-    const unitLabel = entry.weighted ? getState().workoutPrefs.unit : entry.unit === 'seconds' ? 'sec' : 'reps';
+    const unitLabel = entry.weighted ? weightUnit() : entry.unit === 'seconds' ? 'sec' : 'reps';
     $('[data-lift-sub]').textContent = entry.weighted ? 'Heaviest set per workout' : entry.unit === 'seconds' ? 'Longest hold per workout' : 'Most reps per workout';
     const rows = entry.points.slice(-12).map(point => {
       const date = new Date(`${point.date}T12:00:00`);

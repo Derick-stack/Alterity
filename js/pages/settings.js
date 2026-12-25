@@ -19,7 +19,7 @@ const SECTION_LABELS = {
   workouts: ['Workouts', 'The Workouts page and the workout idea on Today.'],
   music: ['Music', 'Playlists under “More for today”.'], challenge: ['Daily challenge', 'The bonus challenge under “More for today”.'],
   motivation: ['Motivation quotes', 'The quote card under “More for today”.'], partners: ['Partners', 'The accountability card on Today.'], groups: ['Groups', 'The small-groups card on Today.'],
-  calendar: ['Calendar', 'The Calendar page in the menu.'], future: ['Future', 'The Future page (goals and vision) in the menu.']
+  calendar: ['Calendar', 'The Calendar page in the menu.'], future: ['Goals', 'The Goals page (goals, year plan and vision board) in the menu.']
 };
 const PANELS = ['profile', 'appearance', 'notifications', 'training', 'chat', 'data', 'account', 'legal'];
 
@@ -148,7 +148,7 @@ function setupProfile() {
   equipment.addEventListener('change', () => save(state => { state.workoutPrefs.equipment = equipment.value; }, 'Equipment saved'));
   const unit = $('#weight-unit');
   unit.value = getState().workoutPrefs.unit;
-  unit.addEventListener('change', () => save(state => { state.workoutPrefs.unit = unit.value; }, unit.value === 'lb' ? 'Weights shown in pounds' : 'Weights shown in kilograms'));
+  unit.addEventListener('change', () => save(state => { state.workoutPrefs.unit = unit.value; state.workoutPrefs.unitSet = true; }, unit.value === 'lb' ? 'Weights in pounds, distance in miles' : 'Weights in kilograms, distance in kilometers'));
   const warmUp = $('#workout-warmup');
   warmUp.checked = getState().workoutPrefs.warmUp;
   warmUp.addEventListener('change', () => save(state => { state.workoutPrefs.warmUp = warmUp.checked; }, warmUp.checked ? 'Warm-up reminder on' : 'Warm-up reminder off'));

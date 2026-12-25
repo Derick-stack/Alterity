@@ -7,7 +7,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 }, acceptDownloads: true });
-  const seed = { onboarding: { completed: true, skipped: true, startedAt: 1 }, dailyPicks: ['faith', 'fitness', 'study'], workoutExperience: 'beginner', biblePlan: { id: 'gospels-30', startDate: today(), done: {} }, appPrefs: { bibleVersion: 'KJV' }, calendarEvents: [{ id: 'e1', title: 'Chem study', date: today(), time: '16:00', type: 'focus', recurrence: { frequency: 'none', interval: 1, days: [], until: '' } }] };
+  const seed = { onboarding: { completed: true, skipped: true, startedAt: 1 }, dailyPicks: ['faith', 'fitness', 'study'], workoutExperience: 'beginner', workoutPrefs: { unit: 'kg', unitSet: true }, biblePlan: { id: 'gospels-30', startDate: today(), done: {} }, appPrefs: { bibleVersion: 'KJV' }, calendarEvents: [{ id: 'e1', title: 'Chem study', date: today(), time: '16:00', type: 'focus', recurrence: { frequency: 'none', interval: 1, days: [], until: '' } }] };
   await ctx.addInitScript(data => { localStorage.setItem('alterity-entry', 'guest'); if (!localStorage.getItem('lassitude') && !sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('lassitude', JSON.stringify(data)); } }, seed);
   // bible-api.com is stubbed: no real network in tests.
   let bibleCalls = 0;

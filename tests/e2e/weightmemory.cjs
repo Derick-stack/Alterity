@@ -9,7 +9,7 @@ const ROUTINE = { id: 'r-w', title: 'Back day', days: [1], active: true, exercis
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
   await ctx.addInitScript(routine => {
-    if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, workoutRoutines: [routine], workoutPrefs: { warmUp: false, setRest: 0, exerciseRest: 0 } }));
+    if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, workoutRoutines: [routine], workoutPrefs: { warmUp: false, setRest: 0, exerciseRest: 0, unit: 'kg', unitSet: true } }));
     localStorage.setItem('alterity-folds', JSON.stringify({ 'wk-builder': 'open' }));
   }, ROUTINE);
   const page = await ctx.newPage();

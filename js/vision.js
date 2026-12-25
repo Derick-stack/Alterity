@@ -1,4 +1,4 @@
-// Living vision board on Future. Ideas worth keeping from the "Mirage" pitch, without AR or generated photos:
+// Living vision board on Goals. Ideas worth keeping from the "Mirage" pitch, without AR or generated photos:
 // - Commit check: a dream becomes committed only when you name why, what you'll trade for it, and when.
 // - Plan backward: target → quarters → this month → a 20-minute habit you can add with one tap.
 // - Living cards: a card fills with colour as its habit gains momentum; uncommitted dreams stay outlines
