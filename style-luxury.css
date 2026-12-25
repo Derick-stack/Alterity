@@ -2280,7 +2280,7 @@ html.app-locked body>*:not(.lock-screen){visibility:hidden}
 .home-order li .field-note{grid-column:1;grid-row:2}
 .home-order li .home-order-moves{grid-column:2;grid-row:1/span 2}
 .home-order-name{overflow-wrap:anywhere}
-.section-heading{flex-wrap:wrap}
+.section-heading>h2{overflow-wrap:anywhere}
 .section-heading>*{min-width:0}
 .timer-card{grid-template-columns:minmax(0,1fr)}
 .timer-card>*{min-width:0}
