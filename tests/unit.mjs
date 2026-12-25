@@ -2438,3 +2438,33 @@ test('Meridian: sets, Daily Three, workout days and new classes from chat', asyn
   back();
   assert.equal(store.getState().studyNotebooks.includes('History'), false);
 });
+
+test('Meridian: weather from Open-Meteo, with only the city sent', async () => {
+  const { weatherAsk, weatherReply, savedPlace } = await import(new URL('js/weather.js', root));
+  localStorage.removeItem('alterity-weather-place'); localStorage.removeItem('alterity-weather-cache');
+  assert.equal(weatherAsk('explain how weather works'), null);
+  assert.equal(weatherAsk('whether i should go'), null);
+  assert.equal(weatherAsk('chem test friday at 8'), null);
+  assert.deepEqual(weatherAsk('will it rain tomorrow'), { when: 'tomorrow' });
+  assert.equal(weatherAsk('weather in Austin').place, 'austin');
+  assert.equal(weatherAsk('do i need an umbrella').gear, 'umbrella');
+  assert.equal(weatherAsk('weather this weekend').when, 'weekend');
+  assert.equal(weatherAsk('weather friday').when, 5);
+  const urls = [];
+  const fake = async url => { urls.push(url); return new Response(JSON.stringify(url.includes('geocoding') ? { results: [{ name: 'Austin', admin1: 'Texas', country_code: 'US', latitude: 30.267153, longitude: -97.743057 }] } : { current: { temperature_2m: 71.4, apparent_temperature: 72, weather_code: 2 }, daily: { weather_code: [2, 63, 0, 0, 3, 1, 0], temperature_2m_max: [78, 66, 70, 72, 74, 75, 76], temperature_2m_min: [60, 55, 50, 52, 54, 55, 56], precipitation_probability_max: [10, 80, 0, 0, 5, 0, 0] } })); };
+  const NOW = new Date(2027, 2, 10, 15, 5);
+  const none = await weatherReply(weatherAsk("what's the weather"), NOW, fake);
+  assert.match(none.text, /Which city/);
+  assert.equal(urls.length, 0, 'nothing is sent before there is a place');
+  const set = await weatherReply(weatherAsk('set my weather city to Austin'), NOW, fake);
+  assert.match(set.text, /In Austin, Texas right now: 71°/);
+  assert.equal(savedPlace().name, 'Austin, Texas');
+  assert.match(urls[0], /^https:\/\/geocoding-api\.open-meteo\.com\/v1\/search\?name=austin&/i);
+  assert.match(urls[1], /^https:\/\/api\.open-meteo\.com\/v1\/forecast\?latitude=30\.27&longitude=-97\.74&/, 'location rounded');
+  const rain = await weatherReply(weatherAsk('do i need an umbrella tomorrow'), NOW, fake);
+  assert.match(rain.text, /Tomorrow: rain, high 66°.*80% chance of rain[\s\S]*Bring an umbrella/);
+  assert.equal(urls.length, 2, 'the forecast is kept for 30 minutes');
+  const broken = await weatherReply(weatherAsk('weather in nowhere'), NOW, async () => new Response('{}', { status: 500 }));
+  assert.match(broken.text, /couldn’t get the weather/);
+  for (const file of ['index.html', 'calendar.html', 'focus.html']) assert.match(readFileSync(new URL(file, root), 'utf8'), /connect-src [^;]*https:\/\/api\.open-meteo\.com https:\/\/geocoding-api\.open-meteo\.com/);
+});

@@ -8,6 +8,7 @@ import { evaluate, resolveCalc } from './calc.js';
 import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
 import { eventProposal, followUp, mayNeedHelp, nextDay, parseCommand } from './commands.js';
 import { SAID, restoreTitle, toEnglish, translate } from './languages.js';
+import { weatherAsk, weatherReply } from './weather.js';
 import { fixTypos, understand } from './meridian-answers.js';
 import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
 import { workoutForDay } from './workout-plan.js';
@@ -734,6 +735,18 @@ export function mountNadir(root) {
       }
       if (follow.kind === 'show') add('assistant', follow.text, follow.links || []);
       else { const { intro: said, ...extra } = propose(follow, intro(follow.kind === 'event-change' ? 'Here’s the change. Check it, then confirm.' : 'Here it is with that change. Check it, then confirm.')); add('assistant', said, [], extra); }
+      setBusy(false);
+      return;
+    }
+    // "What's the weather?": the forecast (Open-Meteo), before anything else reads it as a plan.
+    const weather = tutorChatOn() ? null : weatherAsk(reading);
+    if (weather) {
+      const typing = h('div', { class: 'ai-typing-indicator', role: 'status', 'aria-label': 'Meridian is checking the weather' }, h('span', { class: 'dot' }), h('span', { class: 'dot' }), h('span', { class: 'dot' }));
+      log.append(typing);
+      scrollToEnd();
+      const reply = await weatherReply(weather).catch(() => ({ text: 'I couldn’t get the weather just now. Try again in a minute.', links: [] }));
+      typing.remove();
+      add('assistant', reply.text, reply.links);
       setBusy(false);
       return;
     }
