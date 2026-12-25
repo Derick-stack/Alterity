@@ -2,7 +2,7 @@ import { clearHabitLog, completeChallenge, exportData, getDayKey, getState, logH
 import { isScheduled, parseHabitDate } from '../habit-utils.js';
 import { EQUIPMENT_LABELS } from '../fitness.js';
 import { $, $$, h, saved, toast } from '../ui.js';
-import { activeDays, isRestDay } from '../streak.js';
+import { activeDayCount, activeDays, isRestDay } from '../streak.js';
 import { plusMenu } from '../interactions.js';
 import { mountNadir } from '../nadir.js';
 import { announceWorkout } from '../workout-habit.js';
@@ -44,28 +44,19 @@ export function storageAtRisk(nav = navigator, media = matchMedia) {
   const installed = nav.standalone === true || media('(display-mode: standalone)').matches;
   return ios && !installed;
 }
+// One line on Today; opening it says why and offers each way out. It used to fill the first screen.
 function renderBackupNudge() {
   const nudge = $('#backup-nudge');
   if (!nudge) return;
-  const days = Object.keys(getState().habitLogs || {}).length;
+  const days = activeDayCount();
   const backedUp = Number(localStorage.getItem(BACKUP_AT_KEY)) || 0;
   const snoozed = Number(localStorage.getItem(BACKUP_SNOOZE_KEY)) || 0;
   const risky = storageAtRisk();
-  const started = days >= 1 || getState().xp > 0;
-  $('span', nudge).textContent = risky
-    ? 'On iPhone, Safari can erase this site’s data after 7 days without a visit. Add Alterity to your Home Screen (Share, then Add to Home Screen) or sign in to keep your progress.'
-    : 'Your progress only lives in this browser. Clearing it, or switching phones, erases it.';
-  // On iPhone without an account, the risk is real: after 3 days of progress with no backup, say it
-  // plainly and offer a one-tap backup file (it goes to Files and can be restored from Settings).
-  const stale = Date.now() - backedUp > 7 * 864e5;
-  if (risky && days >= 3 && stale) $('span', nudge).textContent = `Your ${days} days of progress could be erased by Safari if you don’t open Alterity for a week. Add it to your Home Screen (Share, then Add to Home Screen), sign in, or save a backup file now.`;
-  const quick = $('[data-quick-backup]', nudge);
-  if (quick) quick.hidden = !(risky && stale);
-  $('a', nudge).textContent = risky ? 'Sign in to keep it' : 'Back up or sync';
-  $('a', nudge).setAttribute('href', risky ? 'login.html' : 'settings.html#data');
-  nudge.hidden = risky
-    ? !started || Date.now() < snoozed
-    : days < 3 || Date.now() - backedUp < 30 * 864e5 || Date.now() < snoozed;
+  $('[data-backup-title]', nudge).textContent = risky ? (days >= 3 ? `Keep your ${days} days of progress safe` : 'Keep your progress safe') : 'Your progress is only in this browser';
+  $('[data-backup-why]', nudge).textContent = risky
+    ? 'Safari can erase this site’s data after 7 days without a visit. To stop that, tap Share, then Add to Home Screen. Or sign in, or save a backup file you can restore from Settings.'
+    : 'Clearing this browser or switching phones erases it. Sign in to keep it everywhere, or save a backup file you can restore from Settings.';
+  nudge.hidden = Date.now() < snoozed || (risky ? !days || Date.now() - backedUp < 7 * 864e5 : days < 3 || Date.now() - backedUp < 30 * 864e5);
 }
 const todayPick = values => values[Math.floor(Date.now() / 864e5) % values.length];
 
@@ -121,14 +112,14 @@ export function initHome() {
   subscribe(renderProfile);
   renderBackupNudge();
   subscribe(renderBackupNudge);
-  $('[data-quick-backup]')?.addEventListener('click', () => {
+  $('[data-quick-backup]').addEventListener('click', () => {
     const url = URL.createObjectURL(new Blob([exportData()], { type: 'application/json' }));
     const link = h('a', { href: url, download: `alterity-backup-${getDayKey()}.json` });
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
     localStorage.setItem(BACKUP_AT_KEY, String(Date.now()));
     saved('Backup saved. Restore it any time from Settings › Data.');
-    renderBackupNudge();
+    renderBackupNudge(); // backed up: the line goes away for a week
   });
   $('[data-dismiss-backup]').addEventListener('click', () => {
     localStorage.setItem(BACKUP_SNOOZE_KEY, String(Date.now() + (storageAtRisk() ? 3 : 14) * 864e5));

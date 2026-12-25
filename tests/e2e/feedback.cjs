@@ -157,14 +157,15 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 
   // ---------- iPhone: a one-tap backup ----------
   const phone = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true });
-  const days = {}; for (let i = 0; i < 4; i += 1) { const d = new Date(); d.setDate(d.getDate() - i); days[`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`] = {}; }
+  const days = {}; for (let i = 0; i < 4; i += 1) { const d = new Date(); d.setDate(d.getDate() - i); days[`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`] = { water: { status: 'yes', note: '', updatedAt: 1 } }; }
   await phone.addInitScript(data => { localStorage.setItem('alterity-entry', 'guest'); if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify(data)); }, { onboarding: { completed: true, skipped: true, startedAt: 1 }, habitLogs: days, xp: 50 });
   const ip = await phone.newPage();
   await ip.goto(BASE + 'index.html', { waitUntil: 'networkidle' });
-  ok(/4 days of progress could be erased/.test(await ip.locator('#backup-nudge').innerText()), 'iPhone guests with progress get a plain warning', await ip.locator('#backup-nudge').innerText());
+  ok(/^Keep your 4 days of progress safe\s*$/.test(await ip.locator('#backup-nudge').innerText()), 'iPhone guests with progress get a plain warning, on one line', await ip.locator('#backup-nudge').innerText());
+  await ip.locator('#backup-nudge summary').click();
   const [backup] = await Promise.all([ip.waitForEvent('download'), ip.click('[data-quick-backup]')]);
   ok(/alterity-backup-.*\.json$/.test(backup.suggestedFilename()), 'and a one-tap backup file');
-  ok(await ip.locator('[data-quick-backup]').isHidden(), 'the button goes away once backed up');
+  ok(await ip.locator('#backup-nudge').isHidden(), 'the warning goes away once backed up');
   await phone.close();
 
   ok(!errors.length, 'no page errors', errors.join(' | '));

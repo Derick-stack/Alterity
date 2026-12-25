@@ -131,6 +131,7 @@ const swipe = (page, selector, dx) => page.evaluate(([selector, dx]) => {
   await q.goto(BASE + 'index.html');
   await q.waitForSelector('.stepper li');
   ok(await q.locator('.stepper li[data-step=current]').count() === 1, 'onboarding shows connected steps');
+  for (const area of ['faith', 'fitness', 'focus']) await q.check(`input[value="${area}"]`);
   await q.locator('dialog[open] button[type=submit]').click();
   ok(await q.locator('.stepper li[data-step=done]').count() === 1, 'finishing a step fills it in');
   await fresh.close();
