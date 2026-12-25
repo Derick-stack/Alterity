@@ -1221,6 +1221,8 @@ input[type=checkbox]:not(.switch):focus-visible{outline:2px solid var(--gold2);o
 .btn.quiet{background:transparent;color:var(--text);border:1px solid var(--line);box-shadow:none}
 .btn.quiet:hover{border-color:var(--gold);color:var(--gold2)}
 .btn.small,button.small{padding:.4rem .85rem;font-size:.9rem}
+/* Links that look like buttons keep their text in the middle, like real buttons do. */
+a.btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem}
 
 /* Today: the Daily Three */
 .today-card{margin:0 0 1.2rem;padding:1.2rem 1.2rem 1rem}
@@ -2109,6 +2111,7 @@ html.touring .dock,html.touring .plus-menu{visibility:hidden}
 .skill-detail{display:grid;gap:.15rem;width:100%;max-width:24rem;min-height:3.2rem;padding:.6rem .8rem;border:1px solid var(--line);border-radius:14px;text-align:center}
 .skill-detail span{color:var(--muted);font-size:.92rem}
 .skill-classes{display:flex;flex-wrap:wrap;gap:.4rem;margin:.4rem 0 .6rem}
+.skill-classes .chip small{margin:0}
 .skill-classes .chip{margin:0;padding:.35rem .8rem;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--text);box-shadow:none;font-weight:600}
 .skill-classes .chip[aria-selected=true]{border-color:var(--gold);color:var(--gold2);background:var(--glow)}
 .skill-classes small{color:var(--muted);font-weight:500}
@@ -2420,3 +2423,35 @@ fieldset.wizard-three{border:0;padding:0;margin:.4rem 0 0}
 .study-continue{display:flex;flex-wrap:wrap;gap:.8rem 1.2rem;align-items:center;justify-content:space-between;border-color:var(--gold)}
 .study-continue h2{margin:0 0 .2rem;font-size:1.15rem}
 .study-continue p{margin:0;color:var(--muted)}
+/* "Ask Meridian" at the top of Today */
+.ask-card{display:grid;gap:.5rem;padding:.8rem 1rem;margin:-.6rem 0 1.4rem}
+.ask-form{display:grid;gap:.3rem}
+.ask-form label{font-weight:700;color:var(--gold2)}
+.ask-row{display:flex;gap:.5rem}
+.ask-row input{flex:1;min-width:0;margin:0}
+.ask-row button{flex:none;margin:0}
+.ask-chips{display:flex;gap:.4rem;overflow-x:auto;scrollbar-width:none;margin-right:-.5rem;padding-right:.5rem}
+.ask-chips::-webkit-scrollbar{display:none}
+.ask-chips .nadir-chip{flex:none;white-space:nowrap}
+/* Goals: bigger checkboxes, and the whole row height is tappable (the label is tied to the box). */
+[data-page="futurePage"] input[type=checkbox]:not(.switch){width:1.6rem;height:1.6rem;flex:none}
+[data-page="futurePage"] input[type=checkbox]:not(.switch):checked::after{width:.42rem;height:.8rem}
+[data-page="futurePage"] .goal-head label,[data-page="futurePage"] .goal-step-list label,[data-page="futurePage"] li>input[type=checkbox]+label{min-height:44px;display:inline-flex;align-items:center;cursor:pointer}
+[data-page="futurePage"] .goal-habits{min-height:32px;display:flex;align-items:center}
+/* On a phone's first screen the Ask box is one line, so the Daily Three starts above the bottom bar. */
+@media(max-width:700px){
+	.ask-card{margin:-.35rem 0 .9rem}
+	.today-head .eyebrow{margin:0}
+	.today-list{margin-top:.7rem}
+}
+@media(max-width:700px) and (max-height:759px){
+	.hero-compact{padding-block:.8rem}
+	.ask-card{gap:.4rem;padding:.5rem;margin:-.5rem 0 .7rem}
+	.ask-form label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+	.ask-row input,.ask-row button{min-height:44px;padding-block:.5rem}
+	.ask-card:not(.is-open) .ask-chips{display:none}
+	.today-card{padding-top:.8rem}
+	.today-head .three-ring{width:54px;height:54px}
+	.today-go{min-height:44px}
+	.today-list{margin-top:.55rem}
+}

@@ -45,9 +45,9 @@ If the user chooses to delete their account, cloud deletion happens first. The b
 
 ## 5. Push reminders (optional)
 
-Without this, reminders show while Alterity is open (or when it's next opened), and people can add them to their phone's own calendar. With it, signed-in people get the daily reminder and calendar event reminders as real notifications, even with the app closed. It works best when the site is installed to the home screen; on iPhone it works **only** when installed.
+Without this, reminders only appear while Alterity is open (on any page). With it, signed-in people get calendar reminders (events with “Remind me” on, from the Calendar or Meridian) and the daily reminder as real notifications, even with the app closed. It works best when the site is installed to the home screen; on iPhone it works **only** when installed.
 
-1. Re-run `supabase/schema.sql`: it adds the `push_subscriptions` table with owner-only RLS, and `reminder_log`, which only the function can use.
+1. Re-run `supabase/schema.sql`: it adds the `push_subscriptions` table with owner-only RLS, and `reminder_sends` (server-only), which stops a calendar reminder from being sent twice.
 2. Generate a VAPID key pair on your own machine: `npx web-push generate-vapid-keys`.
 3. Put the **public** key in `js/config.js` as `VAPID_PUBLIC_KEY`. The private key never goes in the repo.
 4. In Edge Function secrets, set:
@@ -57,7 +57,7 @@ Without this, reminders show while Alterity is open (or when it's next opened), 
    - `REMINDER_CRON_SECRET`: a long random string (for example, `openssl rand -hex 32`).
    - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, as in section 3.
 5. Deploy without JWT verification, since the scheduler doesn't sign in. The cron secret protects it instead: `supabase functions deploy send-reminders --no-verify-jwt`.
-6. Schedule it every 5 minutes. In Dashboard → Database → Extensions, enable `pg_cron` and `pg_net`. Save the cron secret in Vault (Dashboard → Project Settings → Vault) under the name `reminder_cron_secret`, then run:
+6. Schedule it every 5 minutes (calendar reminders then arrive within 5 minutes of their time). In Dashboard → Database → Extensions, enable `pg_cron` and `pg_net`. Save the cron secret in Vault (Dashboard → Project Settings → Vault) under the name `reminder_cron_secret`, then run:
 
 ```sql
 select cron.schedule('send-reminders', '*/5 * * * *', $$
@@ -69,7 +69,9 @@ select cron.schedule('send-reminders', '*/5 * * * *', $$
 $$);
 ```
 
-Each device gets the daily reminder at most once per local day, and each event reminder once, in the first run at or after its time (a run more than 45 minutes late is skipped). The function deletes subscriptions that a browser has dropped.
+At scale, re-run `supabase/schema.sql` too: it adds `due_event_reminders` and `due_daily_nudges`, so each run asks the database only for what's due right now instead of reading every subscription. Without them the function still works, scanning every subscription a page at a time, which gets slow past a few thousand people.
+
+Each device gets at most one reminder per local day, in the first run at or after its chosen time (a run more than 45 minutes late is skipped). The function deletes subscriptions that a browser has dropped.
 
 ## 6. Accountability partners
 

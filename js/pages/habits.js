@@ -5,6 +5,11 @@ import { dailyCompletion, isStalled } from '../momentum.js';
 import { $, $$, h, saved, toast } from '../ui.js';
 import { burst, swipeActions } from '../interactions.js';
 
+// One formatter for every day square: toLocaleDateString builds a new one per call, which made a tap
+// take over a second for someone with a year of habits on a slow phone.
+const MEDIUM_DATE = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+const mediumDate = date => MEDIUM_DATE.format(date);
+
 const PRESETS = ['10-min walk', 'Stretch', 'Read 1 chapter', 'No phone 30m before bed', 'Pray 5 minutes', 'Drink 8 glasses of water', 'Journal 3 lines', 'In bed by 10:30'];
 const AUDIT_KEY = 'alterity-audit-snooze';
 const readSnoozes = () => { try { return JSON.parse(localStorage.getItem(AUDIT_KEY) || '{}') || {}; } catch { return {}; } };
@@ -276,7 +281,7 @@ export function initHabits() {
     const shown = rows.slice(first < 0 ? 0 : first);
     grid.replaceChildren(...shown.map(row => {
       const level = row.share === null ? 'empty' : row.share === 0 ? '0' : row.share < 0.34 ? '1' : row.share < 0.67 ? '2' : row.share < 1 ? '3' : '4';
-      const label = `${row.date.toLocaleDateString(undefined, { dateStyle: 'medium' })}: ${row.due ? `${row.done} of ${row.due} done` : 'nothing due'}`;
+      const label = `${mediumDate(row.date)}: ${row.due ? `${row.done} of ${row.due} done` : 'nothing due'}`;
       return h('span', { class: `heat-day momentum-${level}`, role: 'img', title: label, 'aria-label': label });
     }));
     $('#momentum-grid-days').replaceChildren(...['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => h('span', {}, day)));
@@ -339,7 +344,7 @@ export function initHabits() {
       const entry = logs[key]?.[id];
       const symbols = { yes: 'Y', no: 'N', skip: 'S' };
       const words = { yes: 'Done', no: 'Missed', skip: 'Skipped' };
-      const label = `${date.toLocaleDateString(undefined, { dateStyle: 'medium' })}: ${words[entry?.status] || 'Not logged'}`;
+      const label = `${mediumDate(date)}: ${words[entry?.status] || 'Not logged'}`;
       // role="img" makes screen readers announce the label; a plain span's aria-label is ignored.
       container.append(h('span', { class: `heat-day heat-${entry?.status || 'empty'}`, role: 'img', title: label, 'aria-label': label }, h('span', { 'aria-hidden': 'true' }, symbols[entry?.status] || '·')));
     });

@@ -7,6 +7,8 @@ import { richText } from './rich-text.js';
 import { evaluate, resolveCalc } from './calc.js';
 import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
 import { parseCommand } from './commands.js';
+import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
+import { workoutForDay } from './workout-plan.js';
 import { allowedTools, buildAction, connections, earlierSummary, logAction, relevantFacts, splitReply, styleSuggestion } from './meridian-actions.js';
 import { playCue } from './sounds.js';
 import { TODAY_ONLY, clearDraft, keepDraft } from './drafts.js';
@@ -18,9 +20,37 @@ import { TODAY_ONLY, clearDraft, keepDraft } from './drafts.js';
 const HISTORY_KEY = 'lassitude-nadir-chat';
 const WELCOMED_KEY = 'lassitude-nadir-welcomed';
 const MAX_HISTORY = 40;
-const SUGGESTIONS = ['Plan my day', 'Quick workout', 'Help me focus', 'Verse for today', 'I’m tired', 'How am I doing?'];
+// Starter buttons. "fill" puts the start of a sentence in the box for you to finish ("Remind me to …");
+// "send" asks straight away; "tutor" switches tutor mode on first.
+export const STARTERS = [
+  { label: '📅 Add an event', fill: 'Add to my calendar: ' },
+  { label: '⏰ Remind me', fill: 'Remind me to ' },
+  { label: '🎯 Add a goal', fill: 'Add to my goals: ' },
+  { label: 'Plan my day', send: 'Plan my day' },
+  { label: 'Today’s workout', send: 'What’s my workout today?' },
+  { label: 'Quiz me', send: 'Quiz me', tutor: true },
+  { label: 'How am I doing?', send: 'How am I doing?' },
+  { label: 'What can you do?', send: 'help' }
+];
+const SUGGESTIONS = STARTERS;
+/** "help", "what can you do?" → a list of what Meridian does, with examples you can tap. */
+/** "What's my workout today?" (or tomorrow, or Friday): answered from your real plan, like the Workouts coach. */
+const WORKOUT_DAY = /\b(what'?s|what is|show( me)?|today'?s|tomorrow'?s)\b.*\bworkout\b|\bworkout\b.*\b(today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\bwhat (should|do) i (train|lift|do at the gym)\b/i;
+export function planWorkoutReply(text, state = getState(), now = new Date()) {
+  text = String(text).replace(/[\u2018\u2019]/g, "'");
+  if (!WORKOUT_DAY.test(text) || /\b(log|logged|did|finished|completed)\b/i.test(text)) return null;
+  const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+  const lower = text.toLowerCase();
+  const named = days.findIndex(day => lower.includes(day));
+  const day = /tomorrow/.test(lower) ? (now.getDay() + 1) % 7 : named >= 0 ? named : now.getDay();
+  const answer = workoutForDay(state.workoutRoutines || [], day, { now });
+  if (!answer) return null;
+  return { text: [answer.text, ...answer.lines.map((line, index) => `${index + 1}. ${line}`)].join('\n'), actions: [link(answer.type === 'train' && day === now.getDay() ? 'Start in Workouts' : 'Open Workouts', 'workouts.html#plan')] };
+}
+export const isHelp = text => /^\s*(help|\?|commands|what can you do\??|what do you do\??|how do i use (you|this|meridian)\??)\s*$/i.test(text);
+export const HELP_TEXT = 'Here’s what I can do. Type it the way you’d say it:\n\n- **Calendar:** “Chem test Friday at 8am”, “Study physics tomorrow at 4pm”, “Move chem to 5”, “Delete chem test”\n- **Reminders:** “Remind me to call mom tonight at 8”\n- **Goals and habits:** “Add learning guitar to my goals”, “Add a habit: read 10 pages”, “I finished my reading”, “Show my unfinished goals”\n- **Your day:** “Plan my day”, “How am I doing?”, “What’s on my calendar this week?”\n- **Workouts:** “What’s my workout today?”, “Log a workout”\n- **Study:** turn on Tutor mode, then “Quiz me on photosynthesis” or paste a problem\n- **Writing:** paste an essay and ask for feedback\n- **Quick math:** “What’s 18% of 240”\n\nI always show you a change first, and nothing happens until you tap to confirm.';
 const TUTOR_KEY = 'alterity-tutor-chat';
-const TUTOR_SUGGESTIONS = ['Teach me a topic', 'Teach-back', 'Quiz me', 'Check my work', 'I still don’t get it'];
+const TUTOR_SUGGESTIONS = ['Teach me a topic', 'Teach-back', 'Quiz me', 'Check my work', 'I still don’t get it'].map(label => ({ label, send: label }));
 const FEEDBACK_KEY = 'alterity-ai-feedback';
 const SEND_TURNS = 20;
 const TUTOR_PLACEHOLDER = 'Name a class and topic, paste a problem, or send your steps…';
@@ -203,7 +233,6 @@ const actions = {
 };
 
 const intents = [
-  { id: 'crisis', test: /suicid|kill myself|end (it|my life)|self.?harm|want to die|hurt myself|no reason to live/ },
   { id: 'reset', test: /\breset\b|recharge|reboot|reset button/ },
   { id: 'week', test: /set ?up my week|set up (the|this) week|plan (my|the|this) week|my week/ },
   { id: 'stress', test: /stress|anxi|worr|overwhelm|sad|down|depress|lonely|angry/ },
@@ -228,9 +257,7 @@ export function offlineReply(message, context = buildContext(), { welcome = fals
   let matched = intents.filter(intent => intent.test.test(text)).map(intent => intent.id);
   // "Plan my week" is about setting things up, not a progress report or today's checklist.
   if (matched.includes('week')) matched = matched.filter(id => id !== 'progress' && id !== 'plan');
-  if (matched.includes('crisis')) {
-    return { text: 'I’m really glad you told me. You deserve support from a real person right now. In the U.S., call or text 988 (Suicide & Crisis Lifeline), or call 911 if you are in danger. Outside the U.S., contact your local emergency number. If you can, tell someone near you how you feel.', actions: [] };
-  }
+  if (isCrisis(message)) return { text: CRISIS_TEXT, actions: CRISIS_ACTIONS };
   const topics = matched.filter(id => !['greeting', 'thanks'].includes(id)).slice(0, 2);
   if (!topics.length) {
     if (matched.includes('thanks')) return { text: 'Anytime. Keep stacking small wins today.', actions: [] };
@@ -390,7 +417,7 @@ export function replySpeed() {
 // 👎 on an AI reply: saved on this device and, when signed in, to your account (only you and the
 // app's maker can read it) so bad answers can be found and the tutor improved.
 async function reportBadAnswer(question, answer, tutor) {
-  const entry = { at: Date.now(), kind: tutor ? 'tutor' : 'coach', question: String(question).slice(0, 1000), answer: String(answer).slice(0, 4000) };
+  const entry = { at: Date.now(), kind: tutor ? 'tutor' : 'coach', question: String(question).slice(0, 4000), answer: String(answer).slice(0, 4000) };
   try { localStorage.setItem(FEEDBACK_KEY, JSON.stringify([...JSON.parse(localStorage.getItem(FEEDBACK_KEY) || '[]'), entry].slice(-50))); } catch { /* Still sent below. */ }
   if (!supabaseConfigured) return;
   try {
@@ -445,9 +472,9 @@ export function mountNadir(root) {
       const row = h('div', { class: 'nadir-actions' });
       item.actions.forEach(action => {
         if (action.href) row.append(h('a', { class: 'nadir-action', href: action.href }, action.label));
-        else if (action.ask) {
+        else if (action.ask || action.fill) {
           const button = h('button', { type: 'button', class: 'nadir-action' }, action.label);
-          button.addEventListener('click', () => { void sendMessage(action.ask); });
+          button.addEventListener('click', () => (action.fill ? ask({ fill: action.fill }) : void sendMessage(action.ask)));
           row.append(button);
         }
         else if (action.id && actionsById[action.id]) {
@@ -492,6 +519,13 @@ export function mountNadir(root) {
             } catch {
               message = 'That didn’t save. Nothing was changed.';
               item.proposal.status = 'cancelled'; logAction(item.proposal.tool || pending.kind, pending.summary, 'rejected', 'Saving failed');
+            }
+            // A change that can be undone (moving or deleting an event) offers Undo in the toast.
+            if (message && typeof message === 'object') {
+              const { text: said, undo } = message;
+              toast(said, undo ? { actionLabel: 'Undo', duration: 7000, onAction: () => { undo(); toast('Undone.'); } } : {});
+              finish(true, said);
+              return;
             }
             toast(message); finish(true, message);
           });
@@ -552,7 +586,7 @@ export function mountNadir(root) {
   const scrollToEnd = (force = false) => { if (force || getState().appPrefs.chatAutoScroll) log.scrollTop = log.scrollHeight; };
   // Actions are stored by id so the buttons keep working after a reload.
   const actionsById = Object.fromEntries(Object.entries(actions).filter(([, action]) => action.run).map(([id, action]) => [id, action]));
-  const serialize = list => list.map(action => action.href ? { label: action.label, href: action.href } : action.ask ? { label: action.label, ask: action.ask } : { label: action.label, id: Object.keys(actionsById).find(id => actionsById[id] === action) });
+  const serialize = list => list.map(action => action.href ? { label: action.label, href: action.href } : action.fill ? { label: action.label, fill: action.fill } : action.ask ? { label: action.label, ask: action.ask } : { label: action.label, id: Object.keys(actionsById).find(id => actionsById[id] === action) });
 
   const proposals = new Map();
   const add = (role, text, itemActions = [], extra = {}) => {
@@ -586,15 +620,24 @@ export function mountNadir(root) {
     setBusy(true);
     add('user', text.trim());
     chime(true);
+    // Before anything else (commands, math, tutor mode, AI): someone in danger gets real help at once.
+    if (isCrisis(text)) { add('assistant', CRISIS_TEXT, CRISIS_ACTIONS); setBusy(false); return; }
+    if (isHelp(text)) { add('assistant', HELP_TEXT, STARTERS.filter(item => item.fill).map(item => ({ label: item.label, fill: item.fill }))); setBusy(false); return; }
     // Commands ("add X to my goals", "create a physics study session tomorrow") are understood here
     // and shown for review; Meridian never changes anything without your tap.
-    const command = tutorChatOn() ? null : parseCommand(text);
+    // Tutor mode still takes calendar and reminder commands ("remind me…", "move chem to 5"); it just
+    // doesn't turn study talk like "I want to learn…" into goals.
+    const command = !tutorChatOn() ? parseCommand(text)
+      : /^(?:please\s+|can you\s+)?(?:remind|schedule|move|reschedule|push|delete|cancel|add\s.*\b(?:calendar|reminder)\b)/i.test(text.trim()) ? parseCommand(text) : null;
     if (command) {
       if (command.kind === 'show') add('assistant', command.text, command.links || []);
       else { const { intro, ...extra } = propose(command, 'Here’s what I’d do. Check it, then confirm.'); add('assistant', intro, [], extra); }
       setBusy(false);
       return;
     }
+    // "What's my workout today?" gets your real plan (the same answer as the Workouts coach), AI or not.
+    const planned = tutorChatOn() ? null : planWorkoutReply(text);
+    if (planned) { add('assistant', planned.text, planned.actions); chime(false); setBusy(false); return; }
     const math = quickMath(text);
     if (math) { add('assistant', math); chime(false); setBusy(false); return; }
     const typing = h('div', { class: 'ai-typing-indicator', role: 'status', 'aria-label': 'Meridian is typing' }, h('span', { class: 'dot' }), h('span', { class: 'dot' }), h('span', { class: 'dot' }));
@@ -705,17 +748,30 @@ export function mountNadir(root) {
   }
   const showChips = () => {
     const tutor = tutorChatOn();
-    chips.replaceChildren(...(tutor ? TUTOR_SUGGESTIONS : SUGGESTIONS).map(label => {
-      const chip = h('button', { type: 'button', class: 'nadir-chip' }, label);
-      chip.addEventListener('click', () => { void sendMessage(label); });
+    chips.replaceChildren(...(tutor ? TUTOR_SUGGESTIONS : SUGGESTIONS).map(starter => {
+      const chip = h('button', { type: 'button', class: 'nadir-chip' }, starter.label);
+      chip.addEventListener('click', () => ask(starter));
       return chip;
     }));
     input.placeholder = tutor ? TUTOR_PLACEHOLDER : defaultPlaceholder;
-    input.maxLength = tutor ? 1000 : defaultLength;
+    input.maxLength = defaultLength;
     photo.hidden = !tutor;
     tutorToggle?.setAttribute('aria-pressed', String(tutor));
     root.classList.toggle('nadir-tutor', tutor);
   };
+  const setTutor = next => { try { localStorage.setItem(TUTOR_KEY, next ? '1' : '0'); } catch { /* This visit only. */ } showChips(); };
+  // A starter button (here or in the Ask Meridian box on Home): finish the sentence, or ask now.
+  function ask(starter) {
+    if (starter.fill) {
+      input.value = starter.fill;
+      input.dispatchEvent(new Event('input'));
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      return;
+    }
+    if (starter.tutor && !tutorChatOn()) setTutor(true);
+    void sendMessage(starter.send);
+  }
   tutorToggle?.addEventListener('click', () => {
     const next = !tutorChatOn();
     try { localStorage.setItem(TUTOR_KEY, next ? '1' : '0'); } catch { /* Stays in the current mode for this visit. */ }
@@ -780,4 +836,5 @@ export function mountNadir(root) {
       supabase.auth.onAuthStateChange((_event, next) => showMode(Boolean(next)));
     } catch { /* Stays in offline mode. */ }
   })();
+  return { ask, send: text => sendMessage(text) };
 }

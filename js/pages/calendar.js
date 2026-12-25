@@ -3,6 +3,7 @@ import { $, $$, confirmDialog, h, saved, toast } from '../ui.js';
 import { askToNotify } from '../reminders.js';
 import { addToPhoneCalendar } from '../phone-calendar.js';
 import { addDays, dateKey, dayCodes, fromKey, googleCalendarUrl, occursOn, parseICS, routinesForDate, serializeICS, startOfWeek } from '../calendar-utils.js';
+import { ensureEventPush } from '../push.js';
 import { STUDY_TIMES, WEIGHTS, guessWeight, parseQuickAdd, planStudy } from '../study-plan.js';
 
 const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -323,6 +324,8 @@ export function initCalendar() {
       };
       if (existing) updateCalendarEvent(existing.id, savedEvent);
       else addCalendarEvent(savedEvent);
+      // So the reminder also arrives with the app closed (signed in, push supported).
+      if (reminder.checked) void ensureEventPush();
       dialog.close();
       const message = existing ? 'Event updated.' : 'Event saved.';
       if (reminder.checked) saved(message, { duration: 9000, actionLabel: 'Add to phone calendar', onAction: () => addToPhoneCalendar({ id: existing?.id || getState().calendarEvents[0].id, ...savedEvent }) });

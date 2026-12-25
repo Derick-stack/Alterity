@@ -13,17 +13,19 @@ const event = (id, title, time, extra = {}) => ({ id, title, date: DAY, time, ty
   const browser = await chromium.launch();
   const errors = [];
   // mode: 'android' (only the service worker may show notifications), 'desktop', 'off' (blocked), 'none' (iPhone Safari: no such thing)
-  const open = async (state, now, mode = 'desktop') => {
+  const open = async (state, now, mode = 'desktop', { push = false, arrived = [] } = {}) => {
     const ctx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', reducedMotion: 'reduce', acceptDownloads: true });
     await ctx.route('**/auth/v1/**', route => route.fulfill({ status: 401, contentType: 'application/json', body: '{}' }));
-    await ctx.addInitScript(({ data, how }) => {
+    await ctx.addInitScript(({ data, how, push, arrived }) => {
+      if (push) localStorage.setItem('alterity-push', '1'); // the server sends this device its reminders
+      if (arrived.length && !localStorage.getItem('test-arrived')) { localStorage.setItem('test-arrived', '1'); void caches.open('alterity-pushed').then(cache => arrived.forEach(tag => cache.put(`pushed/${encodeURIComponent(tag)}`, new Response('1')))); }
       localStorage.setItem('alterity-entry', 'guest'); if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', data);
       const shown = () => JSON.parse(localStorage.getItem('test-shown') || '[]');
       const record = (via, title, options) => localStorage.setItem('test-shown', JSON.stringify([...shown(), { via, title, body: options?.body || '', url: options?.data?.url || '' }]));
       if (how === 'none') { delete window.Notification; return; }
       window.Notification = class { constructor(title, options) { if (how === 'android') throw new TypeError('Illegal constructor. Use ServiceWorkerRegistration.showNotification() instead.'); record('page', title, options); } static get permission() { return how === 'off' ? 'denied' : 'granted'; } static async requestPermission() { return this.permission; } };
       Object.defineProperty(navigator, 'serviceWorker', { configurable: true, get: () => ({ getRegistration: async () => (how === 'android' ? { active: {}, showNotification: async (title, options) => record('worker', title, options) } : undefined), register: async () => ({}), ready: new Promise(() => {}), addEventListener() {}, controller: null }) });
-    }, { data: JSON.stringify({ ...base, ...state }), how: mode });
+    }, { data: JSON.stringify({ ...base, ...state }), how: mode, push, arrived });
     const page = await ctx.newPage(); page.on('pageerror', error => errors.push(`${page.url()} ${error.message}`));
     await page.clock.install({ time: now });
     return { ctx, page };
@@ -77,6 +79,39 @@ const event = (id, title, time, extra = {}) => ({ id, title, date: DAY, time, ty
     await go(done.page, 'workouts.html'); await pass(done.page, 60000);
     ok(!(await shown(done.page)).length, 'and stays quiet when you’ve finished');
     await done.ctx.close();
+  }
+  { // With push on, the server's notification and the open app never say the same thing twice, and nothing is lost if the server is down.
+    const chem = { calendarEvents: [event('e1', 'Chem study group', '16:00')] };
+    const near = await open(chem, at(15, 59, 50), 'desktop', { push: true });
+    await go(near.page, 'habits.html');
+    for (let tries = 0; tries < 14 && !/Chem study group/.test(await toasts(near.page)); tries += 1) await pass(near.page, 3000); // it stays up for 12 seconds
+    ok(!(await shown(near.page)).length && /Chem study group/.test(await toasts(near.page)), 'with push on, the open app just says it; the notification comes from the server', JSON.stringify([await shown(near.page), await toasts(near.page)]));
+    await near.ctx.close();
+    const told = await open(chem, at(17), 'desktop', { push: true, arrived: [`event-e1-${DAY}`] });
+    await go(told.page, 'index.html'); await go(told.page, 'habits.html'); await pass(told.page, 30000);
+    ok(!(await shown(told.page)).length && !/Chem study group/.test(await toasts(told.page)) && (await data(told.page)).calendarEvents[0].remindedFor === DAY, 'one that already arrived as a push isn’t said again', JSON.stringify([await shown(told.page), await toasts(told.page), (await data(told.page)).calendarEvents[0].remindedFor]));
+    await told.ctx.close();
+    const lost = await open(chem, at(17), 'desktop', { push: true });
+    await go(lost.page, 'index.html'); await pass(lost.page, 30000);
+    ok((await shown(lost.page)).filter(item => /Chem study group/.test(item.title)).length === 1, 'one that never arrived shows when you open the app', JSON.stringify(await shown(lost.page)));
+    await lost.ctx.close();
+    const daily = { reminders: { enabled: true, time: '18:00', lastSent: '', push: true }, dailyChecks: { [DAY]: { faith: true } } };
+    const server = await open(daily, at(18, 5), 'desktop', { push: true });
+    await go(server.page, 'index.html'); await pass(server.page, 30000);
+    ok(!(await shown(server.page)).length, 'the daily reminder waits for the server too', JSON.stringify(await shown(server.page)));
+    await server.ctx.close();
+    const quiet = await open(daily, at(20), 'desktop', { push: true, arrived: [`daily-${DAY}`] });
+    await go(quiet.page, 'index.html'); await go(quiet.page, 'habits.html'); await pass(quiet.page, 30000);
+    ok(!(await shown(quiet.page)).length, 'and isn’t repeated once it came', JSON.stringify(await shown(quiet.page)));
+    await quiet.ctx.close();
+    const down = await open(daily, at(20), 'desktop', { push: true });
+    await go(down.page, 'index.html'); await pass(down.page, 30000);
+    ok((await shown(down.page)).length === 1, 'but shows if it never did', JSON.stringify(await shown(down.page)));
+    await down.ctx.close();
+    const other = await open(daily, at(18, 1));
+    await go(other.page, 'index.html'); await pass(other.page, 30000);
+    ok((await shown(other.page)).length === 1, 'and a device without push, signed in to the same account, still reminds you itself', JSON.stringify(await shown(other.page)));
+    await other.ctx.close();
   }
   { // Making one: it's kept even when the browser says no, and your phone's calendar can ring instead.
     const { ctx, page } = await open({}, at(12), 'none');

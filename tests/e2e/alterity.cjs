@@ -22,7 +22,8 @@ const key = (o = 0) => { const d = new Date(); d.setDate(d.getDate() - o); retur
   await p.goto(B + 'index.html', { waitUntil: 'networkidle' });
   ok((await p.textContent('.brand')) === 'Alterity', 'brand is Alterity');
   ok(/Alterity/.test(await p.title()), 'title says Alterity');
-  ok((await p.locator('#today').boundingBox()).y < 400, 'Today card in first screen');
+  // The Ask Meridian box sits above it now; its heading and first item must still show on the first screen.
+  ok(await p.evaluate(() => document.querySelector('#today').getBoundingClientRect().top + 120 < innerHeight), 'Today card in first screen');
   ok((await p.locator('.today-item').count()) === 3, 'three items');
   ok((await p.textContent('[data-today-count]')) === '0/3', 'starts 0/3');
   ok((await p.locator('.today-go:not(.quiet)').count()) === 1, 'one gold action on Today');
@@ -131,7 +132,7 @@ const key = (o = 0) => { const d = new Date(); d.setDate(d.getDate() - o); retur
   await p.check('#reminder-enabled');
   await p.click('#reminderForm button');
   await p.waitForFunction(() => document.querySelector('#reminder-status')?.textContent);
-  ok(/only show it while Alterity is open|only while Alterity is open/.test(await p.textContent('#reminder-status')), 'honest in-tab reminder message', await p.textContent('#reminder-status'));
+  ok(/shows while Alterity is open, or when you next open it/.test(await p.textContent('#reminder-status')), 'honest in-tab reminder message', await p.textContent('#reminder-status'));
   ok((await state(p)).reminders.push === false, 'push flag off without config');
   ok(errs.length === 0, 'no errors on reminders', errs.join('|'));
   await ctx.close();

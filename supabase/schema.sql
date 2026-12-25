@@ -229,15 +229,73 @@ create policy owner_all on public.push_subscriptions for all to authenticated us
 revoke all on public.push_subscriptions from anon;
 grant select, insert, update, delete on public.push_subscriptions to authenticated;
 
--- Which event reminders a device already got, so none is sent twice. Only the send-reminders function uses it.
-create table if not exists public.reminder_log (
-  subscription_id uuid not null references public.push_subscriptions(id) on delete cascade,
+-- Which calendar reminders the send-reminders function already pushed (one row per event per day),
+-- so a reminder is never sent twice. Only the server (service role) reads or writes it.
+create table if not exists public.reminder_sends (
+  user_id uuid not null references auth.users(id) on delete cascade,
   event_id text not null,
   day date not null,
-  primary key (subscription_id, event_id, day)
+  sent_at timestamptz not null default now(),
+  primary key (user_id, event_id, day)
 );
-alter table public.reminder_log enable row level security;
-revoke all on public.reminder_log from anon, authenticated;
+alter table public.reminder_sends enable row level security;
+revoke all on public.reminder_sends from anon, authenticated;
+
+-- What send-reminders should send right now, worked out in the database, so each run reads only the
+-- few people with something due (not every subscription). Server only (service role).
+-- Calendar reminders: events with "Remind me" on, whose time today (in the person's own time zone) was
+-- within the last p_window_minutes, not already sent. Repeating events are returned when they started on
+-- or before that day; the function checks the repeat pattern. Yesterday is looked at too, so 11:58 pm still
+-- goes out just after midnight. All-day events (no time) are due at 9 in the morning. Times are only read
+-- once they've been checked, so one person's broken event can't stop everyone else's reminders.
+create or replace function public.due_event_reminders(p_window_minutes integer default 30, p_now timestamptz default now())
+returns table (user_id uuid, event_id text, title text, data jsonb, local_date date)
+language sql stable security definer set search_path = public as $$
+  with people as (
+    select distinct on (s.user_id) s.user_id,
+      coalesce((select z.name from pg_timezone_names z where z.name = s.timezone), 'UTC') as zone
+    from public.push_subscriptions s
+    order by s.user_id, s.updated_at desc
+  ), clock as (
+    select people.user_id, (p_now at time zone people.zone) as local from people
+  )
+  select e.user_id, e.event_id, e.title, e.data, days.day
+  from public.calendar_events e
+  join clock on clock.user_id = e.user_id
+  cross join lateral (values (clock.local::date), (clock.local::date - 1)) as days(day)
+  cross join lateral (select case
+    when e.data->>'time' ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' then days.day + (e.data->>'time')::time
+    when coalesce(e.data->>'time', '') = '' then days.day + time '09:00'
+  end as at) as due
+  where e.data->>'reminder' = 'true'
+    and e.event_date <= days.day
+    and (e.event_date = days.day or coalesce(e.recurrence->>'frequency', 'none') <> 'none')
+    and clock.local >= due.at
+    and clock.local - due.at <= make_interval(mins => greatest(1, least(p_window_minutes, 120)))
+    and not exists (select 1 from public.reminder_sends r where r.user_id = e.user_id and r.event_id = e.event_id and r.day = days.day)
+  limit 20000;
+$$;
+
+-- The daily nudge: devices whose reminder time today was within the last p_window_minutes, not yet sent today.
+create or replace function public.due_daily_nudges(p_window_minutes integer default 45, p_now timestamptz default now())
+returns table (id uuid, user_id uuid, endpoint text, p256dh text, auth text, areas text, local_date date)
+language sql stable security definer set search_path = public as $$
+  with clock as (
+    select s.*, (p_now at time zone coalesce((select z.name from pg_timezone_names z where z.name = s.timezone), 'UTC')) as local
+    from public.push_subscriptions s
+    where s.areas <> 'none'
+  )
+  select clock.id, clock.user_id, clock.endpoint, clock.p256dh, clock.auth, clock.areas, clock.local::date
+  from clock
+  cross join lateral (select case when clock.reminder_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' then clock.reminder_time::time end as at) as due
+  where clock.local::time >= due.at
+    and clock.local::time - due.at <= make_interval(mins => greatest(1, least(p_window_minutes, 120)))
+    and (clock.last_sent_date is null or clock.last_sent_date <> clock.local::date)
+  limit 20000;
+$$;
+revoke all on function public.due_event_reminders(integer, timestamptz) from public, anon, authenticated;
+revoke all on function public.due_daily_nudges(integer, timestamptz) from public, anon, authenticated;
+create index if not exists calendar_events_reminder_idx on public.calendar_events(user_id) where (data->>'reminder') = 'true';
 
 -- Accountability partners (up to 3 per person). Partners see only each other's Daily Three score
 -- for a day (done_count, which areas), a shared streak, and one-tap encouragements. Nothing else

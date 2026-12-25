@@ -211,7 +211,10 @@ function setupNotifications() {
     const time = timeInput.value || '18:00';
     const allowed = enabled && await askToNotify();
     // Push reaches you with the app closed; without it the reminder shows while Alterity is open, or when you open it.
-    const push = allowed ? await enablePush({ time, areas: getState().dailyPicks }) : (await disablePush(), 'off');
+    // Turning the daily reminder off keeps push for calendar reminders, if any are set.
+    const eventReminders = getState().calendarEvents.some(item => item.reminder);
+    const push = allowed ? await enablePush({ time, areas: getState().dailyPicks })
+      : (void (!enabled && eventReminders ? enablePush({ time, areas: [], daily: false }) : disablePush()), 'off'); // no need to wait for these
     update(state => { state.reminders = { ...state.reminders, enabled, time, push: push === 'on' }; });
     const message = !enabled ? 'Reminder turned off.'
       : push === 'on' ? `Reminder set for ${niceTime(time)}. It arrives even when Alterity is closed.`

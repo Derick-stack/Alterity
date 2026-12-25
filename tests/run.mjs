@@ -34,9 +34,10 @@ if (!picked.length || picked.includes('coach-function')) {
   results.push({ name: 'coach-function', ok: code === 0 && /ALL PASS/.test(output), detail: `${output.split('\n').filter(line => line.startsWith('PASS ')).length} AI routing checks`, output });
 }
 
-if (!picked.length || picked.includes('reminders-function')) {
-  const { code, output } = await run(process.execPath, ['reminders-function.mjs']);
-  results.push({ name: 'reminders-function', ok: code === 0 && /ALL PASS/.test(output), detail: `${output.split('\n').filter(line => line.startsWith('PASS ')).length} push reminder checks`, output });
+for (const [name, file, what] of [['reminders-sql', 'reminders-sql.mjs', 'reminder queries'], ['reminders-function', 'reminders-function.mjs', 'reminder sending checks']]) {
+  if (picked.length && !picked.includes(name)) continue;
+  const { code, output } = await run(process.execPath, [file]);
+  results.push({ name, ok: code === 0 && /ALL PASS/.test(output), detail: `${output.split('\n').filter(line => line.startsWith('PASS ')).length} ${what}`, output });
 }
 
 const server = await startServer();

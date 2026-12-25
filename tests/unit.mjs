@@ -1112,3 +1112,13 @@ test('workout skill tree: counts workouts, hours, weights, records, cardio and s
   assert.equal(laid.branches.find(branch => branch.name === 'Strength').nodes[2].label, '5 records (beat your best)');
   assert.equal(workoutTree({}).branches[0].have, 0, 'empty state works');
 });
+
+test('offline: the file list has every file once, all of them real, and leaves no page or script out', async () => {
+  const { existsSync, readdirSync } = await import('node:fs');
+  const worker = readFileSync(new URL('sw.js', root), 'utf8');
+  const list = [...worker.slice(worker.indexOf('const PRECACHE = ['), worker.indexOf('];', worker.indexOf('const PRECACHE = ['))).matchAll(/'([^']+)'/g)].map(match => match[1]);
+  assert.deepEqual(list.filter((file, index) => list.indexOf(file) !== index), [], 'one listed twice would stop the app from installing at all');
+  assert.deepEqual(list.filter(file => file !== './' && !existsSync(new URL(file, root))), []);
+  const files = [...readdirSync(new URL('.', root)).filter(name => name.endsWith('.html')), ...readdirSync(new URL('js/', root)).filter(name => name.endsWith('.js')).map(name => `js/${name}`), ...readdirSync(new URL('js/pages/', root)).map(name => `js/pages/${name}`)];
+  assert.deepEqual(files.filter(file => !list.includes(file)), []);
+});

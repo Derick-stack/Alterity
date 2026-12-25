@@ -412,6 +412,33 @@ export function mergeSettings(base, local, cloud) {
   return out;
 }
 
+// Rows whose content differs from the last synced copy (habit_logs' updated_at is ignored: it is
+// filled with "now" when a log has no time, which would make every old log look changed).
+function changedRows(table, rows, previous) {
+  const fields = keyFields[table] || ['user_id'];
+  const strip = row => { if (table !== 'habit_logs') return row; const { updated_at, ...rest } = row; return rest; };
+  const old = new Map(previous.map(row => [rowKey(fields, row), stableStringify(strip(row))]));
+  return rows.filter(row => old.get(rowKey(fields, row)) !== stableStringify(strip(row)));
+}
+
+// Deletes by key in batches ("in" lists), instead of reading every key back and deleting one by one.
+async function deleteRows(client, userId, table, fields, keys) {
+  if (!keys.length) return null;
+  const [first, second] = fields;
+  const groups = new Map();
+  keys.forEach(parts => { const group = second ? parts[0] : ''; groups.set(group, [...(groups.get(group) || []), second ? parts[1] : parts[0]]); });
+  for (const [group, values] of groups) {
+    for (let start = 0; start < values.length; start += 200) {
+      let query = client.from(table).delete().eq('user_id', userId);
+      if (second) query = query.eq(first, group).in(second, values.slice(start, start + 200));
+      else query = query.in(first, values.slice(start, start + 200));
+      const { error } = await query;
+      if (error) return error;
+    }
+  }
+  return null;
+}
+
 function syncedBase(state) {
   try { return state.accountSync?.snapshotHash ? JSON.parse(state.accountSync.snapshotHash) : null; } catch { return null; }
 }
@@ -420,14 +447,6 @@ function syncedBase(state) {
 function syncedRows(userId, base) {
   try { return base ? buildRows(userId, base) : null; } catch { return null; }
 }
-/** Only rows changed here since the last sync. Sending the rest would undo what another device did meanwhile. */
-function changedRows(table, rows, before) {
-  if (!before) return rows;
-  const columns = conflictKeys[table].split(',');
-  const old = new Map(before.map(row => [rowKey(columns, row), row]));
-  return rows.filter(row => { const last = old.get(rowKey(columns, row)); return !last || !same(last, row); });
-}
-
 async function uploadState(client, userId, state, prune = false) {
   syncing = true;
   try {
@@ -446,21 +465,22 @@ async function uploadState(client, userId, state, prune = false) {
         update(draft => { Object.keys(merged).forEach(key => { if (key in draft && key !== 'accountSync') draft[key] = merged[key]; }); });
       }
     }
+    // Only what changed since this device's last sync goes up: one habit tap is one row, not the whole account, and
+    // a device that hasn't refreshed can't undo another's edits or bring back what it deleted. Without a saved
+    // base (first sync on this device), everything goes up once.
     for (const [table, data] of Object.entries(rows)) {
-      // The settings row was combined with the cloud's above, so it always goes.
-      const { error } = await upsertRows(client, table, table === 'settings' ? data : changedRows(table, data, before?.[table]), conflictKeys[table]);
+      const changed = before ? changedRows(table, data, before[table] || []) : data;
+      const { error } = await upsertRows(client, table, changed, conflictKeys[table]);
       if (error) return { ok: false, message: error.message };
       const known = state.accountSync?.syncedKeys?.[table];
       if (prune && keyFields[table] && Array.isArray(known) && known.length) {
+        // Delete only rows this browser had synced before and has since removed. Rows another device
+        // added are never in "known", so they are never deleted from here.
         const fields = keyFields[table];
         const local = new Set(data.map(item => rowKey(fields, item)));
-        // Only rows this browser had synced before and has since removed; ones another device added aren't in "known".
-        for (const key of known.filter(item => !local.has(item))) {
-          let deletion = client.from(table).delete().eq('user_id', userId);
-          key.split('\u0001').forEach((value, index) => { deletion = deletion.eq(fields[index], value); });
-          const { error: deleteError } = await deletion;
-          if (deleteError) return { ok: false, message: deleteError.message };
-        }
+        const gone = known.filter(key => !local.has(key)).map(key => key.split('\u0001'));
+        const deleteError = await deleteRows(client, userId, table, fields, gone);
+        if (deleteError) return { ok: false, message: deleteError.message };
       }
     }
     return { ok: true };

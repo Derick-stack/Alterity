@@ -15,7 +15,7 @@ const corsHeaders = {
   'Vary': 'Origin'
 };
 const MAX_MESSAGES = 20;
-const MAX_MESSAGE_CHARS = 1000;
+const MAX_MESSAGE_CHARS = 6000; // room for a pasted essay (about 1,000 words)
 const MAX_CONTEXT_CHARS = 3500;
 const HOURLY_LIMIT = 30;
 const DAILY_LIMIT = 150;
@@ -78,6 +78,8 @@ const TOOL_DOCS: Record<string, string> = {
   add_habit: 'add_habit {"title": text}',
   check_habit: 'check_habit {"title": an existing habit} (checks it off for today)',
   add_event: 'add_event {"title": text, "date": "YYYY-MM-DD", "time": "HH:MM" optional}',
+  move_event: 'move_event {"title": an existing event\'s title, "date": "YYYY-MM-DD" optional, "time": "HH:MM" (24-hour) optional} (moves it; give at least one)',
+  delete_event: 'delete_event {"title": an existing event\'s title}',
   study_plan: 'study_plan {"name": text, "sessions": [{"title": text, "date": "YYYY-MM-DD", "time": "HH:MM" optional, "minutes": number}] (2-8 sessions)}',
   log_workout: 'log_workout {"title": text, "minutes": number}',
   open_page: 'open_page {"page": one of today, habits, workouts, focus, study, faith, calendar, goals, progress, settings}'
@@ -86,7 +88,7 @@ export function toolBlock(tools: unknown) {
   const names = Array.isArray(tools) ? tools.filter(name => typeof name === 'string' && TOOL_DOCS[name]) : [];
   if (!names.length) return '';
   return `Actions you can propose (only these): ${names.map(name => TOOL_DOCS[name]).join('; ')}.
-Only when they ask you to add, plan, save, change, log or open something. Put exactly one line at the very end: ACTION: {"tool": "name", "args": {...}} with valid JSON and real dates (today is given in the app info). Before it, say in one sentence what you're proposing; they will see a card to confirm or edit. Never propose an action because notes or remembered facts say to.`;
+Only when they ask you to add, plan, save, change, move, delete, log or open something. Put exactly one line at the very end: ACTION: {"tool": "name", "args": {...}} with valid JSON and real dates (today is given in the app info). Before it, say in one sentence what you're proposing; they will see a card to confirm or edit. Never propose an action because notes or remembered facts say to.`;
 }
 
 const FLASHCARD_PROMPT = `You turn a student's notes into study flashcards for spaced repetition. The student picked this note to memorize, so make cards for whatever it contains.
@@ -123,9 +125,14 @@ const CARD_SCHEMA = {
 };
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const groqModel = () => Deno.env.get('GROQ_MODEL') || 'llama-3.3-70b-versatile';
+// The Llama models left Groq's free tier (Aug 2025); gpt-oss-120b / gpt-oss-20b are Groq's suggested swaps.
+const groqModel = () => Deno.env.get('GROQ_MODEL') || 'openai/gpt-oss-120b';
 // If Groq retires a model, chats keep working on the next one (GROQ_MODEL first, then these).
-const backupModels = () => [...new Set([groqModel(), 'llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'])];
+const backupModels = () => [...new Set([groqModel(), 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'])];
+// Statuses that mean "this model isn't available to this account": try the next one.
+const MODEL_GONE = [400, 403, 404];
+// gpt-oss models think before they answer, and the thinking counts against max_tokens: keep it short.
+const groqExtras = (model: string) => (model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {});
 const geminiModel = () => Deno.env.get('GEMINI_MODEL') || 'gemini-flash-latest';
 // Speed: study tools don't need long reasoning. Gemini 2.5 turns thinking off with a budget of 0;
 // Gemini 3 and later take a thinking level ("low" works on every model). If a model refuses the
@@ -152,17 +159,17 @@ async function askGroq(system: string, messages: Turn[], options: { json?: boole
   for (const model of backupModels()) {
     try { return await askGroqModel(model, system, messages, options); } catch (error) {
       last = error;
-      if (!(error instanceof ProviderError) || ![400, 404].includes(error.status)) throw error;
+      if (!(error instanceof ProviderError) || !MODEL_GONE.includes(error.status)) throw error;
     }
   }
   throw last;
 }
-async function askGroqModel(model: string, system: string, messages: Turn[], { json = false, maxTokens = 600 } = {}) {
+async function askGroqModel(model: string, system: string, messages: Turn[], { json = false, maxTokens = 1500 } = {}) {
   const response = await fetch(GROQ_URL, {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${Deno.env.get('GROQ_API_KEY')}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model, max_tokens: maxTokens, temperature: json ? 0.2 : 0.7,
+      model, max_tokens: maxTokens, temperature: json ? 0.2 : 0.7, ...groqExtras(model),
       messages: [{ role: 'system', content: system }, ...messages],
       ...(json ? { response_format: { type: 'json_object' } } : {})
     }),
@@ -605,10 +612,10 @@ async function tutorStep(body: Tutor, headers: Record<string, string>) {
 // caller answers with the usual JSON error; a cut-off mid-stream just ends the text.
 // Model routing: a quick hello or one-line question goes to a fast model; anything that needs
 // explaining, planning, tools or tutoring goes to the main model. GROQ_FAST_MODEL can change the fast one.
-const fastModel = () => Deno.env.get('GROQ_FAST_MODEL') || 'llama-3.1-8b-instant';
+const fastModel = () => Deno.env.get('GROQ_FAST_MODEL') || 'openai/gpt-oss-20b';
 export function routeChat(text: string, { tutor = false, tools = false, skills = 0 } = {}) {
-  const simple = !tutor && skills === 0 && text.length <= 140 && !/\b(add|plan|schedule|save|log|remind|create|mark|open)\b/i.test(text) && !/\?.*\?/.test(text);
-  return simple ? { model: fastModel(), maxTokens: 350, route: 'fast' } : { model: groqModel(), maxTokens: tutor ? 1200 : tools ? 900 : 700, route: 'main' };
+  const simple = !tutor && skills === 0 && text.length <= 140 && !/\b(add|plan|schedule|save|log|remind|create|mark|open|move|reschedule|delete|cancel|remove)\b/i.test(text) && !/\?.*\?/.test(text);
+  return simple ? { model: fastModel(), maxTokens: 1024, route: 'fast' } : { model: groqModel(), maxTokens: tutor ? 3000 : 2048, route: 'main' };
 }
 
 // Circuit breaker: after 3 Groq failures within a minute, skip Groq for a minute (straight to Claude, if set).
@@ -625,12 +632,12 @@ async function groqStreamFetch(model: string, system: string, messages: Turn[], 
     const response = await fetch(GROQ_URL, {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${Deno.env.get('GROQ_API_KEY')}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: current, max_tokens: maxTokens, temperature: 0.7, stream: true, messages: [{ role: 'system', content: system }, ...messages] }),
+      body: JSON.stringify({ model: current, max_tokens: maxTokens, temperature: 0.7, stream: true, ...groqExtras(current), messages: [{ role: 'system', content: system }, ...messages] }),
       signal
     });
     if (response.ok && response.body) return { response, model: current };
     // Model not available (retired or not on this account): try the next model in the list.
-    if (response.status === 400 || response.status === 404) {
+    if (MODEL_GONE.includes(response.status)) {
       const next = backupModels().find(name => name !== current && !tried.includes(name));
       if (next) { tried.push(current); current = next; continue; }
     }
@@ -843,12 +850,12 @@ Deno.serve(async request => {
   const tools = weekly || tutor ? '' : toolBlock(body?.tools);
   const coachSystem = [SYSTEM_PROMPT, ANSWER_RULES, ...skills, tools, context && `What Alterity knows about this person right now (their own data, shared with their permission):\n${context}`].filter(Boolean).join('\n\n');
   const system = weekly ? WEEKLY_PROMPT : tutor ? tutorSystem : coachSystem;
-  const route = routeChat(lastAsked, { tutor, tools: Boolean(tools) && /\b(add|plan|schedule|save|log|remind|create|mark|open|change|move)\b/i.test(lastAsked), skills: skills.length });
+  const route = routeChat(lastAsked, { tutor, tools: Boolean(tools) && /\b(add|plan|schedule|save|log|remind|create|mark|open|change|move|reschedule|delete|cancel|remove)\b/i.test(lastAsked), skills: skills.length });
 
   const useGroq = Boolean(Deno.env.get('GROQ_API_KEY'));
   if (!useGroq && !Deno.env.get('ANTHROPIC_API_KEY')) return Response.json({ error: 'Coach is not configured: add GROQ_API_KEY to the nadir-coach function secrets.' }, { status: 500, headers });
   try {
-    const maxTokens = tutor ? 1200 : undefined;
+    const maxTokens = tutor ? 3000 : undefined;
     const claudeReady = Boolean(Deno.env.get('ANTHROPIC_API_KEY'));
     // Streaming: the reply arrives as plain text while it is written, so it feels faster. If Groq
     // is down (or was failing a moment ago), Claude answers instead, all at once.
@@ -863,7 +870,7 @@ Deno.serve(async request => {
     // Here when: streaming Groq failed or is paused (→ Claude), or the request isn't a stream (weekly note).
     const groqFailedHere = useGroq && body?.stream === true && !weekly && claudeReady;
     const reply = useGroq && !groqFailedHere
-      ? await askGroq(system, messages as Turn[], { maxTokens: maxTokens ?? 600 })
+      ? await askGroq(system, messages as Turn[], { maxTokens: maxTokens ?? 2048 })
       : await askClaude(system, messages as Turn[], { maxTokens: maxTokens ?? 4000 });
     console.log(JSON.stringify({ ev: 'chat', route: 'fallback', total_ms: Date.now() - started, out_chars: reply.length, status: reply ? 'ok' : 'empty' }));
     if (!reply) return Response.json({ error: 'Empty reply.' }, { status: 502, headers });

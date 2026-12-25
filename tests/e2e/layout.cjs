@@ -28,6 +28,8 @@ const SIZES = [['a phone in Safari', 390, 664], ['a small phone in Safari', 375,
     await go(page, 'index.html');
     const line = await page.locator('#backup-nudge').boundingBox();
     ok(line && line.height <= 52, `on ${name}, the backup reminder is one line`, line ? `${Math.round(line.height)}px tall` : 'missing');
+    const ask = await page.locator('#ask-meridian').boundingBox();
+    ok(ask.height <= 72 && await page.locator('#ask-input').isVisible(), 'Ask Meridian is one line above the Daily Three', `${Math.round(ask.height)}px tall`);
     if (height > 600) { const first = await inReach(page, '.today-item'); ok(first.ok, 'and the Daily Three starts on the first screen', JSON.stringify(first)); }
     await go(page, 'focus.html');
     const start = await inReach(page, '#start'); ok(start.ok, `“Start focus” is in reach on ${name}`, JSON.stringify(start));
@@ -73,6 +75,39 @@ const SIZES = [['a phone in Safari', 390, 664], ['a small phone in Safari', 375,
     ok(back, 'and saving brings you back to that habit');
     await go(page, 'future.html'); await go(page, 'habits.html#habit-goal');
     ok(await page.locator('#habit-goal').isVisible(), 'a link to part of the form opens it');
+    await ctx.close();
+  }
+
+  { // Tapping into the Ask box brings up its buttons, and they stay while you use them.
+    const { ctx, page } = await open(390, 664);
+    await go(page, 'index.html');
+    const chips = page.locator('[data-ask-chips] button');
+    ok(!(await chips.first().isVisible()), 'the Ask buttons wait until you tap in the box');
+    await page.locator('#ask-input').tap(); await page.waitForTimeout(150);
+    ok(await chips.first().isVisible(), 'then they show');
+    await page.locator('h1').first().tap(); await page.waitForTimeout(100);
+    await chips.filter({ hasText: 'Remind me' }).tap(); await page.waitForTimeout(100);
+    ok(await page.locator('#ask-input').inputValue() === 'Remind me to ', 'and a tap starts the sentence for you', await page.locator('#ask-input').inputValue());
+    await ctx.close();
+    const tall = await open(430, 860);
+    await go(tall.page, 'index.html');
+    ok(await tall.page.locator('[data-ask-chips] button').first().isVisible(), 'on a tall phone there’s room for them right away');
+    await tall.ctx.close();
+  }
+
+  { // Text sits in the middle of its button, also when the button is really a link.
+    const { ctx, page } = await open(390, 844, require('../filled-state.cjs')());
+    const high = new Set();
+    for (const path of ['index.html', 'progress.html', 'faith.html', 'workouts.html', 'focus.html#study']) {
+      await go(page, 'terms.html'); await go(page, path);
+      await page.evaluate(() => document.querySelectorAll('details').forEach(item => { item.open = true; }));
+      (await page.evaluate(() => [...document.querySelectorAll('button, a.btn')].flatMap(button => {
+        const box = button.getBoundingClientRect(); const style = getComputedStyle(button); const text = document.createRange(); text.selectNodeContents(button); const words = text.getBoundingClientRect();
+        if (!box.height || box.height > 90 || !words.height || words.height > box.height || (style.borderTopWidth === '0px' && style.backgroundImage === 'none')) return [];
+        return Math.abs((words.top - box.top) - (box.bottom - words.bottom)) > 6 ? [button.textContent.trim().slice(0, 30)] : [];
+      }))).forEach(text => high.add(text));
+    }
+    ok(!high.size, 'button text is centred', [...high].join(' | '));
     await ctx.close();
   }
 

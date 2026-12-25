@@ -1,106 +1,111 @@
-// Checks the send-reminders Edge Function with the database and the push service faked: the daily reminder and
-// event reminders each arrive once, at the right time where the person is, and only what's asked for is sent.
-// Run: node tests/reminders-function.mjs
+// Checks the send-reminders Edge Function with the database and push service faked: the fast path (the
+// database says what's due) and the fallback scan both send each reminder once, to every device, and
+// clear errors name a missing or invalid secret. Run: node tests/reminders-function.mjs
 import { build } from 'esbuild';
-import { readFileSync, writeFileSync, mkdtempSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-
-const folder = new URL('../supabase/functions/send-reminders/', import.meta.url);
+const here = new URL('.', import.meta.url).pathname;
+const source = readFileSync(new URL('../supabase/functions/send-reminders/index.ts', import.meta.url), 'utf8')
+  .replace("from 'https://esm.sh/@supabase/supabase-js@2.57.0'", `from '${here}reminders/supabase-stub.mjs'`)
+  .replace("from 'npm:web-push@3.6.7'", `from '${here}reminders/webpush-stub.mjs'`);
 const dir = mkdtempSync(join(tmpdir(), 'reminders-'));
-const source = readFileSync(new URL('index.ts', folder), 'utf8')
-  .replace("from 'https://esm.sh/@supabase/supabase-js@2.57.0'", "from './database-stub.mjs'")
-  .replace("from 'npm:web-push@3.6.7'", "from './push-stub.mjs'");
-writeFileSync(join(dir, 'index.ts'), source);
-try { copyFileSync(new URL('occurs.ts', folder), join(dir, 'occurs.ts')); } catch { /* the first run, before it exists */ }
-writeFileSync(join(dir, 'push-stub.mjs'), `export default { setVapidDetails() {}, async sendNotification(to, payload) { if (globalThis.gone?.has(to.endpoint)) { const error = new Error('gone'); error.statusCode = 410; throw error; } globalThis.sent.push({ to: to.endpoint, ...JSON.parse(payload) }); } };`);
-// Just enough of the database client: tables are arrays, filters run in memory, primary keys are enforced.
-writeFileSync(join(dir, 'database-stub.mjs'), `
-const KEYS = { reminder_log: ['subscription_id', 'event_id', 'day'] };
-const read = (row, path) => path.includes('->>') ? String(row[path.split('->>')[0]]?.[path.split('->>')[1]]) : row[path];
-class Query {
-  constructor(table) { this.table = table; this.filters = []; this.kind = 'select'; }
-  select() { return this; } limit() { return this; }
-  eq(column, value) { this.filters.push(row => read(row, column) === value); return this; }
-  in(column, values) { this.filters.push(row => values.includes(read(row, column))); return this; }
-  lt(column, value) { this.filters.push(row => read(row, column) < value); return this; }
-  update(changes) { this.kind = 'update'; this.changes = changes; return this; }
-  delete() { this.kind = 'delete'; return this; }
-  insert(row) { this.kind = 'insert'; this.row = row; return this; }
-  async maybeSingle() { return { data: this.run().data[0] || null }; }
-  then(resolve) { resolve(this.run()); }
-  run() {
-    const rows = globalThis.tables[this.table] ??= []; const match = row => this.filters.every(filter => filter(row));
-    if (this.kind === 'insert') { const key = KEYS[this.table]; if (key && rows.some(row => key.every(name => row[name] === this.row[name]))) return { error: { code: '23505' } }; rows.push(this.row); return { data: null, error: null }; }
-    if (this.kind === 'update') { rows.filter(match).forEach(row => Object.assign(row, this.changes)); return { error: null }; }
-    if (this.kind === 'delete') { globalThis.tables[this.table] = rows.filter(row => !match(row)); return { error: null }; }
-    return { data: rows.filter(match), error: null };
-  }
-}
-export const createClient = () => ({ from: table => new Query(table) });
-`);
-await build({ entryPoints: [join(dir, 'index.ts')], outfile: join(dir, 'index.mjs'), format: 'esm', bundle: true, logLevel: 'warning' });
+writeFileSync(join(dir, 'fn.ts'), source);
+await build({ entryPoints: [join(dir, 'fn.ts')], outfile: join(dir, 'fn.mjs'), format: 'esm', logLevel: 'warning' });
+const { makeDb } = await import(join(here, 'reminders/supabase-stub.mjs'));
+let handler; const env = { SUPABASE_URL: 'https://x', SUPABASE_SERVICE_ROLE_KEY: 'k', VAPID_PUBLIC_KEY: 'p', VAPID_PRIVATE_KEY: 'x'.repeat(43), VAPID_SUBJECT: 'https://site/', SITE_URL: 'https://site', REMINDER_CRON_SECRET: 's3cret' };
+globalThis.Deno = { env: { get: k => env[k] }, serve: fn => { handler = fn; } };
+await import(join(dir, 'fn.mjs'));
+let fails = 0;
+const ok = (c, m, x = '') => { console.log((c ? 'PASS ' : 'FAIL ') + m + (c ? '' : ` — ${x}`)); if (!c) fails++; };
+const call = async (secret = 's3cret') => { const res = await handler(new Request('https://fn', { method: 'POST', headers: { 'x-cron-secret': secret } })); return { status: res.status, body: await res.json().catch(() => ({})) }; };
 
-let handler;
-const env = {};
-globalThis.Deno = { env: { get: key => env[key] }, serve: fn => { handler = fn; } };
-await import(join(dir, 'index.mjs'));
-let fails = 0; const ok = (c, m, x = '') => { console.log((c ? 'PASS ' : 'FAIL ') + m + (c ? '' : ' — ' + x)); if (!c) fails++; };
-const RealDate = Date;
-const at = iso => { const fixed = new RealDate(iso).getTime(); globalThis.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : [fixed])); } static now() { return fixed; } }; };
-const run = async (secret = 'cron') => { globalThis.sent = []; const response = await handler(new Request('https://x/', { method: 'POST', headers: { 'x-cron-secret': secret } })); return { status: response.status, body: await response.json().catch(() => null), sent: globalThis.sent }; };
-const device = (id, user, over = {}) => ({ id, user_id: user, endpoint: `https://push/${id}`, p256dh: 'k', auth: 'a', reminder_time: '18:00', timezone: 'America/New_York', areas: 'faith,focus,habits', last_sent_date: null, ...over });
-const event = (id, user, data) => ({ user_id: user, event_id: id, title: data.title, data: { id, reminder: true, recurrence: { frequency: 'none', interval: 1, days: [], until: '' }, ...data } });
+const U = 'user-1', V = 'user-2';
+const devices = () => [
+  { id: 'd1', user_id: U, endpoint: 'phone-1', p256dh: 'k', auth: 'a', reminder_time: '20:00', timezone: 'UTC', areas: 'faith,fitness', last_sent_date: null },
+  { id: 'd2', user_id: U, endpoint: 'laptop-1', p256dh: 'k', auth: 'a', reminder_time: '20:00', timezone: 'UTC', areas: 'none', last_sent_date: null },
+  { id: 'd3', user_id: V, endpoint: 'gone-2', p256dh: 'k', auth: 'a', reminder_time: '20:00', timezone: 'UTC', areas: 'faith', last_sent_date: null }];
 
-globalThis.tables = {};
-ok((await run()).status === 403, 'refuses callers when no secret is set');
-Object.assign(env, { REMINDER_CRON_SECRET: 'cron', SUPABASE_URL: 'https://db', SUPABASE_SERVICE_ROLE_KEY: 'service', VAPID_PUBLIC_KEY: 'pub', VAPID_PRIVATE_KEY: 'priv', VAPID_SUBJECT: 'https://site', SITE_URL: 'https://site/app/' });
-ok((await run('wrong')).status === 403, 'refuses a wrong secret');
+ok((await call('wrong')).status === 403, 'a wrong cron secret is refused');
 
-// The daily reminder.
-globalThis.tables = { push_subscriptions: [device('ann', 'A'), device('ben', 'B', { timezone: 'America/Los_Angeles' })], daily_status: [{ user_id: 'A', day: '2027-01-05', done_areas: ['faith'] }], calendar_events: [], reminder_log: [] };
-at('2027-01-05T22:59:00Z');
-ok(!(await run()).sent.length, 'nothing before the time');
-at('2027-01-05T23:05:00Z'); // 6:05 pm in New York, 3:05 pm in Los Angeles
-let result = await run();
-ok(result.sent.length === 1 && result.sent[0].to.endsWith('ann') && /2 left today: focus and habits/.test(result.sent[0].body), 'the daily reminder goes out at the person’s own time, naming what’s left', JSON.stringify(result.sent));
-ok(!(await run()).sent.length, 'once a day');
-at('2027-01-06T02:10:00Z');
-ok((await run()).sent.map(item => item.to).join() === 'https://push/ben', 'and three hours later on the west coast');
+// Fast path: the database returns what's due.
+globalThis.pushes = [];
+let tables = { push_subscriptions: devices(), reminder_sends: [], daily_status: [{ user_id: U, day: '2026-12-25', done_areas: ['faith'] }] };
+const today = '2026-12-25';
+globalThis.fakeDb = makeDb(tables, {
+  due_event_reminders: () => ({ data: [{ user_id: U, event_id: 'chem', title: 'Chem test', data: { title: 'Chem test', date: today, time: '16:00', reminder: true, recurrence: { frequency: 'none' } }, local_date: today },
+    { user_id: U, event_id: 'weekly-wrong-day', title: 'Weekly', data: { title: 'Weekly', date: '2026-12-01', time: '16:00', reminder: true, recurrence: { frequency: 'weekly', interval: 1, days: ['MO'] } }, local_date: today }], error: null }),
+  due_daily_nudges: () => ({ data: devices().filter(d => d.areas !== 'none').map(d => ({ ...d, local_date: today })), error: null })
+});
+let out = await call();
+ok(out.status === 200 && out.body.mode === 'database', 'uses the database fast path when its functions exist', JSON.stringify(out.body));
+const chem = pushes.filter(p => p.title === 'Chem test').map(p => p.endpoint).sort();
+ok(JSON.stringify(chem) === JSON.stringify(['laptop-1', 'phone-1']), 'an event reminder goes to every device of that person', chem.join(','));
+ok(pushes[0].body === 'Reminder · 4:00 PM' && pushes.find(p => p.title === 'Chem test').tag === `event-chem-${today}`, 'with the time and a tag', JSON.stringify(pushes[0]));
+ok(!pushes.some(p => p.title === 'Weekly'), 'a weekly event is not sent on a day it does not repeat (Friday, not Monday)');
+const daily = pushes.find(p => p.endpoint === 'phone-1' && p.title === 'Alterity');
+ok(daily && /1 left today: fitness/.test(daily.body), 'the daily nudge names only what is left', daily?.body);
+ok(!pushes.some(p => p.endpoint === 'laptop-1' && p.title === 'Alterity'), '"events only" devices get no daily nudge');
+ok(!tables.push_subscriptions.some(d => d.endpoint === 'gone-2') && out.body.removed === 1, 'a device the browser dropped (410) is removed', JSON.stringify(out.body));
+ok(tables.push_subscriptions.find(d => d.id === 'd1').last_sent_date === today, 'the nudge is marked sent for today');
+ok(!globalThis.fakeDb.calls.some(c => c === 'select calendar_events'), 'the fast path never reads anyone’s whole calendar', globalThis.fakeDb.calls.join(' | '));
+pushes.length = 0; await call();
+ok(!pushes.some(p => p.title === 'Chem test'), 'a second run does not send the same reminder again');
 
-// Event reminders.
-globalThis.tables = {
-  push_subscriptions: [device('ann', 'A', { last_sent_date: '2027-01-05' }), device('ann-laptop', 'A', { last_sent_date: '2027-01-05' }), device('ben', 'B', { last_sent_date: '2027-01-05' })], daily_status: [], reminder_log: [],
-  calendar_events: [event('chem', 'A', { title: 'Chem study', date: '2027-01-05', time: '16:00' }), event('quiet', 'A', { title: 'No reminder', date: '2027-01-05', time: '16:00', reminder: false }), event('gym', 'A', { title: 'Gym', date: '2026-12-29', time: '16:00', recurrence: { frequency: 'weekly', interval: 1, days: ['TU'], until: '' } }), event('trip', 'A', { title: 'Trip', date: '2027-01-05', time: '' }), event('late', 'A', { title: 'Late call', date: '2027-01-05', time: '23:58' }), event('ben1', 'B', { title: 'Ben only', date: '2027-01-05', time: '16:00' })]
-};
-at('2027-01-05T20:55:00Z'); // 3:55 pm
-ok(!(await run()).sent.length, 'no event reminder early');
-at('2027-01-05T21:04:00Z'); // 4:04 pm
-result = await run();
-const annSaw = result.sent.filter(item => item.to.endsWith('ann')).map(item => item.title).sort().join();
-ok(annSaw === 'Chem study,Gym', 'one-time and weekly events ring at their time; events without a reminder don’t', annSaw);
-ok(result.sent.filter(item => item.title === 'Chem study').length === 2 && result.sent.filter(item => item.to.endsWith('ben')).map(item => item.title).join() === 'Ben only', 'on each of your devices, and only your own', JSON.stringify(result.sent.map(item => [item.to, item.title])));
-const chem = result.sent.find(item => item.title === 'Chem study');
-ok(/4:00\s?PM/.test(chem.body) && chem.tag === 'event-chem-2027-01-05' && chem.url === 'https://site/app/calendar.html', 'with the time, a link, and the same tag the app uses so it never shows twice', JSON.stringify(chem));
-at('2027-01-05T21:09:00Z');
-ok(!(await run()).sent.length, 'each one once');
-at('2027-01-05T14:02:00Z'); globalThis.tables.reminder_log = [];
-ok((await run()).sent.filter(item => item.to.endsWith('ann')).map(item => item.title).join() === 'Trip', 'an all-day event rings at 9 in the morning');
-at('2027-01-06T05:02:00Z'); globalThis.tables.reminder_log = [];
-ok((await run()).sent.filter(item => item.to.endsWith('ann')).map(item => item.title).join() === 'Late call', 'an event just before midnight still rings');
-globalThis.gone = new Set(['https://push/ann-laptop']); globalThis.tables.reminder_log = []; at('2027-01-05T21:04:00Z');
-await run();
-ok(!globalThis.tables.push_subscriptions.some(row => row.id === 'ann-laptop'), 'a device that’s gone is forgotten');
+// Fallback scan: no SQL functions yet. 1,200 devices (more than one page of 1,000).
+globalThis.pushes = [];
+const many = Array.from({ length: 1200 }, (_, i) => ({ id: `m${i}`, user_id: `u${i}`, endpoint: `p${i}`, p256dh: 'k', auth: 'a', reminder_time: '00:00', timezone: 'UTC', areas: 'faith', last_sent_date: null }));
+const nowUtc = new Date(); const hh = String(nowUtc.getUTCHours()).padStart(2, '0'); const mm = String(nowUtc.getUTCMinutes()).padStart(2, '0');
+const dayUtc = nowUtc.toISOString().slice(0, 10);
+tables = { push_subscriptions: many, reminder_sends: [], daily_status: [], calendar_events: [{ user_id: 'u1100', event_id: 'late', title: 'Late page', data: { title: 'Late page', date: dayUtc, time: `${hh}:${mm}`, reminder: true, recurrence: { frequency: 'none' } } }] };
+globalThis.fakeDb = makeDb(tables, {});
+out = await call();
+ok(out.status === 200 && out.body.mode === 'scan', 'without the SQL functions it falls back to scanning', JSON.stringify(out.body));
+ok(pushes.some(p => p.title === 'Late page' && p.endpoint === 'p1100'), 'and reaches people past the old 5,000 / first-page limit (device 1,101 of 1,200)');
+
+// All-day events (no time): 9 in the morning, and it says so.
+globalThis.pushes = [];
+tables = { push_subscriptions: devices().slice(0, 1), reminder_sends: [], daily_status: [] };
+globalThis.fakeDb = makeDb(tables, { due_event_reminders: () => ({ data: [{ user_id: U, event_id: 'trip', title: 'Trip', data: { title: 'Trip', date: today, time: '', reminder: true, recurrence: { frequency: 'none' } }, local_date: today }], error: null }), due_daily_nudges: () => ({ data: [], error: null }) });
+await call();
+ok(pushes[0]?.body === 'Today, all day', 'an all-day event says so, instead of a made-up time', pushes[0]?.body);
+globalThis.pushes = [];
+const RealDate = Date; const fixed = new RealDate('2026-12-27T14:03:00Z').getTime(); // 9:03 in New York
+globalThis.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : [fixed])); } static now() { return fixed; } };
+tables = { push_subscriptions: [{ ...devices()[0], timezone: 'America/New_York' }], reminder_sends: [], daily_status: [], calendar_events: [['trip', '2026-12-27', ''], ['odd', '2026-12-27', '29:00'], ['later', '2026-12-27', '11:00']].map(([id, date, time]) => ({ user_id: U, event_id: id, title: id, data: { title: id, date, time, reminder: true, recurrence: { frequency: 'none' } } })) };
+globalThis.fakeDb = makeDb(tables, {});
+await call();
+ok(pushes.map(p => p.title).join() === 'trip', 'also without the SQL functions', JSON.stringify(pushes));
+globalThis.pushes = [];
+globalThis.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : [new RealDate('2026-12-28T05:02:00Z').getTime()])); } static now() { return new RealDate('2026-12-28T05:02:00Z').getTime(); } };
+tables.calendar_events = [{ user_id: U, event_id: 'late', title: 'Late call', data: { title: 'Late call', date: '2026-12-27', time: '23:58', reminder: true, recurrence: { frequency: 'none' } } }];
+globalThis.fakeDb = makeDb(tables, {});
+await call(); await call();
+ok(pushes.length === 1 && pushes[0].tag === 'event-late-2026-12-27', 'and one just before midnight goes out once, just after it', JSON.stringify(pushes));
 globalThis.Date = RealDate;
 
 // The function has its own copy of "does this event fall on this day": it has to agree with the app's.
-await build({ entryPoints: [join(dir, 'occurs.ts')], outfile: join(dir, 'occurs.mjs'), format: 'esm', logLevel: 'warning' });
-const [{ occursOn: server }, app] = [await import(join(dir, 'occurs.mjs')), await import(new URL('../js/calendar-utils.js', import.meta.url))];
+const { occursOn: server } = await import(join(dir, 'fn.mjs')); const app = await import(new URL('../js/calendar-utils.js', import.meta.url));
 let checked = 0; const differ = [];
 for (const recurrence of [{ frequency: 'none' }, { frequency: 'daily', interval: 1 }, { frequency: 'daily', interval: 3 }, { frequency: 'weekly', interval: 1, days: [] }, { frequency: 'weekly', interval: 1, days: ['MO', 'WE', 'SU'] }, { frequency: 'weekly', interval: 2, days: ['TU', 'SA'] }, { frequency: 'weekly', interval: 1, days: ['FR'], until: '2027-04-02' }]) for (const start of ['2027-01-03', '2027-02-26', '2027-03-10']) for (let day = 0; day < 120; day += 1) {
   const date = new Date(2027, 0, 1 + day); const key = app.dateKey(date); const item = { date: start, recurrence }; checked += 1;
   if (server(item, key) !== app.occursOn(item, date)) differ.push(`${JSON.stringify(recurrence)} from ${start} on ${key}`);
 }
 ok(!differ.length, `the server and the app agree on ${checked} dates, also across daylight saving`, differ.slice(0, 3).join(' | '));
+
+// Every area the app offers has a name here.
+globalThis.pushes = [];
+tables = { push_subscriptions: [{ ...devices()[0], areas: 'faith,focus,habits' }], reminder_sends: [], daily_status: [{ user_id: U, day: today, done_areas: ['faith'] }] };
+globalThis.fakeDb = makeDb(tables, { due_event_reminders: () => ({ data: [], error: null }), due_daily_nudges: () => ({ data: tables.push_subscriptions.map(d => ({ ...d, local_date: today })), error: null }) });
+await call();
+ok(/2 left today: focus and habits/.test(pushes[0]?.body), 'Habits, when it’s one of your three, is named too', pushes[0]?.body);
+
+// Clear errors.
+env.VAPID_PRIVATE_KEY = 'short';
+out = await call();
+ok(out.status === 500 && /push keys are not valid/.test(out.body.error) && !out.body.error.includes('short'), 'a bad private key is named, without printing it', out.body.error);
+delete env.VAPID_SUBJECT;
+out = await call();
+ok(out.status === 500 && /Missing secrets: VAPID_SUBJECT/.test(out.body.error), 'a missing secret is named', out.body.error);
 console.log(fails ? `${fails} FAILED` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

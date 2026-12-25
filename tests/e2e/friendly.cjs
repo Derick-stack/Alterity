@@ -30,7 +30,8 @@ const ok = (l, c, e = '') => console.log(`${c ? 'PASS' : 'FAIL'} ${l}${e ? ' —
   const order = await p.$$eval('.grid > section h2', els => els.slice(0, 3).map(e => e.textContent));
   ok('Home: Meridian then devotional then workout', order.join('|') === 'Meridian coach|Today’s devotional|Workout idea', order.join('|'));
   const qTop = await p.$eval('#today', e => e.getBoundingClientRect().top);
-  ok('Home: Today card in first screen', qTop < 400, qTop);
+  // The Ask Meridian box sits above it now; its heading and first item must still show on the first screen.
+  ok('Home: Today card in first screen', qTop + 120 < await p.evaluate(() => innerHeight), qTop);
   await p.click('.quick-habit >> nth=0'); await p.waitForTimeout(250);
   ok('Home: first-week path stays after the first check-off, still without a scoreboard', /First week: \d of 6/.test(await p.textContent('#first-day')) && !(await p.locator('main [data-stat]').count()));
   

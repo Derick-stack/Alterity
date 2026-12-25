@@ -9,6 +9,14 @@ import { toast } from './ui.js';
 
 const CATCH_UP = 12 * 3600_000; // older than this it's no longer a reminder, just clutter
 const LATE = 2 * 60_000;
+// With push on, the server sends this device its reminders, up to 45 minutes late. The open app only says them in
+// passing, and steps in with a notification of its own when one never came.
+const SERVER_HAS = 50 * 60_000;
+const pushHere = () => { try { return Boolean(localStorage.getItem('alterity-push')); } catch { return false; } };
+/** Did this reminder arrive here as a push? The service worker notes each one (sw.js). */
+async function arrived(tag) {
+  try { return Boolean(await (await caches.open('alterity-pushed')).match(`pushed/${encodeURIComponent(tag.slice(0, 120))}`)); } catch { return false; }
+}
 const AREAS = { faith: 'faith', fitness: 'fitness', focus: 'focus', study: 'study', habits: 'habits' };
 export const niceTime = time => { const [hours, minutes] = time.split(':').map(Number); return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
 const listOf = words => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
@@ -38,9 +46,9 @@ export function dailyReminder(state = getState(), now = new Date()) {
   return { title: 'Your Daily Three', done: !left.length, body: left.length === 3 ? `One small thing each for ${listOf(left)}.` : `Still open today: ${listOf(left)}. A small version counts.` };
 }
 
-/** Shows a reminder the best way this browser allows. Resolves false when there was nowhere to show it yet. */
-export async function showReminder({ title, body, url, tag }) {
-  if ('Notification' in window && Notification.permission === 'granted') {
+/** Shows a reminder the best way this browser allows (`quiet`: only in the app). Resolves false when there was nowhere to show it yet. */
+export async function showReminder({ title, body, url, tag, quiet = false }) {
+  if (!quiet && 'Notification' in window && Notification.permission === 'granted') {
     const options = { body, tag, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: { url } };
     try {
       const registration = await navigator.serviceWorker?.getRegistration();
@@ -63,12 +71,20 @@ async function check() {
   checking = true;
   try {
     const now = new Date();
+    const push = pushHere();
     for (const { event, day, at } of dueEvents(getState(), now)) {
+      const tag = `event-${event.id}-${day}`;
+      if (push && await arrived(tag)) { updateCalendarEvent(event.id, { remindedFor: day }); continue; }
       const late = now - at > LATE;
       const when = event.time ? `${late ? 'Earlier' : 'Now'}: ${niceTime(event.time)}${day === dateKey(now) ? '' : ' yesterday'}.` : 'Today, all day.';
-      if (await showReminder({ title: event.title, body: when, url: 'calendar.html', tag: `event-${event.id}-${day}` })) updateCalendarEvent(event.id, { remindedFor: day });
+      if (await showReminder({ title: event.title, body: when, url: 'calendar.html', tag, quiet: push && now - at < SERVER_HAS })) updateCalendarEvent(event.id, { remindedFor: day });
     }
-    const daily = dailyReminder(getState(), now);
+    const { reminders } = getState();
+    const [hours, minutes] = (reminders.time || '18:00').split(':').map(Number);
+    const sinceDaily = now - new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, minutes);
+    // The setting syncs, but push belongs to one device: another one signed in to the account still reminds you itself.
+    const server = reminders.push && push && (sinceDaily < SERVER_HAS || await arrived(`daily-${getDayKey(now)}`));
+    const daily = dailyReminder(server ? getState() : { ...getState(), reminders: { ...reminders, push: false } }, now);
     if (daily && (daily.done || await showReminder({ ...daily, url: 'index.html', tag: 'daily-reminder' }))) update(state => { state.reminders.lastSent = getDayKey(now); });
   } finally { checking = false; }
 }
