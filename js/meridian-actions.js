@@ -7,7 +7,7 @@
 //   • nothing changes until you press the button, and the reply says "saved" only after it is.
 // Every proposal and its outcome goes into a local log you can read in Settings › Meridian.
 import { addCalendarEvent, getDayKey, getState, logHabit, recordWorkout, update } from './store.js';
-import { parseDay, parseTime } from './commands.js';
+import { deleteProposal, findEvent, moveProposal, parseDay, parseTime } from './commands.js';
 
 const LOG_KEY = 'alterity-ai-actions';
 const PAGES = {
@@ -18,14 +18,14 @@ const PAGES = {
 /** Each tool and the "What Meridian can see" switch it needs (none = always allowed). */
 export const TOOLS = {
   add_goal: 'goals', update_goal: 'goals', complete_goal: 'goals', add_habit: 'progress', check_habit: 'progress',
-  add_event: 'calendar', study_plan: 'calendar', log_workout: 'workouts', open_page: null
+  add_event: 'calendar', move_event: 'calendar', delete_event: 'calendar', study_plan: 'calendar', log_workout: 'workouts', open_page: null
 };
 /** The tools this person allows, sent to the server so it only describes those. */
 export function allowedTools(state = getState()) {
   const access = state.appPrefs.aiAccess || {};
   const level = state.appPrefs.aiLevel || 'personalized';
   if (level === 'minimal') return ['open_page'];
-  return Object.entries(TOOLS).filter(([, gate]) => !gate || access[gate] !== false).map(([name]) => name).filter(name => !(state.hiddenSections || []).includes('calendar') || !['add_event', 'study_plan'].includes(name));
+  return Object.entries(TOOLS).filter(([, gate]) => !gate || access[gate] !== false).map(([name]) => name).filter(name => !(state.hiddenSections || []).includes('calendar') || !['add_event', 'move_event', 'delete_event', 'study_plan'].includes(name));
 }
 
 const clean = (value, max = 80) => String(value ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -158,6 +158,18 @@ export function buildAction(raw, state = getState(), now = new Date()) {
       kind: 'event', tool, href: 'calendar.html', summary: `Add “${title}” to your calendar on ${when(date, time)}${time ? '' : ' (all day)'}.`, confirm: 'Add to calendar',
       apply() { addCalendarEvent({ title, date, time, type: /study|review|homework|test|exam/i.test(title) ? 'focus' : 'custom', recurrence: { frequency: 'none', interval: 1, days: [], until: '' }, reminder: Boolean(time), remindedFor: '', source: 'meridian' }); return `Added “${title}” on ${when(date, time)}.`; }
     };
+  }
+  if (tool === 'move_event' || tool === 'delete_event') {
+    const title = clean(args.title);
+    const event = findEvent(title, state, now);
+    if (!event) return refuse(tool, `There’s no event called “${title}” on your calendar.`);
+    if (tool === 'delete_event') return { ...deleteProposal(event), tool };
+    const date = args.date === undefined || args.date === '' ? '' : checkDate(args.date, now);
+    const time = args.time === undefined || args.time === '' ? '' : checkTime(args.time);
+    if (date === null || time === null) return refuse(tool, 'That isn’t a real day and time.');
+    if (!date && !time) return refuse(tool, 'Nothing to change.');
+    const moved = moveProposal(event, [date, time && `at ${time}`].filter(Boolean).join(' '), now, { exact: true });
+    return moved ? { ...moved, tool } : refuse(tool, 'That isn’t a real day and time.');
   }
   if (tool === 'study_plan') {
     // A plan you can edit before saving: each session can be unticked or changed.

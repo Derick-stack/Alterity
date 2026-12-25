@@ -1,7 +1,8 @@
+import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
 import { getState, update } from './store.js';
 import { jointSafe } from './joints.js';
 import { $, confirmDialog, h, toast } from './ui.js';
-import { MUSCLE_GROUPS, WEEKDAYS, equipmentSwaps, parseRoutineText, weeklyPlan } from './workout-plan.js';
+import { MUSCLE_GROUPS, WEEKDAYS, equipmentSwaps, parseRoutineText, weeklyPlan, workoutForDay } from './workout-plan.js';
 
 // The workout coach on the Workouts page. It runs in the browser: it reads pasted routines,
 // answers "what's my workout today?", equips programs into the weekly plan, browses muscle
@@ -105,6 +106,12 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     const entry = plan.find(item => item.day === day);
     const when = day === new Date().getDay() ? 'today' : WEEKDAYS[day];
     if (!activeRoutines().length) return { text: 'You don’t have a plan equipped yet. Paste your routine or equip a program and I’ll schedule it for you.', node: h('div', { class: 'coach-actions' }, actionButton('Paste my plan', startPaste), actionButton('Equip a program', () => reply(programCard()), 'ghost')) };
+    // The same words Meridian uses for this question (workoutForDay), with buttons and the full list here.
+    const shared = workoutForDay(getState().workoutRoutines, day, { nameOf: name });
+    if (shared && entry.type !== 'train') {
+      const next = shared.next;
+      return { text: shared.text, node: next ? h('div', { class: 'coach-actions' }, actionButton(`Preview ${WEEKDAYS[next.day]}`, () => reply(dayCard(next.day)), 'ghost')) : null };
+    }
     if (entry.type !== 'train') {
       const next = [1, 2, 3, 4, 5, 6, 7].map(offset => plan.find(item => item.day === (day + offset) % 7)).find(item => item.type === 'train');
       return {
@@ -115,7 +122,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     const session = entry.sessions[0];
     const list = h('ol', { class: 'coach-exercises' }, sectioned(session.exercises, item => h('li', {}, h('strong', {}, name(item)), h('span', {}, `${prescription(item)} · rest ${restLabel(item.rest)}`))));
     return {
-      text: `${capitalize(when)}: ${entry.sessions.map(item => item.title).join(' + ')}, ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'}.`,
+      text: shared?.text || `${capitalize(when)}: ${entry.sessions.map(item => item.title).join(' + ')}, ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'}.`,
       node: h('div', {}, list, h('div', { class: 'coach-actions' }, actionButton(day === new Date().getDay() ? 'Start this workout' : 'Start it now', () => startRoutine(session.id)), actionButton('Dumbbells only', () => reply(swapCard('dumbbells')), 'ghost'), actionButton('No equipment', () => reply(swapCard('bodyweight')), 'ghost')))
     };
   }
@@ -222,6 +229,8 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
 
   // ---------- Conversation ----------
   function respond(text) {
+    // Before anything else: someone in danger gets real help at once.
+    if (isCrisis(text)) return { text: CRISIS_TEXT, node: h('div', { class: 'nadir-actions' }, ...CRISIS_ACTIONS.map(action => h('a', { class: 'nadir-action', href: action.href }, action.label))) };
     const lower = text.toLowerCase();
     const lines = text.split('\n').filter(line => line.trim());
     if (lines.length >= 2 && (/\d\s*[x×*]\s*\d|\d+\s*sets?\b|\d+\s*reps?\b/i.test(text) || lines.length >= 4)) return importCard(text);
