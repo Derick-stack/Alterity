@@ -9,6 +9,7 @@ import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, stud
 import { parseCommand } from './commands.js';
 import { allowedTools, buildAction, connections, earlierSummary, logAction, relevantFacts, splitReply, styleSuggestion } from './meridian-actions.js';
 import { playCue } from './sounds.js';
+import { TODAY_ONLY, clearDraft, keepDraft } from './drafts.js';
 
 // Meridian works offline from the visitor's own Alterity data. When accounts are configured and the
 // visitor is signed in, it asks the `nadir-coach` Edge Function (Groq, or Claude) instead and falls back to
@@ -723,12 +724,14 @@ export function mountNadir(root) {
   });
   showChips();
   input.addEventListener('input', () => { input.style.height = ''; input.style.height = `${Math.min(input.scrollHeight, 160)}px`; });
+  keepDraft(input, 'chat', { keep: TODAY_ONLY });
   form.addEventListener('submit', event => {
     event.preventDefault();
     const text = input.value;
     if (busy && !text.trim()) { stopReply(); return; }
     input.value = '';
     input.style.height = '';
+    clearDraft('chat');
     void sendMessage(text);
   });
   $('[data-nadir-clear]', root).addEventListener('click', () => {

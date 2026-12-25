@@ -1,6 +1,7 @@
 import { getState, update } from './store.js';
 import { jointSafe } from './joints.js';
 import { $, confirmDialog, h, toast } from './ui.js';
+import { TODAY_ONLY, clearDraft, keepDraft } from './drafts.js';
 import { MUSCLE_GROUPS, WEEKDAYS, equipmentSwaps, parseRoutineText, weeklyPlan } from './workout-plan.js';
 
 // The workout coach on the Workouts page. It runs in the browser: it reads pasted routines,
@@ -296,9 +297,12 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     input.value = '';
     input.rows = 1;
     input.placeholder = 'Ask, or paste your workout plan…';
+    clearDraft('workout-coach');
     ask(text);
   });
-  input.addEventListener('input', () => { input.rows = Math.min(8, Math.max(1, input.value.split('\n').length)); });
+  const fitRows = () => { input.rows = Math.min(8, Math.max(1, input.value.split('\n').length)); };
+  input.addEventListener('input', fitRows);
+  if (keepDraft(input, 'workout-coach', { keep: TODAY_ONLY })) fitRows();
   input.addEventListener('paste', () => window.setTimeout(() => { if (input.value.includes('\n')) { input.rows = 6; $('#coach-hint').textContent = 'Press Send and I’ll organize this into your week.'; } }, 0));
   $('#coach-equipment').addEventListener('change', event => {
     update(state => { state.workoutPrefs.equipment = event.target.value; });

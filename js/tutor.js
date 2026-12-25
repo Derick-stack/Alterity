@@ -11,6 +11,8 @@ import { confirmAiStudy, videoSearch } from './mastery.js';
 import { photoWorkButton } from './study-files.js';
 import { richText } from './rich-text.js';
 import { checkArithmetic } from './calc.js';
+import { clearDraft, keepDraft } from './drafts.js';
+import { clearStudyRun, saveStudyRun } from './in-progress.js';
 
 export const STEPS = ['Cheat sheet', 'Teach', 'Try it', 'Quiz', 'Review'];
 export const MISS_REASONS = [['concept', 'Didn’t get it'], ['careless', 'Careless'], ['misread', 'Misread']];
@@ -182,6 +184,8 @@ export function tutorSection({ root, back }) {
   // Work checker: any problem, your steps (typed or from a photo), checked line by line.
   const problem = h('textarea', { id: 'check-problem', rows: '2', maxlength: '1200', placeholder: 'e.g. Solve 2x + 5 = 17' });
   const work = h('textarea', { id: 'check-work', rows: '5', maxlength: '3000', placeholder: 'Your steps, one per line' });
+  keepDraft(problem, 'check-problem');
+  keepDraft(work, 'check-work');
   const checkForm = h('form', { class: 'tutor-check' },
     h('label', { for: 'check-problem' }, 'Problem'), problem,
     h('label', { for: 'check-work' }, 'Your work'), work,
@@ -240,11 +244,19 @@ export function restNudge(answered, now = new Date()) {
 /**
  * A tutoring session. With reviewOnly, it goes straight to re-quizzing saved missed questions;
  * daily is a ready-made list of questions (Daily 10); teachBack starts with the student explaining;
- * mixed starts at the quiz with questions mixed across several units.
+ * mixed starts at the quiz with questions mixed across several units; resume picks up a lesson you left.
  */
-export function runTutor({ root, back, subject, topic, notes = '', reviewOnly = false, checkOnly = null, daily = null, teachBack = false, mixed = false }) {
+export function runTutor({ root, back, subject, topic, notes = '', reviewOnly = false, checkOnly = null, daily = null, teachBack = false, mixed = false, resume = null }) {
   if (daily) reviewOnly = true;
-  const session = { step: reviewOnly ? 4 : checkOnly ? 2 : mixed ? 3 : teachBack ? 1 : 0, lesson: null, problems: [], problem: 0, quiz: [], index: 0, picked: null, sure: null, answers: [], asked: [], missed: [], stuck: null, run: { right: 0, wrong: 0 }, teachBack };
+  const session = { step: reviewOnly ? 4 : checkOnly ? 2 : mixed ? 3 : teachBack ? 1 : 0, lesson: null, problems: [], problem: 0, quiz: [], index: 0, picked: null, sure: null, answers: [], asked: [], missed: [], stuck: null, run: { right: 0, wrong: 0 }, teachBack, taught: null, ...resume };
+  // Lessons are kept as you go. Reviews and one-off checks are short, and what they save is saved already.
+  const keeps = !reviewOnly && !checkOnly;
+  const remember = () => {
+    if (!keeps || !(session.lesson || session.problems.length || session.quiz.length || session.taught)) return;
+    const place = session.step === 3 && session.quiz.length ? `Quiz, question ${Math.min(session.index + 1, session.quiz.length)} of ${session.quiz.length}` : session.teachBack ? 'Teach it back' : STEPS[session.step];
+    saveStudyRun({ kind: 'tutor', title: `${subject} · ${mixed ? 'mixed quiz' : topic}`, place, data: { setup: { subject, topic, notes, teachBack, mixed }, session } });
+  };
+  const leave = () => { if (keeps) clearStudyRun(); back(); };
   const base = { subject, topic, ...(notes ? { notes } : {}), ...(mixed ? { mixed: true } : {}) };
   const noHints = () => studyPrefs().noHints;
   const confidence = () => studyPrefs().confidence;
@@ -262,12 +274,13 @@ export function runTutor({ root, back, subject, topic, notes = '', reviewOnly = 
 
   const frame = (...children) => {
     const end = h('button', { type: 'button', class: 'ghost small' }, 'End session');
-    end.addEventListener('click', back);
+    end.addEventListener('click', leave);
     const steps = h('ol', { class: 'tutor-steps', 'aria-label': 'Session steps' }, ...STEPS.map((label, index) => h('li', { class: index === session.step ? 'is-current' : index < session.step ? 'is-done' : '', ...(index === session.step ? { 'aria-current': 'step' } : {}) }, label)));
     root.replaceChildren(h('section', { class: 'card tutor-session', 'data-tutor-step': STEPS[session.step] },
       h('div', { class: 'tutor-top' }, h('div', {}, h('p', { class: 'eyebrow' }, daily ? 'Daily 10' : reviewOnly ? 'Review' : checkOnly ? 'Work checker' : mixed ? `${subject} · mixed quiz` : `${subject} · ${topic}`)), end),
       reviewOnly || checkOnly ? null : steps, ...children));
     root.querySelector('.tutor-session')?.scrollIntoView({ block: 'start' });
+    remember();
   };
   const loading = text => frame(h('p', { class: 'tutor-loading', role: 'status' }, text));
   const failed = (error, retry) => {
@@ -289,10 +302,12 @@ export function runTutor({ root, back, subject, topic, notes = '', reviewOnly = 
       loading('Checking your work line by line…');
       const { data, error } = await ask('grade', { ...base, question: checkOnly.question, answer: checkOnly.work });
       if (error) { failed(error, draw); session.problems = []; return; }
+      clearDraft('check-problem');
+      clearDraft('check-work');
       drawGrade(session.problems[0], checkOnly.work, data);
       return;
     }
-    if (session.teachBack) { drawTeachback(); return; }
+    if (session.teachBack) { drawTeachback(session.taught); return; }
     if (session.step === 0 || session.step === 1) {
       if (!session.lesson) {
         loading('Writing your cheat sheet…');
@@ -310,7 +325,7 @@ export function runTutor({ root, back, subject, topic, notes = '', reviewOnly = 
       const next = h('button', {}, 'Try it');
       next.addEventListener('click', () => go(2));
       const explain = h('button', { type: 'button', class: 'ghost', 'data-teach-back': '' }, 'Teach it back');
-      explain.addEventListener('click', () => { session.teachBack = true; draw(); });
+      explain.addEventListener('click', () => { session.teachBack = true; session.taught = null; draw(); });
       prefetch('practice', askPractice);
       frame(h('h2', {}, 'How it works'), table(lesson.teach.map(row => [row.step, row.why]), ['Step', 'Why']),
         lesson.example.problem ? h('div', { class: 'tutor-example' }, h('h3', {}, 'Worked example'), richText(lesson.example.problem, 'p'),
@@ -332,12 +347,14 @@ export function runTutor({ root, back, subject, topic, notes = '', reviewOnly = 
       session.problems = data.problems;
     }
     const problem = session.problems[session.problem];
-    if (!problem) { if (checkOnly) back(); else go(3); return; }
+    if (!problem) { if (checkOnly) leave(); else go(3); return; }
     if (!checkOnly && session.problem === session.problems.length - 1) prefetch('quiz', askRound);
     const hint = h('p', { class: 'tutor-hint', hidden: '' }, h('strong', {}, 'Hint: '), problem.hint || 'Start with what the question gives you.');
     const showHint = h('button', { type: 'button', class: 'ghost' }, 'Show hint');
     showHint.addEventListener('click', () => { hint.hidden = false; showHint.disabled = true; });
     const work = h('textarea', { id: 'tutor-work', rows: '6', maxlength: '3000', placeholder: 'Show your work, one step per line.' });
+    const draft = `work: ${problem.question.slice(0, 80)}`;
+    keepDraft(work, draft);
     const check = h('button', {}, 'Check my work');
     const skip = h('button', { type: 'button', class: 'link-btn' }, session.problem + 1 < session.problems.length ? 'Skip to next problem' : checkOnly ? 'Done' : 'Skip to the quiz');
     skip.addEventListener('click', () => { session.problem += 1; drawPractice(); });
@@ -349,6 +366,7 @@ export function runTutor({ root, back, subject, topic, notes = '', reviewOnly = 
       check.textContent = 'Checking…';
       const { data, error } = await ask('grade', { ...base, question: problem.question, answer: work.value.trim() });
       if (error) { check.disabled = false; check.textContent = 'Check my work'; toast(ERRORS[error] || ERRORS.failed); return; }
+      clearDraft(draft);
       if (!checkOnly && data.verdict !== 'unsure') track(data.verdict === 'correct');
       drawGrade(problem, work.value.trim(), data);
     });
@@ -440,14 +458,14 @@ export function runTutor({ root, back, subject, topic, notes = '', reviewOnly = 
     const review = session.review;
     if (!review.queue.length) {
       const done = h('button', {}, 'Back to Study');
-      done.addEventListener('click', back);
+      done.addEventListener('click', leave);
       frame(h('h2', {}, 'Nothing to review'), h('p', {}, daily ? 'Nothing to practice yet. Make flashcards or take a quiz first.' : reviewOnly ? 'No missed questions saved. Nice.' : 'You didn’t miss anything this session.'), h('div', { class: 'tutor-actions' }, done));
       return;
     }
     if (review.index >= review.queue.length) {
       const result = score(review.answers);
       const done = h('button', {}, 'Back to Study');
-      done.addEventListener('click', back);
+      done.addEventListener('click', leave);
       const left = getState().studyMissed.length;
       const parts = [review.cleared && `${review.cleared} cleared for good`, review.moved && `${review.moved} moved on (back in 3 or 7 days)`, review.reset && `${review.reset} ${daily ? 'saved for' : 'start over'} tomorrow`].filter(Boolean);
       frame(h('h2', {}, `Review: ${result.right} of ${result.total}`), scoreBar(result.percent, `${result.percent}% right`),
@@ -538,11 +556,13 @@ export function runTutor({ root, back, subject, topic, notes = '', reviewOnly = 
   // then asks one follow-up on the weakest point (answered and checked right here).
   function drawTeachback(result = null) {
     const done = h('button', { type: 'button', class: result ? 'ghost' : 'link-btn' }, session.lesson ? 'Back to the lesson' : 'Teach me this topic');
-    done.addEventListener('click', () => { session.teachBack = false; go(session.lesson ? 1 : 0); });
+    done.addEventListener('click', () => { session.teachBack = false; session.taught = null; go(session.lesson ? 1 : 0); });
     const onward = h('button', { type: 'button' }, 'Practice problems');
-    onward.addEventListener('click', () => { session.teachBack = false; go(2); });
+    onward.addEventListener('click', () => { session.teachBack = false; session.taught = null; go(2); });
     if (!result) {
       const box = h('textarea', { id: 'teachback-text', rows: '7', maxlength: '3000', placeholder: 'Explain it like you’re teaching a friend: what it is, why it works, and an example.' });
+      const draft = `explain: ${subject} ${topic}`.slice(0, 90);
+      keepDraft(box, draft);
       const send = h('button', {}, 'Check my explanation');
       const form = h('form', { class: 'tutor-work' }, h('label', { for: 'teachback-text' }, `Explain ${topic} in your own words`), box, h('div', { class: 'tutor-actions' }, send, done));
       form.addEventListener('submit', async event => {
@@ -553,6 +573,8 @@ export function runTutor({ root, back, subject, topic, notes = '', reviewOnly = 
         const { data, error } = await ask('teachback', { ...base, explanation: box.value.trim() });
         if (error) { send.disabled = false; send.textContent = 'Check my explanation'; toast(ERRORS[error] || ERRORS.failed); return; }
         session.explained = box.value.trim();
+        session.taught = data;
+        clearDraft(draft);
         drawTeachback(data);
       });
       frame(h('h2', {}, 'Teach it back'), h('p', {}, 'No hints, no corrections until you finish. Then you’ll see what you got right, what was off, and what you left out.'), form);
@@ -572,6 +594,7 @@ export function runTutor({ root, back, subject, topic, notes = '', reviewOnly = 
       session.problems = [{ question: result.followup, hint: '' }];
       session.problem = 0;
       session.teachBack = false;
+      session.taught = null;
       session.step = 2;
       drawGrade(session.problems[0], answer.value.trim(), data);
     });

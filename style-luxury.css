@@ -2418,3 +2418,7 @@ fieldset.wizard-three{border:0;padding:0;margin:.4rem 0 0}
 .arrived{outline:2px solid var(--gold);outline-offset:4px;border-radius:12px;transition:outline-color .5s}
 .planner-field[hidden]{display:none}
 .build-options+.planner-field{margin-top:.6rem;max-width:18rem}
+/* Continue where you left off (Study) */
+.study-continue{display:flex;flex-wrap:wrap;gap:.8rem 1.2rem;align-items:center;justify-content:space-between;border-color:var(--gold)}
+.study-continue h2{margin:0 0 .2rem;font-size:1.15rem}
+.study-continue p{margin:0;color:var(--muted)}

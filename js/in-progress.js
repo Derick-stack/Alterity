@@ -1,9 +1,9 @@
-// What you've started and not finished: the focus timer and a guided workout. Both are saved in this
-// browser as they go, so opening another page, a reload, or the phone closing the app never loses them.
+// What you've started and not finished: the focus timer, a guided workout, and a practice test or tutor
+// lesson. All are saved in this browser as they go, so opening another page, a reload, or the phone closing the app never loses them.
 // They belong to this device and aren't synced; the finished session is what goes to your account.
 import { RUN_KEYS, finishFocusSession, getDayKey, getState } from './store.js';
 
-const { focus: FOCUS_KEY, workout: WORKOUT_KEY } = RUN_KEYS;
+const { focus: FOCUS_KEY, workout: WORKOUT_KEY, study: STUDY_KEY } = RUN_KEYS;
 const drop = key => { try { localStorage.removeItem(key); } catch { /* storage blocked: nothing was saved either */ } };
 const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full: it still runs on this page */ } };
 function read(key) {
@@ -110,3 +110,25 @@ export function resumedWorkout(run, now = Date.now()) {
   return gap > LONG_GAP ? { ...run, awayMs: run.awayMs + gap } : run;
 }
 export const trainingSeconds = (run, finishedAt) => Math.max(1, Math.round((finishedAt - run.startedAt - (run.awayMs || 0)) / 1000));
+
+// ---------- Practice tests and tutor lessons ----------
+// { kind, title, place, at, data }: one at a time, the latest, for a week.
+//   'test': a saved mastery test { testId, round, index, … } · 'quiz': a quick test from your cards · 'tutor': { setup, session }
+const WEEK = 7 * 864e5;
+const isList = value => Array.isArray(value) && value.length > 0;
+const USABLE = {
+  test: data => isList(data.round) && data.round.every(id => getState().studyTests.find(test => test.id === data.testId)?.questions.some(question => question.id === id)) && data.round.includes(data.round[data.index]),
+  quiz: data => isList(data.questions) && data.questions.every(item => item?.card && typeof item.card.front === 'string' && isList(item.choices)) && Boolean(data.questions[data.index]) && Array.isArray(data.missed),
+  tutor: data => typeof data.setup?.subject === 'string' && typeof data.setup.topic === 'string' && whole(data.session?.step, 0, 4) !== null
+};
+/** The test or lesson you left partway, or null (nothing, over a week old, or damaged). */
+export function readStudyRun(now = Date.now()) {
+  const run = read(STUDY_KEY);
+  if (!run) return null;
+  let usable = false;
+  try { usable = now - Number(run.at) < WEEK && Boolean(run.data && USABLE[run.kind]?.(run.data)); } catch { /* damaged: dropped below */ }
+  if (!usable) { drop(STUDY_KEY); return null; }
+  return { kind: run.kind, title: text(run.title, 160), place: text(run.place, 80), data: run.data };
+}
+export const saveStudyRun = (run, now = Date.now()) => write(STUDY_KEY, { ...run, at: now });
+export const clearStudyRun = () => drop(STUDY_KEY);

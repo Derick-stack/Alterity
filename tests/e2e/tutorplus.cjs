@@ -103,6 +103,38 @@ async function pick(page, right) {
   ok(errors.length === 0, 'no errors (lesson)', errors.join('|'));
   await ctx.close();
 
+  // ---- Leaving mid-lesson: it's still there, without asking the AI again ----
+  ({ ctx, page, calls, errors } = await setup(browser));
+  await study(page);
+  await page.selectOption('#tutor-class', 'Chem');
+  await page.fill('#tutor-topic', 'Moles');
+  await page.click('#tutor button:has-text("Start session")');
+  await page.waitForSelector('.tutor-table');
+  await page.click('button:has-text("Teach me")'); await page.waitForTimeout(150);
+  await study(page);
+  const again = page.locator('[data-continue]');
+  ok(await again.count() === 1 && /Moles/.test(await again.innerText()) && /Teach/.test(await again.innerText()), 'a lesson you left can be continued', await again.count() ? await again.innerText() : 'nothing');
+  const written = calls.filter(call => call.step === 'lesson').length;
+  await again.getByRole('button', { name: 'Continue' }).click(); await page.waitForTimeout(400);
+  ok(await page.locator('[data-tutor-step="Teach"]').count() === 1 && /Find the molar mass/.test(await page.locator('.tutor-session').innerText()) && calls.filter(call => call.step === 'lesson').length === written, 'at the same step, without writing it again', await page.locator('.tutor-session').innerText());
+  await page.click('button:has-text("Try it")'); await page.waitForSelector('#tutor-work');
+  await page.fill('#tutor-work', '9 / 18 = 0.5');
+  await study(page);
+  await again.getByRole('button', { name: 'Continue' }).click(); await page.waitForSelector('#tutor-work');
+  ok(await page.inputValue('#tutor-work') === '9 / 18 = 0.5', 'your half-written work is still there', await page.inputValue('#tutor-work'));
+  await page.click('button:has-text("Skip to the quiz")'); await page.waitForSelector('.tutor-question');
+  await pick(page, true); await page.waitForTimeout(150);
+  await page.click('button:has-text("Next")'); await page.waitForTimeout(150);
+  const asked = await page.locator('.tutor-question').innerText();
+  await study(page);
+  ok(/question 2 of 2/i.test(await again.innerText()), 'and so is the quiz', await again.innerText());
+  await again.getByRole('button', { name: 'Continue' }).click(); await page.waitForSelector('.tutor-question');
+  ok(await page.locator('.tutor-question').innerText() === asked, 'on the question you were on', await page.locator('.tutor-question').innerText());
+  await page.click('button:has-text("End session")'); await page.waitForTimeout(200);
+  ok(!(await again.count()), '“End session” ends it');
+  ok(errors.length === 0, 'no errors (continuing)', errors.join('|'));
+  await ctx.close();
+
   // ---- Confidence check, mistake labels, adapting ----
   ({ ctx, page, calls, errors } = await setup(browser));
   await study(page);
