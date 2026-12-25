@@ -165,7 +165,7 @@ fieldset.wizard-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr
 .routine-layout{display:grid;grid-template-columns:minmax(200px,.65fr) minmax(0,1.35fr);gap:1.2rem;align-items:start}
 .routine-picker{position:sticky;top:6rem;display:grid;gap:.5rem;padding:1rem;border:1px solid var(--line);border-radius:12px;background:var(--card)}
 .routine-form{min-width:0}
-.routine-form>label,.post-form>label{margin:.55rem 0 .2rem}
+.routine-form>label{margin:.55rem 0 .2rem}
 .weekday-picker{display:flex;flex-wrap:wrap;gap:.35rem;border:1px solid var(--line);border-radius:10px;padding:.65rem;margin:1rem 0}
 .weekday-picker legend{padding:0 .3rem;color:var(--muted)}
 .weekday-picker .choice{min-width:4rem;justify-content:center}
@@ -204,14 +204,8 @@ fieldset.wizard-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr
 .history-layout h3{margin:.5rem 0;color:var(--gold)}
 .volume-list{list-style:none;padding:0}
 .volume-list li{display:grid;grid-template-columns:minmax(75px,.5fr) minmax(70px,1fr) auto;align-items:center;gap:.5rem;padding:.4rem 0;border-bottom:1px solid var(--line)}
-.post-form{max-width:850px}
 .post-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7rem;margin:.8rem 0}
-.post-photo-preview img,.workout-post img{display:block;width:min(100%,320px);height:auto;max-height:320px;object-fit:contain;border-radius:10px;margin:.6rem 0}
-.post-history{list-style:none;padding:0;display:grid;gap:.8rem;margin-top:1rem}
-.workout-post{display:grid;gap:.45rem;padding:1rem;border:1px solid var(--line);border-radius:12px;background:var(--card);overflow-wrap:anywhere}
-.workout-post>div{display:flex;justify-content:space-between;gap:.75rem;color:var(--muted);flex-wrap:wrap}
-.workout-post ul{padding-left:1.2rem}
-.workout-post button{justify-self:start}
+.post-photo-preview img,.journal-items img{display:block;width:min(100%,320px);height:auto;max-height:320px;object-fit:contain;border-radius:10px;margin:.6rem 0}
 .empty{color:var(--muted)}
 @media(max-width:760px){
 	.routine-layout{grid-template-columns:minmax(0,1fr)}
@@ -2140,11 +2134,11 @@ html.touring .dock,html.touring .plus-menu{visibility:hidden}
 .search-results a:has(.search-snippet) small{grid-row:1;grid-column:2}
 .search-snippet{grid-column:1/-1;font-style:normal;font-weight:400;font-size:.85rem;color:var(--muted);line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 /* Private mode: personal writing is blurred until tapped. */
-html.private-mode :is([data-nadir-log],#prayer-entry-list,#prayer-request-list,#gratitude-list,#reading-reflection,#devotional-note,#note-list,.note-editor,.future-letters,#future-letter,.shared-prayers,.memory-list):not([data-private-peek]){filter:blur(9px) saturate(.6);cursor:pointer;user-select:none;transition:filter var(--t-med,.25s)}
-html.private-mode :is([data-nadir-log],#note-list,.note-editor,#gratitude-list,#prayer-entry-list):not([data-private-peek])>*{pointer-events:none}
+html.private-mode :is([data-nadir-log],#journal-list,#journal-text,#prayer-request-list,#reading-reflection,#devotional-note,#note-list,.note-editor,.future-letters,#future-letter,.shared-prayers,.memory-list):not([data-private-peek]){filter:blur(9px) saturate(.6);cursor:pointer;user-select:none;transition:filter var(--t-med,.25s)}
+html.private-mode :is([data-nadir-log],#note-list,.note-editor,#journal-list):not([data-private-peek])>*{pointer-events:none}
 html.private-mode #site-header::after{content:'◐ Private';position:absolute;right:.75rem;bottom:-1.4rem;font-size:.72rem;color:var(--muted);letter-spacing:.04em}
 .drawer-private[aria-pressed=true]{color:var(--gold)}
-@media (forced-colors:active){html.private-mode :is([data-nadir-log],#note-list,.note-editor,#gratitude-list,#prayer-entry-list,#prayer-request-list):not([data-private-peek]){filter:none;opacity:0}}
+@media (forced-colors:active){html.private-mode :is([data-nadir-log],#note-list,.note-editor,#journal-list,#prayer-request-list):not([data-private-peek]){filter:none;opacity:0}}
 /* Home: greeting line, memories, pinned cards. */
 .greet-line{margin:.35rem 0 0;color:var(--muted);font-size:1rem;max-width:36rem}
 .memory-card{border-color:color-mix(in srgb,var(--gold) 45%,var(--line));background:linear-gradient(135deg,color-mix(in srgb,var(--gold) 10%,transparent),transparent 70%)}
@@ -2401,3 +2395,22 @@ fieldset.wizard-three{border:0;padding:0;margin:.4rem 0 0}
 	.ring-wrap{width:max(140px,calc(100svh - 392px))}
 	.timer-card{gap:.55rem;padding-top:.7rem}
 }
+/* ---- Journal ---- */
+.journal-write{margin-bottom:1.5rem}
+.journal-kinds{display:grid;grid-template-columns:repeat(4,max-content);gap:.45rem;margin:0 0 .85rem;padding:0;border:0}
+.journal-kinds .option{justify-content:center;border:1px solid var(--line)}
+@media(max-width:560px){.journal-kinds{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.journal-prompt{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.25rem .75rem;margin:0 0 .4rem}
+.journal-prompt label{color:var(--text);font-weight:600}
+#journal-text{width:100%;min-height:7rem}
+.journal-day{margin-bottom:1.25rem}
+.journal-day h3{margin:0 0 .5rem;color:var(--gold2);font-size:1rem}
+.journal-items{list-style:none;margin:0;padding:0;display:grid;gap:.6rem}
+.journal-items>li{position:relative;padding:.75rem 3rem .75rem .9rem;border:1px solid var(--line);border-radius:14px;background:var(--card);overflow-wrap:anywhere}
+.journal-items p{margin:.15rem 0 0}
+.journal-items .journal-kind{margin:0;color:var(--muted);font-size:.8rem;font-weight:600}
+.journal-items .x{position:absolute;top:.35rem;right:.35rem;margin:0}
+.journal-exercises{margin:.3rem 0 .5rem;padding-left:1.2rem}
+.journal-read .section-heading select{margin:0;min-height:44px}
+.card-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.card-actions .btn{margin:0}

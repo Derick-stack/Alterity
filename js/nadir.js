@@ -96,7 +96,7 @@ export function buildContext(state = getState(), now = new Date()) {
     plannedWorkoutDays: state.workoutDays,
     habitsDone: dueToday.filter(isDone).map(habit => habit.title),
     habitsLeft: dueToday.filter(habit => !isDone(habit)).map(habit => habit.title),
-    fullDays: threeStreak(state, now),
+    fullDays: state.appPrefs.grace ? 0 : threeStreak(state, now), // Grace mode: no counting here either
     workoutsThisWeek: weekWorkouts.length,
     workoutMinutesThisWeek: weekWorkouts.reduce((sum, workout) => sum + workout.minutes, 0),
     daysSinceWorkout: lastWorkout ? Math.round((parseHabitDate(today) - parseHabitDate(lastWorkout.date)) / 864e5) : null,

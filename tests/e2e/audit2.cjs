@@ -5,7 +5,7 @@ let fails = 0; const ok = (c, m, x = '') => { console.log((c ? 'PASS ' : 'FAIL '
 const B = 'http://localhost:8765/';
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext({ reducedMotion: 'reduce' });
-  await ctx.addInitScript(() => { if (!localStorage.getItem('lassitude')) { localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 } })); localStorage.setItem('lassitude-nadir-welcomed', '1'); } });
+  await ctx.addInitScript(() => { if (!localStorage.getItem('lassitude')) { const day = back => { const d = new Date(); d.setDate(d.getDate() - back); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }; const full = { faith: true, fitness: true, focus: true }; localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, dailyChecks: { [day(1)]: full, [day(2)]: full, [day(3)]: full } })); localStorage.setItem('lassitude-nadir-welcomed', '1'); } });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errs.push(e.message); }); // Chromium cancelling its own page transition under load isn't a site error
 
   await p.goto(B + 'index.html', { waitUntil: 'networkidle' });
@@ -14,8 +14,8 @@ const B = 'http://localhost:8765/';
   await p.keyboard.press('Enter');
   ok(await p.evaluate(() => document.activeElement?.id === 'main'), 'skip link moves focus to main');
   ok(/not a pastor, counselor or doctor/.test(await p.textContent('.ai-notice')), 'Meridian shows the AI notice');
-  const shown = () => p.evaluate(() => getComputedStyle(document.querySelector('[data-grace-hide]')).display !== 'none');
-  ok(await shown(), 'streak not hidden before grace mode');
+  const foot = () => p.innerText('[data-today-foot]');
+  ok(/Full-day streak: 3/.test(await foot()), 'streak not hidden before grace mode', await foot());
 
   // Settings: grace mode, Bible translation, family controls with a PIN
   await p.goto(B + 'settings.html', { waitUntil: 'networkidle' });
@@ -47,7 +47,10 @@ const B = 'http://localhost:8765/';
   ok(prefs.noAI && prefs.noSocial && /^[0-9a-f]{64}$/.test(prefs.familyPin) && prefs.familyPin !== '2468', 'locks saved, PIN stored only as a hash');
 
   await p.goto(B + 'index.html', { waitUntil: 'networkidle' });
-  ok(!(await shown()), 'grace mode hides the streak on Today');
+  ok(!/streak|in a row|\d+ full/i.test(await foot()) && /3 to go/.test(await foot()), 'grace mode hides the streak on Today', await foot());
+  await p.goto(B + 'progress.html', { waitUntil: 'networkidle' });
+  ok(!(await p.isVisible('[data-streak-tile]')) && await p.isVisible('[data-stat=active]'), 'and on Progress');
+  await p.goto(B + 'index.html', { waitUntil: 'networkidle' });
   ok(/Family controls/.test(await p.textContent('[data-nadir-note]')), 'Meridian says AI is off by family controls');
   ok(/Family controls/.test(await p.textContent('#partners')) && await p.isHidden('#groups'), 'partners and groups are off');
   await p.goto(B + 'faith.html', { waitUntil: 'networkidle' });
@@ -63,7 +66,7 @@ const B = 'http://localhost:8765/';
 
   // No sideways scroll at 320px
   await p.setViewportSize({ width: 320, height: 640 });
-  for (const page of ['index', 'habits', 'calendar', 'workouts', 'faith', 'focus', 'progress', 'settings', 'future', 'login']) {
+  for (const page of ['index', 'habits', 'calendar', 'workouts', 'faith', 'focus', 'progress', 'journal', 'settings', 'future', 'login']) {
     await p.goto(B + page + '.html', { waitUntil: 'networkidle' });
     const wide = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     ok(wide <= 1, `${page}: no sideways scroll at 320px`, `${wide}px too wide`);

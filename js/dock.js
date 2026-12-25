@@ -12,7 +12,7 @@ const page = href => href.split('#')[0];
 // Long-press a tab for these.
 export const SHORTCUTS = {
   'index.html': [['Your habits', 'index.html#quick-habits'], ['Ask the Meridian coach', 'index.html#nadir'], ['Today’s devotional', 'index.html#devotional']],
-  'faith.html': [['Today’s reading', 'faith.html#bible-plan'], ['Write a prayer', 'faith.html#prayer-entry-form'], ['Gratitude', 'faith.html#gratitude-form']],
+  'faith.html': [['Today’s reading', 'faith.html#bible-plan'], ['Write a prayer', 'journal.html#prayer'], ['Gratitude', 'journal.html#gratitude']],
   'workouts.html': [['This week’s plan', 'workouts.html#plan'], ['Ask the coach', 'workouts.html#coach'], ['Exercise library', 'workouts.html#exercise-library-section']],
   'focus.html': [['Start a focus timer', 'focus.html#timer'], ['Notes', 'focus.html#notes'], ['Study', 'focus.html#study']],
   'focus.html#study': [['Study and flashcards', 'focus.html#study'], ['Notes', 'focus.html#notes'], ['Start a focus timer', 'focus.html#timer']]
@@ -67,9 +67,9 @@ export function searchIndex(state, pages) {
   add(state.studyMemory, 'Meridian remembers', 'settings.html#meridian-mentor', fact => fact.text);
   // Reflections are private: they only show in search on this device, and Private mode hides them.
   if (!state.appPrefs?.privateMode) {
-    body(state.journal, 'Reflection', 'faith.html', entry => `${entry.type === 'devotional' ? 'Devotional reflection' : 'Reflection'} · ${entry.date || ''}`, entry => entry.text);
-    body(state.gratitude, 'Gratitude', 'faith.html', entry => `Gratitude · ${entry.date || ''}`, entry => entry.text);
-    body(state.prayerEntries, 'Prayer', 'faith.html', entry => `Prayer · ${entry.date || ''}`, entry => entry.text || entry.note);
+    body(state.journal, 'Reflection', 'journal.html', entry => `${entry.type === 'devotional' ? 'Devotional reflection' : 'Reflection'} · ${entry.date || ''}`, entry => entry.text);
+    body(state.gratitude, 'Gratitude', 'journal.html', entry => `Gratitude · ${entry.date || ''}`, entry => entry.text);
+    body(state.prayerEntries, 'Prayer', 'journal.html', entry => `Prayer · ${entry.date || ''}`, entry => entry.text || entry.note);
   }
   return items;
 }

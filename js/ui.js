@@ -43,6 +43,7 @@ const iconPaths = {
   focus: 'M12 8v4l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   progress: 'M4 19V5m0 14h17M8 15l3-4 3 2 5-7',
   future: 'M12 3v18m-9-9h18M5.6 5.6l12.8 12.8m0-12.8L5.6 18.4',
+  journal: 'M7 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 0v18M12 8h4m-4 4h4',
   settings: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0-5v2m0 14v2m9-9h-2M5 12H3m15.36-6.36-1.42 1.42M7.06 16.94l-1.42 1.42m12.72 0-1.42-1.42M7.06 7.06 5.64 5.64',
   calendar: 'M8 3v4m8-4v4M4 9h16M5 5h14a1 1 0 0 1 1 1v13H4V6a1 1 0 0 1 1-1Zm2 8h3m2 0h3m-8 4h3',
   workouts: 'M6 8v8m12-8v8M3 10v4m18-4v4M6 12h12M6 6v12m12-12v12',
@@ -147,7 +148,7 @@ export function mountShell() {
     ['habits.html', 'Habits', 'habits'], ['faith.html', 'Faith', 'faith'], ['calendar.html', 'Calendar', 'calendar']
   ];
   const secondaryItems = [
-    ['progress.html', 'Progress', 'progress'], ['future.html', 'Goals', 'future'],
+    ['journal.html', 'Journal', 'journal'], ['progress.html', 'Progress', 'progress'], ['future.html', 'Goals', 'future'],
     ['start.html', 'Start here', 'start'], ['settings.html', 'Settings', 'settings']
   ];
   const current = location.pathname.split('/').pop() || 'index.html';

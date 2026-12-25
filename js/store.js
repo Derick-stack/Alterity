@@ -712,8 +712,9 @@ export function completeChallenge() {
   return true;
 }
 
-// A focus timer or workout in progress (js/in-progress.js) is saved apart from the rest, but erased with it.
-export const RUN_KEYS = { focus: 'alterity-focus-run', workout: 'alterity-workout-run' };
+// What's unfinished on this device (a focus timer or workout in js/in-progress.js, half-written words in
+// js/drafts.js) is saved apart from the rest, but erased with it.
+export const RUN_KEYS = { focus: 'alterity-focus-run', workout: 'alterity-workout-run', drafts: 'alterity-drafts' };
 
 export function clearData() {
   const previous = clone(state);

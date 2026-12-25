@@ -80,7 +80,7 @@ const SIZES = [['a phone in Safari', 390, 664], ['a small phone in Safari', 375,
   for (const width of [360, 390, 430]) {
     const { ctx, page } = await open(width, 800);
     const broken = [];
-    for (const path of ['index', 'focus', 'habits', 'workouts', 'faith', 'calendar', 'progress', 'future', 'start', 'settings', 'login', 'privacy', 'terms']) {
+    for (const path of ['index', 'focus', 'habits', 'workouts', 'faith', 'calendar', 'progress', 'journal', 'future', 'start', 'settings', 'login', 'privacy', 'terms']) {
       await go(page, `${path}.html`);
       if (path === 'index') await page.evaluate(() => { document.querySelector('#more-today').open = true; });
       broken.push(...await page.evaluate(name => {

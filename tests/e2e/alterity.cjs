@@ -100,8 +100,9 @@ const key = (o = 0) => { const d = new Date(); d.setDate(d.getDate() - o); retur
   ok(await p.isVisible('#active-workout'), 'empty-state action starts a workout');
   await p.goto(B + 'faith.html', { waitUntil: 'networkidle' });
   ok(await p.locator('[data-tour=prayer-requests]').evaluate(s => s.hasAttribute('data-folded')), 'faith requests folded (heading created)');
-  await p.click('[data-tour=gratitude] .empty-go');
-  ok(await p.evaluate(() => document.activeElement?.id) === 'gratitude-entry', 'gratitude empty state focuses the input');
+  await p.goto(B + 'journal.html', { waitUntil: 'networkidle' });
+  await p.click('#journal-list .empty-go');
+  ok(await p.evaluate(() => document.activeElement?.id) === 'journal-text', 'the empty journal’s button goes to the writing box');
   ok(errs.length === 0, 'no errors on folds', errs.join('|'));
   await ctx.close();
 

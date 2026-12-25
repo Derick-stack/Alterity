@@ -83,7 +83,8 @@ const key = off => { const d = new Date(); d.setDate(d.getDate() - off); return 
   await page.goto(B + 'progress.html'); await page.waitForTimeout(400);
   await page.fill('#prayerIn', '7'); await page.click('#prayerForm button'); await page.waitForTimeout(150);
   ok('Toast: prayer minutes confirmed', /7 prayer minutes logged/.test(await lastToast()) && await page.$('.toast-success'), await lastToast());
-  await page.fill('#journalIn', 'Grateful today'); await page.press('#journalIn', 'Control+Enter'); await page.waitForTimeout(150);
+  await page.goto(B + 'journal.html'); await page.waitForTimeout(400);
+  await page.fill('#journal-text', 'Grateful today'); await page.press('#journal-text', 'Control+Enter'); await page.waitForTimeout(150);
   ok('Journal: Ctrl+Enter saves', (await state()).journal?.[0]?.text === 'Grateful today');
   ok('Journal: shortcut hint shown', (await page.$$('.key-hint')).length > 0);
 

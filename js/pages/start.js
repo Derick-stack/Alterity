@@ -6,7 +6,7 @@ export function initStart() {
     ['habitAdded', 'Add a habit', 'habits.html'],
     ['focusSession', 'Finish a focus session', 'focus.html'],
     ['workoutLogged', 'Log a workout', 'index.html#workout'],
-    ['journalWritten', 'Write a reflection', 'progress.html'],
+    ['journalWritten', 'Write a reflection', 'journal.html'],
     ['calendarEvent', 'Add a calendar event', '#calendarEventForm'],
     ['devotionalRead', 'Read today’s devotional', 'index.html#devotional']
   ];

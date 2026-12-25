@@ -64,8 +64,6 @@ export function initWorkouts() {
   let activeRun = null;
   let restTimer = null;
   let restEndsAt = 0;
-  let photoData = '';
-  const PHOTO_BUDGET = 2_500_000;
   let muscleGroup = '';
   const routineSelect = $('#routine-select');
   const libraryList = $('#exercise-library');
@@ -79,7 +77,6 @@ export function initWorkouts() {
   renderPrograms();
   renderRoutineSelect();
   renderHistory();
-  renderPosts();
   if (getState().workoutRoutines.length) {
     draft = getState().workoutRoutines[0];
     routineSelect.value = draft.id;
@@ -108,8 +105,6 @@ export function initWorkouts() {
   $('#start-workout').addEventListener('click', startWorkout);
   // Hold to end: no pop-up, and a stray tap mid-set can't end the workout.
   holdToConfirm($('#cancel-workout'), endWorkout, { label: 'Hold to end the workout' });
-  $('#post-form').addEventListener('submit', savePost);
-  $('#post-photo').addEventListener('change', loadPhoto);
 
   async function loadLibrary() {
     try {
@@ -613,7 +608,6 @@ export function initWorkouts() {
     $('#active-workout').hidden = true;
     stopMusic($('#active-workout'));
     renderHistory();
-    renderPosts();
     const habit = announceWorkout(done < planned ? 'Workout saved.' : 'Workout complete.', session.date);
     renderSummary(session, { done, planned, habit });
   }
@@ -628,12 +622,10 @@ export function initWorkouts() {
     if (habit) clearHabitLog(habit.id, session.date);
     $('#session-summary').hidden = true;
     renderHistory();
-    renderPosts();
     toast('Workout deleted.', { actionLabel: 'Undo', duration: 6000, onAction: () => {
       update(state => { state.workoutSessions.unshift(session); if (log) state.workoutLogs.unshift(log); });
       if (habit) completeWorkoutHabit(session.date);
       renderHistory();
-      renderPosts();
     } });
   }
 
@@ -642,7 +634,7 @@ export function initWorkouts() {
     summary.hidden = false;
     summary.className = 'workout-section session-summary';
     const early = done < planned;
-    summary.replaceChildren(h('h2', {}, early ? 'Workout saved' : 'Workout complete'), early ? h('p', {}, `You did ${done} of ${planned} sets.`) : '', h('p', { 'data-workout-time': '' }, `${exactTime(session.durationSeconds)} · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'} · ${session.volume ? `${formatVolume(session.volume)} total volume` : `${totalReps(session)} total reps (bodyweight)`}`), h('p', {}, session.prs.length ? `New personal best: ${session.prs.join(', ')}` : 'No new best set today. Consistency counts.'), h('div', { class: 'coach-actions' }, h('button', { type: 'button', class: 'ghost', 'data-close-summary': '' }, 'Dismiss'), h('button', { type: 'button', class: 'ghost', 'data-delete-session': '' }, 'Delete this workout')));
+    summary.replaceChildren(h('h2', {}, early ? 'Workout saved' : 'Workout complete'), early ? h('p', {}, `You did ${done} of ${planned} sets.`) : '', h('p', { 'data-workout-time': '' }, `${exactTime(session.durationSeconds)} · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'} · ${session.volume ? `${formatVolume(session.volume)} total volume` : `${totalReps(session)} total reps (bodyweight)`}`), h('p', {}, session.prs.length ? `New personal best: ${session.prs.join(', ')}` : 'No new best set today. Consistency counts.'), h('div', { class: 'coach-actions' }, h('a', { class: 'btn', href: 'journal.html#workout' }, 'Add a note or photo'), h('button', { type: 'button', class: 'ghost', 'data-close-summary': '' }, 'Dismiss'), h('button', { type: 'button', class: 'ghost', 'data-delete-session': '' }, 'Delete this workout')));
     summary.querySelector('[data-close-summary]').addEventListener('click', () => { summary.hidden = true; });
     summary.querySelector('[data-delete-session]').addEventListener('click', () => deleteSession(session, habit));
     summary.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -681,138 +673,6 @@ export function initWorkouts() {
     records.replaceChildren();
     if (!bests.size) records.append(h('li', { class: 'empty' }, 'Personal bests appear after you log sets: heaviest weight, or most reps and longest holds for bodyweight moves.'));
     [...bests.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10).forEach(record => records.append(h('li', {}, h('span', {}, record.name), h('span', {}, describeBest(record.set)))));
-  }
-
-  function latestPostExercises() {
-    const todaySession = getState().workoutSessions.find(session => session.date === getDayKey());
-    const options = $('#post-exercise-options');
-    if (!options) return;
-    options.replaceChildren(h('legend', {}, 'Exercises from today’s session'));
-    const items = todaySession?.exercises || [];
-    if (!items.length) options.append(h('p', { class: 'field-note' }, 'Finish a workout today to attach its exercise list.'));
-    items.forEach(exercise => options.append(h('label', { class: 'choice' }, h('input', { type: 'checkbox', name: 'post-exercise', value: exercise.id, checked: true }), h('span', {}, exercise.name))));
-  }
-
-  async function loadPhoto(event) {
-    const file = event.target.files?.[0];
-    photoData = '';
-    const preview = $('#post-photo-preview');
-    preview.replaceChildren();
-    if (!file) return;
-    // Only plain bitmaps: SVG can carry script. Redrawing on a canvas below also drops EXIF data such as GPS location.
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
-      $('#post-status').textContent = 'Choose a JPEG, PNG or WebP image under 8 MB.';
-      event.target.value = '';
-      return;
-    }
-    try {
-      const image = await createImageBitmap(file);
-      const scale = Math.min(1, 800 / Math.max(image.width, image.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(image.width * scale);
-      canvas.height = Math.round(image.height * scale);
-      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-      photoData = canvas.toDataURL('image/jpeg', 0.72);
-      if (photoData.length > 700000) throw new Error('Photo too large after compression.');
-      preview.append(h('img', { src: photoData, alt: 'Selected workout photo preview' }));
-      $('#post-status').textContent = 'Photo ready. It will stay in this browser with the private post.';
-    } catch {
-      photoData = '';
-      $('#post-status').textContent = 'That photo could not be prepared. Try a smaller image.';
-    }
-  }
-
-  function savePost(event) {
-    event.preventDefault();
-    const text = $('#post-text').value.trim();
-    const selectedIds = $$('input[name="post-exercise"]:checked').map(input => input.value);
-    const todaySession = getState().workoutSessions.find(session => session.date === getDayKey());
-    const exercises = (todaySession?.exercises || []).filter(exercise => selectedIds.includes(exercise.id)).map(exercise => ({ id: exercise.id, name: exercise.name, sets: exercise.sets }));
-    if (!text && !exercises.length && !photoData) { $('#post-status').textContent = 'Add a note, select a session exercise, or attach a photo.'; return; }
-    // Browser storage holds about 5 MB for the whole app, so photos share a fixed budget.
-    const photoBytes = getState().workoutPosts.reduce((sum, item) => sum + (item.photo?.length || 0), 0);
-    if (photoData && photoBytes + photoData.length > PHOTO_BUDGET) {
-      $('#post-status').textContent = 'Photo storage is full. Delete an older post with a photo, or save this one without the photo.';
-      return;
-    }
-    const post = { id: `post-${crypto.randomUUID()}`, date: getDayKey(), text, mood: $('#post-mood').value, energy: Number($('#post-energy').value), exercises, photo: photoData, private: true };
-    if (!update(state => state.workoutPosts.unshift(post))) {
-      update(state => { state.workoutPosts = state.workoutPosts.filter(item => item.id !== post.id); });
-      $('#post-status').textContent = 'This browser’s storage is full, so the post was not saved. Export a backup and delete older photos or data, then try again.';
-      return;
-    }
-    $('#post-text').value = '';
-    $('#post-photo').value = '';
-    photoData = '';
-    $('#post-photo-preview').replaceChildren();
-    $('#post-status').textContent = 'Saved privately on this device.';
-    toast('Private workout post saved.');
-    renderPosts();
-  }
-
-  function renderPosts() {
-    latestPostExercises();
-    const list = $('#post-history');
-    if (!list) return;
-    list.replaceChildren();
-    const posts = getState().workoutPosts;
-    if (!posts.length) list.append(emptyState('li', 'Jot down how today’s training felt. Notes stay private.', 'Write a note', '#post-text'));
-    posts.slice(0, 20).forEach(post => {
-      const article = h('li', { class: 'workout-post' }, h('div', {}, h('strong', {}, `${post.date} · Private`), h('span', {}, `${post.mood} mood · energy ${post.energy}/10`)));
-      if (post.photo) article.append(h('img', { src: post.photo, alt: 'Photo attached to private workout post' }));
-      if (post.text) article.append(h('p', {}, post.text));
-      if (post.exercises?.length) article.append(h('ul', {}, post.exercises.map(exercise => h('li', {}, `${exercise.name} · ${exercise.sets.map(formatSet).join(', ')}`))));
-      const share = h('button', { type: 'button', class: 'ghost' }, 'Download share card');
-      share.addEventListener('click', () => exportShareCard(post));
-      article.append(share);
-      list.append(article);
-    });
-  }
-
-  async function exportShareCard(post) {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1080;
-    canvas.height = 720;
-    const context = canvas.getContext('2d');
-    context.fillStyle = '#101b31';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.fillStyle = '#f3d68f';
-    context.font = 'bold 38px Georgia';
-    context.fillText('Alterity · Workout log', 64, 82);
-    context.fillStyle = '#e8ecf4';
-    context.font = '28px Arial';
-    context.fillText(`${post.date} · ${post.mood} · energy ${post.energy}/10`, 64, 140);
-    let y = 205;
-    const lines = [post.text, ...(post.exercises || []).map(exercise => `${exercise.name}: ${exercise.sets.map(formatSet).join(', ')}`)].filter(Boolean);
-    lines.forEach(line => {
-      for (const wrapped of wrapCanvasText(context, line, 930)) {
-        if (y > 640) break;
-        context.fillText(wrapped, 64, y);
-        y += 44;
-      }
-    });
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-    if (!blob) { toast('Could not create the share image.'); return; }
-    const url = URL.createObjectURL(blob);
-    const link = h('a', { href: url, download: `alterity-workout-${post.date}.png` });
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast('Private share card downloaded.');
-  }
-
-  function wrapCanvasText(context, text, maxWidth) {
-    const words = String(text).split(/\s+/);
-    const lines = [];
-    let line = '';
-    words.forEach(word => {
-      const candidate = line ? `${line} ${word}` : word;
-      if (context.measureText(candidate).width > maxWidth && line) { lines.push(line); line = word; }
-      else line = candidate;
-    });
-    if (line) lines.push(line);
-    return lines;
   }
 
   function chooseDays(count) {

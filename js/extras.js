@@ -5,7 +5,7 @@ import { h, toast } from './ui.js';
 
 /* ---------- Private mode: blur journals, prayers, notes and chats until tapped ---------- */
 // Elements on any page that hold personal writing. Blurred while Private mode is on; tap one to peek.
-const PRIVATE = ['[data-nadir-log]', '#prayer-entry-list', '#prayer-request-list', '#gratitude-list', '#reading-reflection', '#devotional-note', '#note-list', '.note-editor', '.future-letters', '#future-letter', '.shared-prayers', '.memory-list'];
+const PRIVATE = ['[data-nadir-log]', '#journal-list', '#journal-text', '#prayer-request-list', '#reading-reflection', '#devotional-note', '#note-list', '.note-editor', '.future-letters', '#future-letter', '.shared-prayers', '.memory-list'];
 export function applyPrivateMode(on = getState().appPrefs.privateMode) {
   document.documentElement.classList.toggle('private-mode', Boolean(on));
   if (!on) document.querySelectorAll('[data-private-peek]').forEach(element => element.removeAttribute('data-private-peek'));

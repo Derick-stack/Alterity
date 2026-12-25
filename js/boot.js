@@ -26,6 +26,7 @@ const pages = {
   workoutsPage: ['workouts', 'initWorkouts'],
   habitsPage: ['habits', 'initHabits'],
   faithPage: ['faith', 'initFaith'],
+  journalPage: ['journal', 'initJournal'],
   progressPage: ['progress', 'initProgress'],
   futurePage: ['future', 'initFuture'],
   startPage: ['start', 'initStart'],

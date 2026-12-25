@@ -66,7 +66,7 @@ const FIRST_WEEK = [
   ['habitAdded', 'Add a habit of your own', 'habits.html'],
   ['focusSession', 'Finish one focus session', 'focus.html'],
   ['workoutLogged', 'Log a workout', '#workout'],
-  ['journalWritten', 'Write a short reflection', 'progress.html'],
+  ['journalWritten', 'Write a short reflection', 'journal.html'],
   ['calendarEvent', 'Add one thing to your calendar', 'calendar.html']
 ];
 function renderFirstWeek(profile) {
@@ -81,7 +81,9 @@ function renderFirstWeek(profile) {
 
 export function initHome() {
   // Plus menu: quick add from Today without hunting for the right page.
-  plusMenu([['💬 Ask Meridian', '#nadir'], ['✓ Check in a habit', 'habits.html'], ['✎ New note', 'focus.html#notes'], ['📅 Add an event', 'calendar.html#quick-add'], ['🏋 Log a workout', 'workouts.html#plan'], ['🙏 Write a prayer', 'faith.html#prayer-entry-form'], ['☀ Gratitude', 'faith.html#gratitude-form']]);
+  // Pages you've switched off aren't offered here either.
+  const off = page => getState().hiddenSections.includes(page);
+  plusMenu([['💬 Ask Meridian', '#nadir'], ['✓ Check in a habit', 'habits.html'], ['📓 Write in your journal', 'journal.html'], ['✎ New note', 'focus.html#notes'], ...(off('calendar') ? [] : [['📅 Add an event', 'calendar.html#quick-add']]), ...(off('workouts') ? [] : [['🏋 Log a workout', 'workouts.html#plan']])]);
   mountToday();
   // "Ask Meridian" (the + menu, the menu drawer, or a #nadir link) opens the fold and puts the cursor in the chat.
   const openChat = () => {

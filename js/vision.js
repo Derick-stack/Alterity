@@ -9,6 +9,7 @@ import { aiLocked, getDayKey, getState, update } from './store.js';
 import { habitWeek, weekKey } from './habit-utils.js';
 import { habitMomentum } from './momentum.js';
 import { $, confirmDialog, h, saved, toast } from './ui.js';
+import { clearDraft, keepDraft } from './drafts.js';
 import { supabaseConfigured } from './config.js';
 
 export const AREAS = [['fitness', 'Fitness'], ['study', 'School / study'], ['faith', 'Faith'], ['focus', 'Work / skill'], ['other', 'Something else']];
@@ -231,12 +232,14 @@ export function mountVision() {
     const text = h('textarea', { id: 'letter-text', rows: '5', maxlength: '4000', placeholder: 'Dear future me…' });
     const when = h('select', { id: 'letter-opens' }, [[3, 'In 3 months'], [6, 'In 6 months'], [12, 'In 1 year']].map(([months, label]) => h('option', { value: String(months), selected: months === 6 }, label)));
     const formNode = h('form', { class: 'letter-form' }, h('label', { for: 'letter-text' }, 'Write to who you’ll be. What do you hope has changed? What do you want to remember about now?'), text, h('label', { for: 'letter-opens' }, 'Open it'), when, h('button', { type: 'submit' }, 'Seal the letter'));
+    keepDraft(text, 'letter');
     formNode.addEventListener('submit', event => {
       event.preventDefault();
       if (!text.value.trim()) { text.focus(); return; }
       const date = new Date();
       date.setMonth(date.getMonth() + Number(when.value));
       update(state => state.futureLetters.push({ id: `letter-${crypto.randomUUID()}`, text: text.value.trim(), written: today, opens: getDayKey(date), opened: false }));
+      clearDraft('letter');
       saved(`Sealed. It opens on ${date.toLocaleDateString(undefined, { dateStyle: 'long' })}.`);
       renderLetters();
     });
