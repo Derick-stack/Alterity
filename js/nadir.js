@@ -9,6 +9,8 @@ import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, stud
 import { eventProposal, followUp, mayNeedHelp, nextDay, parseCommand } from './commands.js';
 import { SAID, restoreTitle, toEnglish, translate } from './languages.js';
 import { weatherAsk, weatherReply } from './weather.js';
+import { canSpeak, stopSpeaking, toggleSpeak } from './speak.js';
+import { allChatKeys, deleteOpenChat, listChats, newChat, switchChat } from './chats.js';
 import { fixTypos, understand } from './meridian-answers.js';
 import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
 import { workoutForDay } from './workout-plan.js';
@@ -510,7 +512,8 @@ function saveHistory(history) {
 }
 
 export const chatMessageCount = () => loadHistory().length;
-export function clearChatHistory() { saveHistory([]); }
+/** Deletes every chat on this device. */
+export function clearChatHistory() { try { allChatKeys().forEach(key => localStorage.removeItem(key)); } catch { /* nothing saved */ } saveHistory([]); }
 
 export function chatTranscript() {
   return loadHistory().map(item => {
@@ -632,6 +635,18 @@ export function mountNadir(root) {
       const note = h('span', {}, `Meridian will remember: ${getState().studyMemory.find(fact => fact.id === item.remembered)?.text || 'this'}. `);
       bubble.append(h('p', { class: 'nadir-memory' }, note, undo));
     }
+    const tools = [];
+    // 🔊 Read this answer out loud (the browser's own voice), and tap again to stop.
+    if (item.role !== 'user' && canSpeak() && item.text.trim()) {
+      const listen = h('button', { type: 'button', class: 'nadir-bad nadir-listen', 'aria-label': 'Read this answer out loud', title: 'Read out loud', 'aria-pressed': 'false' }, '🔊');
+      listen.addEventListener('click', () => {
+        const on = toggleSpeak(item.text, listen, () => { listen.setAttribute('aria-pressed', 'false'); listen.textContent = '🔊'; });
+        listen.setAttribute('aria-pressed', String(on));
+        listen.textContent = on ? '⏹' : '🔊';
+        if (on) listen.setAttribute('aria-label', 'Stop reading'); else listen.setAttribute('aria-label', 'Read this answer out loud');
+      });
+      tools.push(listen);
+    }
     if (item.ai) {
       const bad = h('button', { type: 'button', class: 'nadir-bad', 'aria-label': 'Bad answer: save it so the tutor can be improved', title: 'Bad answer', 'data-bad-answer': '' }, item.flagged ? '👎 Saved' : '👎');
       if (item.flagged) bad.disabled = true;
@@ -655,8 +670,9 @@ export function mountNadir(root) {
         bubble.append(form);
         fix.focus();
       });
-      bubble.append(h('div', { class: 'nadir-tools' }, bad));
+      tools.push(bad);
     }
+    if (tools.length) bubble.append(h('div', { class: 'nadir-tools' }, ...tools));
     if (getState().appPrefs.chatTimestamps && item.at) bubble.append(h('time', { class: 'nadir-time', datetime: new Date(item.at).toISOString() }, formatTime(item.at)));
     log.append(bubble);
     scrollToEnd();
@@ -668,12 +684,15 @@ export function mountNadir(root) {
 
   const proposals = new Map();
   let lastChange = null; // what "undo" takes back: the last thing you confirmed here
+  let talkBack = false; // the last message was spoken with 🎤
   let lastEvent = null; // the last event or reminder proposed here: what "make it 7 instead" changes
   const add = (role, text, itemActions = [], extra = {}) => {
     const item = { role, text, actions: serialize(itemActions), at: Date.now(), ...extra };
     history.push(item);
     saveHistory(history);
     render(item);
+    // Asked out loud with 🎤: the answer is read back too.
+    if (talkBack && role === 'assistant') { talkBack = false; log.querySelector('.nadir-msg:last-of-type .nadir-listen')?.click(); }
   };
 
   // While a reply is being written, Send turns into Stop. Sending something new while it writes
@@ -858,7 +877,7 @@ export function mountNadir(root) {
       recognizer.interimResults = false;
       recognizer.onresult = event => {
         const said = [...event.results].map(result => result[0].transcript).join(' ').trim();
-        if (said) { input.value = `${input.value ? `${input.value} ` : ''}${said}`.slice(0, input.maxLength); input.dispatchEvent(new Event('input')); }
+        if (said) { input.value = `${input.value ? `${input.value} ` : ''}${said}`.slice(0, input.maxLength); input.dispatchEvent(new Event('input')); talkBack = true; }
       };
       recognizer.onerror = event => { if (event.error === 'not-allowed') toast('Microphone access is blocked for this site.'); };
       recognizer.onend = () => { listening = null; mic.setAttribute('aria-pressed', 'false'); mic.textContent = '🎤'; input.focus(); };
@@ -902,6 +921,7 @@ export function mountNadir(root) {
     add('assistant', next ? 'Tutor mode on. Tell me the class and topic, and I’ll start with a cheat sheet, teach the why, then give you a problem to try. Send your worked steps and I’ll check each line.' : 'Tutor mode off. Back to faith, focus, food and fitness.');
   });
   showChips();
+  input.addEventListener('input', event => { if (event.inputType) talkBack = false; });
   input.addEventListener('input', () => { input.style.height = ''; input.style.height = `${Math.min(input.scrollHeight, 160)}px`; });
   keepDraft(input, 'chat', { keep: TODAY_ONLY });
   form.addEventListener('submit', event => {
@@ -913,11 +933,34 @@ export function mountNadir(root) {
     clearDraft('chat');
     void sendMessage(text);
   });
-  $('[data-nadir-clear]', root).addEventListener('click', () => {
+  // More than one chat: "New chat" puts this one away; the list switches between them (all on this device).
+  const picker = $('[data-nadir-chats]', root);
+  const clearButton = $('[data-nadir-clear]', root);
+  const showChats = () => {
+    const chats = listChats();
+    clearButton.textContent = chats.length > 1 ? 'Delete chat' : 'Clear chat';
+    if (!picker) return;
+    picker.hidden = chats.length < 2;
+    picker.replaceChildren(...chats.map(chat => h('option', { value: chat.id, ...(chat.open ? { selected: '' } : {}) }, `${chat.title}${chat.open ? '' : ` · ${new Date(chat.at).toLocaleDateString([], { month: 'short', day: 'numeric' })}`}`)));
+  };
+  const reopen = () => {
+    if (busy) stopReply();
+    stopSpeaking();
+    history = loadHistory();
+    lastEvent = null;
+    log.replaceChildren();
+    if (history.length) { history.forEach(render); scrollToEnd(true); } else greet();
+    showChats();
+  };
+  $('[data-nadir-new]', root)?.addEventListener('click', () => { newChat(); reopen(); input.focus(); });
+  picker?.addEventListener('change', () => { if (switchChat(picker.value)) reopen(); });
+  clearButton.addEventListener('click', () => {
+    if (listChats().length > 1) { deleteOpenChat(); reopen(); toast('Chat deleted'); return; }
     history = [];
     saveHistory(history);
     log.replaceChildren();
     greet();
+    showChats();
   });
 
   function greet() {
@@ -927,6 +970,7 @@ export function mountNadir(root) {
     add('assistant', opening.text, opening.actions);
   }
   if (history.length) { history.forEach(render); scrollToEnd(true); } else greet();
+  showChats();
 
   // Say plainly which coach is answering, so "offline" never reads as an error.
   const note = $('[data-nadir-note]', root);
