@@ -397,6 +397,33 @@ export function mergeSettings(base, local, cloud) {
   return out;
 }
 
+// Rows whose content differs from the last synced copy (habit_logs' updated_at is ignored: it is
+// filled with "now" when a log has no time, which would make every old log look changed).
+function changedRows(table, rows, previous) {
+  const fields = keyFields[table] || ['user_id'];
+  const strip = row => { if (table !== 'habit_logs') return row; const { updated_at, ...rest } = row; return rest; };
+  const old = new Map(previous.map(row => [rowKey(fields, row), stableStringify(strip(row))]));
+  return rows.filter(row => old.get(rowKey(fields, row)) !== stableStringify(strip(row)));
+}
+
+// Deletes by key in batches ("in" lists), instead of reading every key back and deleting one by one.
+async function deleteRows(client, userId, table, fields, keys) {
+  if (!keys.length) return null;
+  const [first, second] = fields;
+  const groups = new Map();
+  keys.forEach(parts => { const group = second ? parts[0] : ''; groups.set(group, [...(groups.get(group) || []), second ? parts[1] : parts[0]]); });
+  for (const [group, values] of groups) {
+    for (let start = 0; start < values.length; start += 200) {
+      let query = client.from(table).delete().eq('user_id', userId);
+      if (second) query = query.eq(first, group).in(second, values.slice(start, start + 200));
+      else query = query.in(first, values.slice(start, start + 200));
+      const { error } = await query;
+      if (error) return error;
+    }
+  }
+  return null;
+}
+
 function syncedBase(state) {
   try { return state.accountSync?.snapshotHash ? JSON.parse(state.accountSync.snapshotHash) : null; } catch { return null; }
 }
@@ -418,25 +445,23 @@ async function uploadState(client, userId, state, prune = false) {
         update(draft => { Object.keys(merged).forEach(key => { if (key in draft && key !== 'accountSync') draft[key] = merged[key]; }); });
       }
     }
+    // Only what changed since this device's last sync goes up (one habit tap is one row, not the whole
+    // account). Without a saved base (first sync on this device), everything goes up once.
+    const base = prune ? syncedBase(state) : null;
+    const before = base ? buildRows(userId, { ...state, ...base }) : null;
     for (const [table, data] of Object.entries(rows)) {
-      const { error } = await upsertRows(client, table, data, conflictKeys[table]);
+      const changed = before ? changedRows(table, data, before[table] || []) : data;
+      const { error } = await upsertRows(client, table, changed, conflictKeys[table]);
       if (error) return { ok: false, message: error.message };
       const known = state.accountSync?.syncedKeys?.[table];
       if (prune && keyFields[table] && Array.isArray(known) && known.length) {
+        // Delete only rows this browser had synced before and has since removed. Rows another device
+        // added are never in "known", so they are never deleted from here.
         const fields = keyFields[table];
-        const seen = new Set(known);
         const local = new Set(data.map(item => rowKey(fields, item)));
-        const { data: existing, error: readError } = await client.from(table).select(fields.join(',')).eq('user_id', userId);
-        if (readError) return { ok: false, message: readError.message };
-        for (const row of existing || []) {
-          const key = rowKey(fields, row);
-          // Delete only rows this browser had synced before and has since removed.
-          if (local.has(key) || !seen.has(key)) continue;
-          let deletion = client.from(table).delete().eq('user_id', userId);
-          fields.forEach(field => { deletion = deletion.eq(field, row[field]); });
-          const { error: deleteError } = await deletion;
-          if (deleteError) return { ok: false, message: deleteError.message };
-        }
+        const gone = known.filter(key => !local.has(key)).map(key => key.split('\u0001'));
+        const deleteError = await deleteRows(client, userId, table, fields, gone);
+        if (deleteError) return { ok: false, message: deleteError.message };
       }
     }
     return { ok: true };
