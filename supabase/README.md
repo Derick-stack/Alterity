@@ -69,6 +69,8 @@ select cron.schedule('send-reminders', '*/5 * * * *', $$
 $$);
 ```
 
+At scale, re-run `supabase/schema.sql` too: it adds `due_event_reminders` and `due_daily_nudges`, so each run asks the database only for what's due right now instead of reading every subscription. Without them the function still works, scanning every subscription a page at a time, which gets slow past a few thousand people.
+
 Each device gets at most one reminder per local day, in the first run at or after its chosen time (a run more than 45 minutes late is skipped). The function deletes subscriptions that a browser has dropped.
 
 ## 6. Accountability partners
