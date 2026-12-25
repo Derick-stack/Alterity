@@ -59,11 +59,25 @@ Deno.serve(async request => {
   const privateKey = Deno.env.get('VAPID_PRIVATE_KEY');
   const subject = Deno.env.get('VAPID_SUBJECT'); // a mailto: or https: contact, required by push services
   const siteUrl = (Deno.env.get('SITE_URL') || '').replace(/\/$/, '');
-  if (!projectUrl || !serviceRoleKey || !publicKey || !privateKey || !subject) {
-    return Response.json({ error: 'send-reminders is not configured.' }, { status: 500 });
+  const missing = Object.entries({ SUPABASE_URL: projectUrl, SUPABASE_SERVICE_ROLE_KEY: serviceRoleKey, VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey, VAPID_SUBJECT: subject })
+    .filter(([, value]) => !value).map(([name]) => name);
+  if (missing.length) return Response.json({ error: `send-reminders is not configured. Missing secrets: ${missing.join(', ')}.` }, { status: 500 });
+  try {
+    webpush.setVapidDetails(subject!.trim(), publicKey!.trim(), privateKey!.trim());
+  } catch (vapidError) {
+    // Names which secret is wrong (never its value).
+    return Response.json({ error: `The push keys are not valid: ${String((vapidError as Error)?.message || vapidError).slice(0, 200)}. Check VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT.` }, { status: 500 });
   }
-  webpush.setVapidDetails(subject, publicKey, privateKey);
-  const admin = createClient(projectUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  try {
+    return await run(admin(projectUrl!, serviceRoleKey!), siteUrl);
+  } catch (runError) {
+    return Response.json({ error: `send-reminders failed: ${String((runError as Error)?.message || runError).slice(0, 200)}` }, { status: 500 });
+  }
+});
+
+const admin = (url: string, key: string) => createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+
+async function run(admin: ReturnType<typeof createClient>, siteUrl: string) {
 
   const { data: rows, error } = await admin.from('push_subscriptions').select('id, user_id, endpoint, p256dh, auth, reminder_time, timezone, areas, last_sent_date').limit(5000);
   if (error) return Response.json({ error: 'Could not read subscriptions.' }, { status: 500 });
@@ -140,4 +154,4 @@ Deno.serve(async request => {
     }
   }
   return Response.json({ checked: rows?.length || 0, events, sent, removed });
-});
+}
