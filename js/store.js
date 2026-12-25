@@ -419,7 +419,7 @@ function migrate(value) {
   next.hiddenSections = [...new Set(arrayOrEmpty(next.hiddenSections).filter(id => HIDEABLE.includes(id)))];
   const body = objectOrEmpty(next.buildProfile);
   next.buildProfile = {
-    build: typeof body.build === 'string' ? body.build.slice(0, 20) : '', age: ['under-16', '16-17', '18-29', '30+'].includes(body.age) ? body.age : '',
+    build: typeof body.build === 'string' ? body.build.slice(0, 20) : '', sport: typeof body.sport === 'string' ? body.sport.slice(0, 20) : '', age: ['under-16', '16-17', '18-29', '30+'].includes(body.age) ? body.age : '',
     height: typeof body.height === 'string' ? body.height.slice(0, 12) : '', weight: typeof body.weight === 'string' ? body.weight.slice(0, 12) : '',
     days: Math.min(6, Math.max(2, Number(body.days) || 3)), minutes: [30, 45, 60].includes(Number(body.minutes)) ? Number(body.minutes) : 45
   };

@@ -27,7 +27,7 @@ globalThis.fetch = async (url, init) => {
         : /multiple-choice questions on the topic/.test(system) ? '{"questions":[{"question":"Moles in 36 g H2O?","work":"36/18","choices":["1","2","3","4"],"answer":1,"explanations":["no","yes","no","no"]},{"question":"bad","work":"","choices":["a","b","c"],"answer":0,"explanations":["","",""]},{"question":"dup","work":"","choices":["a","a","b","c"],"answer":0,"explanations":["","","",""]},{"question":"range","work":"","choices":["a","b","c","d"],"answer":7,"explanations":["","","",""]}]}'
         : /Grade the student/.test(system) ? '{"checked_solution":"36/18 = 2","verdict":"wrong-ish","lines":[{"line":"36/18 = 3","ok":false,"note":"36/18 is 2"}],"wrong_step":"Dividing","why":"arithmetic slip","similar":{"question":"Moles in 54 g H2O?","hint":"divide by 18"}}'
         : '{"problems":[{"question":"Moles in 9 g H2O?","hint":"molar mass 18"}]}')
-      : /strength coach/.test(system) ? '{"title":"V-taper","summary":"s","notes":["n"],"days":[{"title":"Upper","exercises":[{"id":"lat-pulldown-wide","sets":4,"reps":10,"unit":"reps","rest":90,"why":"lats"}]}]}'
+      : /strength coach/.test(system) ? '{"title":"Upper-body","summary":"s","notes":["n"],"days":[{"title":"Upper","exercises":[{"id":"lat-pulldown-wide","sets":4,"reps":10,"unit":"reps","rest":90,"why":"lats"}]}]}'
       : /backward from their target date/.test(system) ? '{"steps":[{"when":"By Jun 2027","text":"Run the half marathon."},{"when":"This month","text":"Run 3 times a week."}],"habit":{"title":"20-minute run","floor":"5-minute walk"}}'
       : /editing a student's notes/.test(system) ? '{"text":"## Cells\\n- Mitochondria: powerhouse"}' : '{"cards":[{"front":"Q groq","back":"A"}]}';
     return new Response(JSON.stringify({ choices: [{ message: { content } }] }));
@@ -57,8 +57,9 @@ gemini = 200; calls.length = 0; r = await handler(req({ task: 'quiz', text: 'Mit
 gemini = 429; calls.length = 0; r = await handler(req({ task: 'notes', action: 'organize', text: 'cells mitochondria powerhouse' })); j = await r.json();
 ok(/## Cells/.test(j.text || ''), 'notes clean-up returns edited text', JSON.stringify(j));
 r = await handler(req({ task: 'notes', action: 'delete-everything', text: 'x' })); ok(r.status === 400, 'unknown note action refused', r.status);
-gemini = 200; calls.length = 0; r = await handler(req({ task: 'plan', profile: 'Goal build: v-taper. Height: 5 ft 10. Weight: 150 lb.', catalog: 'lat-pulldown-wide | Back | Cable' })); j = await r.json();
+gemini = 200; calls.length = 0; r = await handler(req({ task: 'plan', profile: 'Goal: Upper-body focus. Height: 5 ft 10. Weight: 150 lb.', catalog: 'lat-pulldown-wide | Back | Cable' })); j = await r.json();
 ok(j.days?.[0]?.exercises?.[0]?.id === 'lat-pulldown-wide' && !calls.some(u => u.includes('generativelanguage')), 'workout plans (height, weight) never go to Gemini', JSON.stringify(calls));
+{ const prompt = JSON.stringify(lastBody); ok(/what they can do/.test(prompt) && !/taper|hourglass|toned|trim waist/i.test(prompt), 'the plan prompt is about strength and sport, never looks'); }
 calls.length = 0; r = await handler(req({ task: 'vision', dream: 'Dream: Run a half marathon\nTarget: Jun 2027' })); j = await r.json();
 ok(j.steps?.length === 2 && j.habit?.floor === '5-minute walk' && !calls.some(u => u.includes('generativelanguage')), 'vision plans never go to Gemini', JSON.stringify(j));
 r = await handler(req({ task: 'vision', dream: '' })); ok(r.status === 400, 'vision plan needs a dream', r.status);

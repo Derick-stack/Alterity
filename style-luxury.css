@@ -1394,7 +1394,7 @@ section[data-folded]{padding-bottom:.4rem}
 .build-planner legend{font-weight:600;margin-bottom:.4rem}
 .build-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.5rem}
 .build-option{display:grid;grid-template-columns:auto 1fr;gap:.1rem .5rem;align-items:center;padding:.6rem .7rem;border:1px solid var(--line);border-radius:12px;cursor:pointer}
-.build-option small{grid-column:2;color:var(--muted)}
+.build-option small{grid-column:2;margin:0;color:var(--muted)}
 .build-option:has(input:checked){border-color:var(--gold);background:color-mix(in srgb,var(--gold) 10%,transparent)}
 .planner-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));gap:.5rem .8rem}
 .planner-field input,.planner-field select{width:100%}
@@ -2416,3 +2416,5 @@ fieldset.wizard-three{border:0;padding:0;margin:.4rem 0 0}
 .card-actions .btn{margin:0}
 /* Where a search result or link landed */
 .arrived{outline:2px solid var(--gold);outline-offset:4px;border-radius:12px;transition:outline-color .5s}
+.planner-field[hidden]{display:none}
+.build-options+.planner-field{margin-top:.6rem;max-width:18rem}
