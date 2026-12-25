@@ -47,6 +47,13 @@ const key = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')
   await page.click('[data-tutor-toggle]');
   reply = await send('i dont want to live anymore');
   ok(/988/.test(reply), 'crisis in tutor mode with AI down still gets 988', reply.slice(0, 120));
+  // Reminders still work in Tutor mode, and "in 1 minute" means a minute from now.
+  reply = await send('Remind me to drink water in 1 minute');
+  ok(/Remind you: “Drink water”/.test(reply), 'tutor mode: "remind me… in 1 minute" is a reminder, not an AI reply', reply.slice(0, 140));
+  await page.locator('.nadir-proposal button').first().click();
+  const water = (await state()).calendarEvents.find(e => /drink water/i.test(e.title));
+  const soon = water && (new Date(`${water.date}T${water.time}`) - Date.now()) / 60000;
+  ok(water && water.reminder && soon > 0 && soon <= 2.1, 'saved about a minute from now, with the reminder on', JSON.stringify(water));
   await page.click('[data-tutor-toggle]');
 
   // 5. Dates.

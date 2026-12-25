@@ -624,7 +624,10 @@ export function mountNadir(root) {
     if (isHelp(text)) { add('assistant', HELP_TEXT, STARTERS.filter(item => item.fill).map(item => ({ label: item.label, fill: item.fill }))); setBusy(false); return; }
     // Commands ("add X to my goals", "create a physics study session tomorrow") are understood here
     // and shown for review; Meridian never changes anything without your tap.
-    const command = tutorChatOn() ? null : parseCommand(text);
+    // Tutor mode still takes calendar and reminder commands ("remind me…", "move chem to 5"); it just
+    // doesn't turn study talk like "I want to learn…" into goals.
+    const command = !tutorChatOn() ? parseCommand(text)
+      : /^(?:please\s+|can you\s+)?(?:remind|schedule|move|reschedule|push|delete|cancel|add\s.*\b(?:calendar|reminder)\b)/i.test(text.trim()) ? parseCommand(text) : null;
     if (command) {
       if (command.kind === 'show') add('assistant', command.text, command.links || []);
       else { const { intro, ...extra } = propose(command, 'Here’s what I’d do. Check it, then confirm.'); add('assistant', intro, [], extra); }
