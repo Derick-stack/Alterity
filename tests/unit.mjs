@@ -1343,7 +1343,7 @@ test('Meridian: the way people really type', async () => {
   check('rent due on the 1st every month', 'event', /“Rent due”.*every month on the 1st/);
   check('work saturday 9 to 5', 'event', /“Work”.*Saturday, Mar 13 at 9:00\sAM/);
   check('practice 4 to 6 tomorrow', 'event', /“Practice”.*Thursday, Mar 11 at 4:00\sPM/);
-  check('read chapters 3 to 5 for tomorrow', null);
+  check('read chapters 3 to 5 for tomorrow', 'event', /“Read chapters 3 to 5”.*Mar 11 \(all day\)/); // chapters, not hours
   check('movie night friday 7', 'event', /“Movie night”.*Friday, Mar 12 at 7:00\sPM/);
   check('i have practice at 4 today', 'event', /“Practice”.*Wednesday, Mar 10 at 4:00\sPM/);
   check('i got a dentist appointment next tuesday at 2:30', 'event', /“Dentist appointment”.*Tuesday, Mar 16 at 2:30\sPM/);
@@ -1493,6 +1493,11 @@ test('Meridian: verses by topic are word for word, and topics are matched as who
   usedApp();
   const guest = said => offlineReply(said, buildContext(), { guest: true }).text;
   for (const said of ['whats the weather', 'tell me about the universe', 'is airplane mode bad', 'quite a lot of brunch', 'how many calories in a banana', 'who won the game last night', 'when was the civil war']) assert.match(guest(said), /without the AI/, said);
+  // "Week" in a sentence isn't asking how the week went.
+  for (const said of ['mission trip first week of june', 'the last week of school is may 24', 'i only have practice this week']) assert.match(guest(said), /without the AI/, said);
+  for (const said of ['how did i do this week', 'show me my weekly recap', 'how did this week go?', 'how was my week', 'how did my week go', 'how’s my week looking', 'week review', 'weekly summary', 'what did i get done this week', 'my progress', 'I want to talk about my week']) assert.match(guest(said), /Last 7 days/, said);
+  for (const said of ['set up my week', 'plan my week', 'help me plan my week', 'help me organize my week']) assert.match(guest(said), /set up your week/, said);
+  for (const said of ['my week was rough', 'this week has been so long', 'today was a long day', 'today is a bad day', 'its been a hard week']) assert.match(guest(said), /sorry|hard|heavy/i, said);
   assert.match(guest('i failed my test'), /sorry/i);
   assert.match(guest('im bored'), /flashcards|walk/i);
   assert.match(guest('i feel sad'), /sorry|hard|heavy/i);
@@ -1852,4 +1857,345 @@ test('dates: every other week, Monday to Friday, a two-day trip, and next weeken
   assert.equal(both.kind, 'events'); assert.match(both.summary, /remind you/i); both.apply();
   assert.equal(store.getState().calendarEvents.filter(event => ['Practice', 'Game'].includes(event.title) && event.reminder).length, 2);
   assert.equal(ask('have chemistry test on friday')?.kind === 'event-move', false, 'saying you have one isn’t moving the other');
+});
+
+test('dates: “the first Friday of April”; every month that way is said to be just the next one', async () => {
+  const plan = await import(new URL('js/study-plan.js', root));
+  const read = said => { const r = plan.parseQuickAdd(said, NOW); return [r.title, r.date, r.time, r.repeat, r.once || '']; };
+  assert.deepEqual(read('party first friday of april at 7'), ['Party', '2027-04-02', '19:00', 'none', '']);
+  assert.deepEqual(read('the 1st friday in april party at 7'), ['Party', '2027-04-02', '19:00', 'none', '']);
+  assert.deepEqual(read('chemistry test on the last monday of march'), ['Chemistry test', '2027-03-29', '', 'none', '']);
+  assert.deepEqual(read('dentist 3rd tuesday of next month at 4'), ['Dentist', '2027-04-20', '16:00', 'none', '']);
+  assert.deepEqual(read('cookout last saturday of this month'), ['Cookout', '2027-03-27', '', 'none', '']);
+  assert.deepEqual(read('retreat first weekend of june'), ['Retreat', '2027-06-05', '', 'none', '']);
+  assert.deepEqual(read('camp first friday of february'), ['Camp', '2028-02-04', '', 'none', ''], 'this February is over');
+  assert.deepEqual(read('rent due last day of march'), ['Rent due', '2027-03-31', '', 'none', '']);
+  for (const said of ['book club first thursday of every month at 7', 'book club every first thursday at 7', 'book club on the first thursday of each month at 7', 'book club every month on the first thursday at 7', 'book club at 7 the first thursday of the month', 'book club monthly on the 1st thursday at 7'])
+    assert.deepEqual(read(said), ['Book club', '2027-04-01', '19:00', 'none', 'first Thursday'], said);
+  assert.deepEqual(read('youth night every second and fourth friday of the month'), ['Youth night', '2027-03-12', '', 'none', 'second and fourth Friday']);
+  assert.deepEqual(read('chapel last wednesday of every month'), ['Chapel', '2027-03-31', '', 'none', 'last Wednesday']);
+  // A date in each month, said the long way.
+  assert.deepEqual(read('pay phone bill on the 1st of every month'), ['Pay phone bill', '2027-04-01', '', 'monthly', '']);
+  assert.deepEqual(read('rent due the 15th of each month'), ['Rent due', '2027-03-15', '', 'monthly', '']);
+  assert.deepEqual(read('allowance on the 5th of the month'), ['Allowance', '2027-04-05', '', 'none', '']);
+  assert.deepEqual(read('field trip on the 12th of next month at 9am'), ['Field trip', '2027-04-12', '09:00', 'none', '']);
+  assert.deepEqual(read('dance at 6 on tuesday this week only').slice(0, 3), ['Dance', '2027-03-16', '18:00']);
+  // A weekday next week is that day, not seven days from now. (It's Wednesday the 10th.)
+  assert.deepEqual(read('dentist tuesday next week at 3'), ['Dentist', '2027-03-16', '15:00', 'none', '']);
+  assert.deepEqual(read('dentist next week tuesday at 3'), ['Dentist', '2027-03-16', '15:00', 'none', '']);
+  assert.deepEqual(read('field trip on friday of next week'), ['Field trip', '2027-03-19', '', 'none', '']);
+  assert.deepEqual(read('game this week on friday at 7'), ['Game', '2027-03-12', '19:00', 'none', '']);
+  assert.equal(read('call the dentist next week')[1], '2027-03-17');
+  // These say something else, and stay as they were.
+  assert.deepEqual(read('therapy every second tuesday at 4').slice(1, 4), ['2027-03-16', '16:00', 'weekly']);
+  assert.deepEqual([plan.parseQuickAdd('water plants every third day', NOW).repeat, plan.parseQuickAdd('water plants every third day', NOW).interval], ['daily', 3]);
+  assert.deepEqual([plan.parseQuickAdd('therapy every second tuesday', NOW).interval, plan.parseQuickAdd('therapy every 2nd tuesday', NOW).interval], [2, 2]);
+  assert.equal(read('first day of school august 12')[1], '2027-08-12');
+  assert.equal(plan.readWhen('what did i do last friday', NOW).once, undefined);
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const ask = said => parseCommand(said, NOW) || understand(said, NOW);
+  const club = ask('book club first thursday of every month at 7');
+  assert.match(club.summary, /“Book club” to your calendar on Thursday, Apr 1 at 7:00\sPM\. That’s just the next one: I can’t repeat on the first Thursday of every month yet\.$/);
+  assert.match(club.apply().text, /Apr 1.*just the next one/);
+  assert.match(ask('remind me to pay dues on the first friday of every month').summary, /“Pay dues” on Friday, Apr 2 at 9:00\sAM\. That’s just the next one/);
+  assert.match(ask('add chapel first friday of every month at 9 and book club tuesday at 7').summary, /Chapel” on Friday, Apr 2.*just the next one.*\n.*Book club/s);
+  assert.doesNotMatch(ask('party first friday of april at 7').summary, /next one/);
+  assert.match(ask('add pay rent the first day of every month').summary, /every month on the 1st, starting Thursday, Apr 1/);
+  assert.match(ask('remind me on the 1st of every month to pay my phone bill').summary, /“Pay my phone bill” every month on the 1st/);
+  assert.match(ask('christmas party last saturday in december at 6').summary, /“Christmas party” to your calendar on Saturday, Dec 25 at 6:00\sPM\.$/);
+  assert.match(ask('my last day of work is friday').summary, /“Last day of work”.*Friday, Mar 12/);
+  assert.match(ask('trash day every other thursday').summary, /“Trash day”.*every other Thursday/);
+  assert.match(ask('when is the first monday of may').text, /Monday, May 3, in 54 days/);
+  assert.match(ask('what day is april 20').text, /Tuesday, Apr 20/);
+  // "Friday is…": what comes after is the thing.
+  for (const [said, title, day] of [['tomorrow is my birthday', 'Birthday', 'Thursday, Mar 11'], ['monday is the chem test', 'Chem test', 'Monday, Mar 15'], ['saturday is our first game at 10', 'First game', 'Saturday, Mar 13'], ['today is my moms birthday', 'Moms birthday', 'Wednesday, Mar 10'], ['friday is picture day', 'Picture day', 'Friday, Mar 12'], ['next week is finals week', 'Finals week', 'Wednesday, Mar 17']])
+    assert.match(ask(said).summary, new RegExp(`“${title}” to your calendar on ${day}`), said);
+  for (const talk of ['today is a bad day', 'tomorrow is going to be rough', 'friday is my favorite day', 'i was sick last friday', 'last night was awful', 'practice was hard last week']) assert.equal(ask(talk)?.kind === 'event', false, talk);
+});
+
+test('Meridian: moving one day of something that repeats, and leaving the rest', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const ask = said => parseCommand(said, NOW) || understand(said, NOW);
+  const on = (title, ...days) => days.map(day => store.getState().calendarEvents.filter(event => event.title === title && cal.occursOn(event, new Date(2027, 2, day))).map(event => event.time).join());
+  const start = () => { usedApp(); ask('practice every tuesday at 5 and remind me').apply(); ask('choir every monday and friday at 4').apply(); };
+  // NOW is Wednesday the 10th: practice is next on Tuesday the 16th, choir on Friday the 12th.
+  for (const [said, from, to, title, look, expected] of [
+    ['move practice to 6 next week only', /Tuesday, Mar 16 at 5:00\sPM/, /Tuesday, Mar 16 at 6:00\sPM/, 'Practice', [16, 23], ['18:00', '17:00']],
+    ['move practice to 6 just this once', /Tuesday, Mar 16 at 5:00\sPM/, /Tuesday, Mar 16 at 6:00\sPM/, 'Practice', [16, 23], ['18:00', '17:00']],
+    ['move next week’s practice to thursday', /Tuesday, Mar 16/, /Thursday, Mar 18 at 5:00\sPM/, 'Practice', [16, 18, 23], ['', '17:00', '17:00']],
+    ['just next week move practice to thursday at 4', /Tuesday, Mar 16/, /Thursday, Mar 18 at 4:00\sPM/, 'Practice', [16, 18, 23], ['', '16:00', '17:00']],
+    ['move practice on tuesday to monday', /Tuesday, Mar 16/, /Monday, Mar 15 at 5:00\sPM/, 'Practice', [15, 16, 22, 23], ['17:00', '', '', '17:00']],
+    ['move practice to the 20th', /Tuesday, Mar 16/, /Saturday, Mar 20 at 5:00\sPM/, 'Practice', [16, 20, 23, 27], ['', '17:00', '17:00', '']],
+    ['move friday’s choir to saturday', /Friday, Mar 12/, /Saturday, Mar 13 at 4:00\sPM/, 'Choir', [12, 13, 15, 19, 20], ['', '16:00', '16:00', '16:00', '']],
+    ['move practice to next thursday', /Tuesday, Mar 16/, /Thursday, Mar 18 at 5:00\sPM/, 'Practice', [11, 16, 18, 23], ['', '', '17:00', '17:00']],
+    ['choir got moved to 6 this week', /Friday, Mar 12 at 4:00\sPM/, /Friday, Mar 12 at 6:00\sPM/, 'Choir', [12, 15, 19], ['18:00', '16:00', '16:00']],
+    ['choir is on thursday this week', /Friday, Mar 12/, /Thursday, Mar 11 at 4:00\sPM/, 'Choir', [11, 12, 15], ['16:00', '', '16:00']],
+    ['youth group is at 7 today', /Wednesday, Mar 10 at 6:30\sPM/, /Wednesday, Mar 10 at 7:00\sPM/, 'Youth group', [10, 17], ['19:00', '18:30']]
+  ]) {
+    start();
+    const before = JSON.stringify(store.getState().calendarEvents);
+    const move = ask(said);
+    assert.equal(move?.kind, 'event-move', said); assert.match(move.summary, /just this once/, said); assert.match(move.summary, /other days stay/, said);
+    assert.match(move.summary.split(' to ')[0], from, said); assert.match(move.summary.split(' to ').slice(1).join(' to '), to, said);
+    const done = move.apply();
+    assert.deepEqual(on(title, ...look), expected, said);
+    if (title === 'Practice') assert.ok(store.getState().calendarEvents.filter(event => event.title === 'Practice').every(event => event.reminder), 'the moved one still reminds you');
+    done.undo();
+    assert.equal(JSON.stringify(store.getState().calendarEvents), before, `${said}: undone`);
+  }
+  start();
+  // Moving it a second time moves that same day again, not another week.
+  ask('move practice to 6 next week only').apply(); ask('move practice to 7 next week only').apply();
+  assert.deepEqual(on('Practice', 16, 23), ['19:00', '17:00']);
+  start();
+  // A plain new day or time is for all of them, and says how to do just one.
+  assert.match(ask('move practice to 6').summary, /from every Tuesday at 5:00\sPM to every Tuesday at 6:00\sPM\. That changes all of them.*this week only/);
+  assert.match(ask('move practice to friday').summary, /every Friday/);
+  assert.match(ask('move practice to next week').text, /every Tuesday.*skip practice this week/);
+  assert.match(ask('move practice to 6 this week only').text, /isn’t on this week/);
+  assert.match(ask('move thursday’s choir to 6').text, /isn’t on Thursday/);
+  // Already where it's asked to go.
+  assert.match(ask('move practice to 5').text, /already every Tuesday at 5:00\sPM/);
+  assert.match(ask('move practice to tuesday').text, /already every Tuesday/);
+  assert.match(ask('move this friday’s choir to monday').text, /already on Monday, Mar 15/);
+  // Something that happens once is just moved.
+  ask('eye doctor friday at 3').apply();
+  assert.match(ask('move eye doctor to 4 this week only').summary, /from Friday, Mar 12 at 3:00\sPM to Friday, Mar 12 at 4:00\sPM\.$/);
+  assert.match(ask('move eye doctor to next week').summary, /to Friday, Mar 19/);
+  assert.match(ask('move eye doctor to tuesday next week').summary, /to Tuesday, Mar 16 at 3:00\sPM/);
+  ask('move eye doctor to thursday next week').apply();
+  assert.match(ask('move eye doctor to tuesday next week').summary, /from Thursday, Mar 18.*to Tuesday, Mar 16/);
+  assert.match(ask('move eye doctor to 4 next week').summary, /to Thursday, Mar 18 at 4:00\sPM/);
+  // Not on the calendar: said plainly. The AI can work out what was meant, so with it this waits.
+  assert.match(ask('move robotics to 5').text, /don’t see “robotics” on your calendar/);
+  assert.equal(understand('move robotics to 5', NOW, { ai: true }), null);
+  assert.match(ask('schedule 3 study sessions this week').text, /one at a time/);
+  assert.equal(parseCommand('schedule 3 study sessions this week', NOW) || understand('schedule 3 study sessions this week', NOW, { ai: true }), null);
+});
+
+// Everyday ways to say a day or a time, each with the right answer worked out by hand (not by running the code).
+// It's Wednesday, March 10, 2027, 3:00 pm. Columns: what's typed | name | first day | time | repeats | minutes | last day.
+const SAID = `
+dentist day after tomorrow at 3 | Dentist | 2027-03-12 | 15:00
+dentist the day after tomorrow | Dentist | 2027-03-12
+dentist a week from friday | Dentist | 2027-03-19
+dentist a week from today at 4 | Dentist | 2027-03-17 | 16:00
+dentist two weeks from today | Dentist | 2027-03-24
+dentist 2 weeks from tomorrow | Dentist | 2027-03-25
+dentist 3 days from now | Dentist | 2027-03-13
+dentist a month from today | Dentist | 2027-04-10
+dentist this coming monday at 9 | Dentist | 2027-03-15 | 09:00
+dentist coming up friday | Dentist | 2027-03-12
+dentist in a week | Dentist | 2027-03-17
+dentist in two weeks | Dentist | 2027-03-24
+dentist in a month | Dentist | 2027-04-10
+dentist in a couple days | Dentist | 2027-03-12
+dentist in a couple of weeks | Dentist | 2027-03-24
+dentist in a few days | Dentist | 2027-03-13
+dentist the week after next | Dentist | 2027-03-24
+dentist at the end of the month | Dentist | 2027-03-31
+essay due end of the week | Essay due | 2027-03-12
+essay due by the end of the week | Essay due | 2027-03-12
+essay due by the end of next week | Essay due | 2027-03-19
+essay due end of next month | Essay due | 2027-04-30
+essay due end of the day | Essay due | 2027-03-10
+game at quarter past 5 friday | Game | 2027-03-12 | 17:15
+game friday at half past 3 | Game | 2027-03-12 | 15:30
+game friday at a quarter to 6 | Game | 2027-03-12 | 17:45
+game friday at 5ish | Game | 2027-03-12 | 17:00
+game friday around 5 | Game | 2027-03-12 | 17:00
+game friday at about 5 | Game | 2027-03-12 | 17:00
+game friday @ 5 | Game | 2027-03-12 | 17:00
+game friday @5pm | Game | 2027-03-12 | 17:00
+game friday 5 p.m. | Game | 2027-03-12 | 17:00
+game friday 5PM | Game | 2027-03-12 | 17:00
+game friday 530pm | Game | 2027-03-12 | 17:30
+game friday at 530 | Game | 2027-03-12 | 17:30
+game friday at 5 30 | Game | 2027-03-12 | 17:30
+game friday at 5 o'clock | Game | 2027-03-12 | 17:00
+game friday 5 o’clock | Game | 2027-03-12 | 17:00
+game friday at five | Game | 2027-03-12 | 17:00
+game friday at five thirty | Game | 2027-03-12 | 17:30
+game friday at 17:00 | Game | 2027-03-12 | 17:00
+game friday at noon | Game | 2027-03-12 | 12:00
+game friday morning at 10 | Game | 2027-03-12 | 10:00
+game friday night at 7 | Game | 2027-03-12 | 19:00
+game friday night | Game | 2027-03-12 | 19:00
+game friday afternoon at 2 | Game | 2027-03-12 | 14:00
+game friday after school | Game after school | 2027-03-12
+game tomorrow night | Game | 2027-03-11 | 19:00
+game tomorrow evening at 6 | Game | 2027-03-11 | 18:00
+game tonight | Game | 2027-03-10 | 19:00
+game tonight at 7 | Game | 2027-03-10 | 19:00
+game later today at 5 | Game | 2027-03-10 | 17:00
+game friday from 5 to 7 | Game | 2027-03-12 | 17:00 | none | 120
+game friday 5-7 | Game | 2027-03-12 | 17:00 | none | 120
+game friday 5-7pm | Game | 2027-03-12 | 17:00 | none | 120
+game friday 5:30-7 | Game | 2027-03-12 | 17:30 | none | 90
+game friday 5pm to 7pm | Game | 2027-03-12 | 17:00 | none | 120
+game friday at 5 for 2 hours | Game | 2027-03-12 | 17:00 | none | 120
+game friday at 5 for an hour | Game | 2027-03-12 | 17:00 | none | 60
+game friday at 5 for 90 minutes | Game | 2027-03-12 | 17:00 | none | 90
+game friday at 5 for an hour and a half | Game | 2027-03-12 | 17:00 | none | 90
+game friday 11am-1pm | Game | 2027-03-12 | 11:00 | none | 120
+shift friday 10pm-6am | Shift | 2027-03-12 | 22:00 | none | 480
+lunch friday 12-1 | Lunch | 2027-03-12 | 12:00 | none | 60
+lunch friday 11:30-12:15 | Lunch | 2027-03-12 | 11:30 | none | 45
+game 3/19 | Game | 2027-03-19
+game 3/19/27 at 5 | Game | 2027-03-19 | 17:00
+game 3/19/2027 | Game | 2027-03-19
+game 3-19 at 5pm | Game | 2027-03-19 | 17:00
+game march 19 | Game | 2027-03-19
+game march 19th at 5 | Game | 2027-03-19 | 17:00
+game mar 19 5pm | Game | 2027-03-19 | 17:00
+game march 19, 2027 | Game | 2027-03-19
+trip july 4 2028 | Trip | 2028-07-04
+moms birthday june 9 1980 | Moms birthday | 2027-06-09
+game on the 19th | Game | 2027-03-19
+game on the 5th | Game | 2027-04-05
+game friday the 19th | Game | 2027-03-19
+game friday march 19 at 7 | Game | 2027-03-19 | 19:00
+game friday, march 19th, 7pm | Game | 2027-03-19 | 19:00
+game february 2 | Game | 2028-02-02
+game 19 march | Game | 2027-03-19
+game 19th of march | Game | 2027-03-19
+game this friday | Game | 2027-03-12
+game next friday | Game | 2027-03-19
+game next monday | Game | 2027-03-15
+game next wednesday | Game | 2027-03-17
+game this saturday morning | Game | 2027-03-13
+game over the weekend | Game | 2027-03-13
+game this weekend | Game | 2027-03-13
+game next weekend | Game | 2027-03-20
+game next month | Game | 2027-04-01
+game early june | Game | 2027-06-05
+game mid april | Game | 2027-04-15
+game at the beginning of june | Game | 2027-06-01
+game end of june | Game | 2027-06-30
+practice every day at 6 | Practice | 2027-03-10 | 18:00 | daily
+practice every morning at 6 | Practice | 2027-03-10 | 06:00 | daily
+practice every night at 9 | Practice | 2027-03-10 | 21:00 | daily
+practice every monday | Practice | 2027-03-15 | | weekly:MO
+practice every monday at 5:30 | Practice | 2027-03-15 | 17:30 | weekly:MO
+practice mondays at 5 | Practice | 2027-03-15 | 17:00 | weekly:MO
+practice each monday at 5 | Practice | 2027-03-15 | 17:00 | weekly:MO
+practice monday through friday at 5 | Practice | 2027-03-10 | 17:00 | weekly:MO,TU,WE,TH,FR
+practice weekdays at 5 | Practice | 2027-03-10 | 17:00 | weekly:MO,TU,WE,TH,FR
+practice each weekday at 5 | Practice | 2027-03-10 | 17:00 | weekly:MO,TU,WE,TH,FR
+practice every weekend | Practice | 2027-03-13 | | weekly:SA,SU
+practice tuesdays and thursdays 4-6 | Practice | 2027-03-11 | 16:00 | weekly:TU,TH | 120
+practice every tue/thu at 4 | Practice | 2027-03-11 | 16:00 | weekly:TU,TH
+practice every monday wednesday and friday at 4 | Practice | 2027-03-10 | 16:00 | weekly:MO,WE,FR
+practice t/th at 4 | Practice | 2027-03-11 | 16:00 | weekly:TU,TH
+practice MWF at 4 | Practice | 2027-03-10 | 16:00 | weekly:MO,WE,FR
+practice every day except sunday at 5 | Practice | 2027-03-10 | 17:00 | weekly:MO,TU,WE,TH,FR,SA
+practice every weekday but friday at 5 | Practice | 2027-03-10 | 17:00 | weekly:MO,TU,WE,TH
+practice every monday until june | Practice | 2027-03-15 | | weekly:MO | | 2027-06-01
+practice every monday until may 31 | Practice | 2027-03-15 | | weekly:MO | | 2027-05-31
+practice every monday until the end of the month | Practice | 2027-03-15 | | weekly:MO | | 2027-03-31
+practice every monday starting march 22 at 5 | Practice | 2027-03-22 | 17:00 | weekly:MO
+practice every monday starting april 1 at 5 | Practice | 2027-04-05 | 17:00 | weekly:MO
+practice every monday starting next week at 5 | Practice | 2027-03-15 | 17:00 | weekly:MO
+practice every day this week at 5 | Practice | 2027-03-10 | 17:00 | daily | | 2027-03-13
+practice every day next week at 5 | Practice | 2027-03-14 | 17:00 | daily | | 2027-03-20
+therapy every tuesday for 6 weeks at 4 | Therapy | 2027-03-16 | 16:00 | weekly:TU | | 2027-04-26
+rent every month on the 1st | Rent | 2027-04-01 | | monthly
+rent on the 1st every month | Rent | 2027-04-01 | | monthly
+rent monthly on the 15th | Rent | 2027-03-15 | | monthly
+dad's birthday every year on june 9 | Dad's birthday | 2027-06-09 | | yearly
+camping june 14-18 | Camping | 2027-06-14 | | daily | | 2027-06-18
+camping june 14 through june 18 | Camping | 2027-06-14 | | daily | | 2027-06-18
+camping from june 14 to june 18 | Camping | 2027-06-14 | | daily | | 2027-06-18
+camping friday to sunday | Camping | 2027-03-12 | | daily | | 2027-03-14
+call mom in two hours | Call mom | 2027-03-10 | 17:00
+call mom in a couple hours | Call mom | 2027-03-10 | 17:00
+call mom in an hour and a half | Call mom | 2027-03-10 | 16:30
+call mom in ten minutes | Call mom | 2027-03-10 | 15:10
+be home by 5 tomorrow | Be home | 2027-03-11 | 17:00
+meeting friday at 10ish | Meeting | 2027-03-12 | 10:00
+party at 530 main street friday | Party at 530 main street | 2027-03-12
+read john 3:16 friday | Read john 3:16 | 2027-03-12
+read romans 8:28-30 tomorrow | Read romans 8:28-30 | 2027-03-11
+lunch with john 12:30 friday | Lunch with john | 2027-03-12 | 12:30
+read pages 3-19 friday | Read pages 3-19 | 2027-03-12
+10th grade dance on the 19th | 10th grade dance | 2027-03-19
+grandmas 80th birthday saturday | Grandmas 80th birthday | 2027-03-13
+algebra 2 test friday at 2 | Algebra 2 test | 2027-03-12 | 14:00
+essay due friday at midnight | Essay due | 2027-03-12 | 23:59
+essay due tonight at 11:59 | Essay due | 2027-03-10 | 23:59
+essay due friday 11:59pm | Essay due | 2027-03-12 | 23:59
+wake up at 6 tomorrow | Wake up | 2027-03-11 | 06:00
+breakfast with dad saturday at 8 | Breakfast with dad | 2027-03-13 | 08:00
+dinner friday at 8 | Dinner | 2027-03-12 | 20:00
+dinner with grandma sunday at 6 | Dinner with grandma | 2027-03-14 | 18:00
+movie with jake friday at 9 | Movie with jake | 2027-03-12 | 21:00
+birthday party saturday at 11 | Birthday party | 2027-03-13 | 11:00
+church sunday 10:30 | Church | 2027-03-14 | 10:30
+flight friday 6:05am | Flight | 2027-03-12 | 06:05
+spanish oral exam monday 3rd period | Spanish oral exam 3rd period | 2027-03-15
+work saturday from 9 til 5 | Work | 2027-03-13 | 09:00 | none | 480
+work saturday 9 til 5 | Work | 2027-03-13 | 09:00 | none | 480
+work saturday 4-close | Work | 2027-03-13 | 16:00
+take out the trash every tuesday night | Take out the trash | 2027-03-16 | 19:00 | weekly:TU
+check the rice in a half hour | Check the rice | 2027-03-10 | 15:30
+call mom 5 minutes from now | Call mom | 2027-03-10 | 15:05
+call mom an hour from now | Call mom | 2027-03-10 | 16:00
+register for the sat on april 2 | Register for the sat | 2027-04-02
+SAT prep monday at 4 | SAT prep | 2027-03-15 | 16:00
+meet jake at 31 flavors friday | Meet jake at 31 flavors | 2027-03-12
+`.trim().split('\n').map(row => row.split('|').map(part => part.trim()));
+
+test(`dates: ${SAID.length} everyday ways to say when`, async () => {
+  const plan = await import(new URL('js/study-plan.js', root));
+  const wrong = SAID.flatMap(([said, title, date, time = '', repeat, minutes, until = '']) => {
+    const got = plan.parseQuickAdd(said, NOW);
+    if (!got) return [`${said}: nothing`];
+    const often = got.repeat === 'weekly' ? `weekly:${got.days.join()}` : got.repeat;
+    const off = [got.title !== title && `“${got.title}”`, got.date !== date && got.date, got.time !== time && (got.time || 'no time'), often !== (repeat || 'none') && often, minutes && String(got.minutes) !== minutes && `${got.minutes} min`, got.until !== until && `until ${got.until || 'forever'}`].filter(Boolean);
+    return off.length ? [`${said}: ${off.join(', ')}`] : [];
+  });
+  assert.deepEqual(wrong, []);
+  // Odd or very long text never gives a time or day that doesn't exist, and never holds up the page.
+  const words = 'dentist practice friday monday next this last first second third of the every other each month week weekend day days for in from to until at by on 5 6 12 19th 3rd 31 5:30 7pm 530pm noon midnight half past quarter hour hours and a an couple few two six march june 2027 3/19 3-19 tomorrow today tonight morning night starting except after end early mid late ago just once only school sat birthday period'.split(' ');
+  let seed = 20270310;
+  const pick = limit => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % limit; };
+  for (let i = 0; i < 20000; i += 1) {
+    const said = Array.from({ length: 2 + pick(9) }, () => words[pick(words.length)]).join(' ');
+    const got = plan.parseQuickAdd(said, new Date(2027, pick(12), 1 + pick(28), pick(24), pick(60)));
+    if (got) assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(got.date) && /^(?:(?:[01]\d|2[0-3]):[0-5]\d)?$/.test(got.time) && got.minutes >= 0 && got.minutes <= 840 && /^(?:\d{4}-\d{2}-\d{2})?$/.test(got.until) && got.title.trim(), `${said}: ${JSON.stringify(got)}`);
+  }
+  const { parseCommand } = await import(new URL('js/commands.js', root));
+  for (const long of ['move ' + ' '.repeat(3000) + 'x', 'at '.repeat(900), 'every monday, '.repeat(200), 'first and '.repeat(300)]) { const start = performance.now(); plan.readWhen(long); parseCommand(long); assert.ok(performance.now() - start < 400, `${long.slice(0, 20)}… took ${Math.round(performance.now() - start)} ms`); }
+});
+
+test('Meridian: to-dos with a day, things called off, and plans that aren’t done yet', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const ask = said => parseCommand(said, NOW) || understand(said, NOW);
+  usedApp();
+  for (const [said, summary] of [
+    ['remind me in a half hour to check the rice', /“Check the rice” on Wednesday, Mar 10 at 3:30\sPM/],
+    ['set a reminder for 5 minutes from now', /“Reminder” on Wednesday, Mar 10 at 3:05\sPM/],
+    ['remind me to walk for 30 minutes at 6', /“Walk for 30 minutes” on Wednesday, Mar 10 at 6:00\sPM/],
+    ['turn in permission slip tomorrow', /“Turn in permission slip”.*Thursday, Mar 11.*remind/],
+    ['pay jake back $20 by friday', /“Pay jake back \$20”.*Friday, Mar 12.*remind/],
+    ['sign up for the sat by april 8', /“Sign up for the sat”.*Thursday, Apr 8.*remind/],
+    ['read romans 8 tomorrow morning', /“Read romans 8”.*Thursday, Mar 11/],
+    ['memorize philippians 4:13 by friday', /“Memorize philippians 4:13”.*Friday, Mar 12/],
+    ['last day of school june 3', /“Last day of school”.*Thursday, Jun 3/],
+    ['youth group got cancelled today', /Skip “Youth group” on Wednesday, Mar 10/],
+    ['youth group is cancelled next week', /Skip “Youth group” on Wednesday, Mar 17/],
+    ['youth group is cancelled', /Skip “Youth group” on Wednesday, Mar 10/],
+    ['chemistry test got cancelled', /Delete “Chemistry test”/],
+    ['school is cancelled tomorrow', /“No school”.*Thursday, Mar 11/]
+  ]) assert.match(ask(said)?.summary || String(ask(said)?.text), summary, said);
+  // Reading that's done is still logged; a plan to read isn't.
+  assert.match(ask('i read romans 8').summary || ask('i read romans 8').text, /You read Romans 8/);
+  assert.equal(ask('read romans 8 tonight').kind, 'event');
+  assert.match(ask('robotics got cancelled today').text, /don’t see “robotics”/);
+  for (const talk of ['i got cancelled on again', 'my friend cancelled on me', 'pay attention to the road']) assert.equal(ask(talk), null, talk);
+  ask('work saturday from 9 to 5').apply();
+  assert.match(ask('when do i work next').text, /“Work” is Saturday, Mar 13 at 9:00\sAM/);
+  const after = ask('what do i have the week after next').text;
+  assert.match(after, /Mar 24.*Youth group/s); assert.doesNotMatch(after, /Mar 1[0-9]/);
 });

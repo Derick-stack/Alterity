@@ -424,7 +424,7 @@ export function initCalendar() {
       const when = fromKey(parsed.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
       const repeat = parsed.interval > 1 ? ` · ${howOften(parsed.repeat, parsed.days, parsed.date, parsed.interval)}` : ['daily', 'monthly', 'yearly'].includes(parsed.repeat) ? ` · every ${{ daily: 'day', monthly: 'month', yearly: 'year' }[parsed.repeat]}` : parsed.repeat === 'weekly' ? ` · every ${parsed.days.map(code => dayNames[dayCodes.indexOf(code)].slice(0, 3)).join(', ')}` : '';
       const last = parsed.until ? ` until ${fromKey(parsed.until).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : '';
-      const extra = parsed.exam ? ` · plans ${WEIGHTS[parsed.weight].offsets.length} study sessions` : '';
+      const extra = `${parsed.once ? ` · just this one (it can’t repeat on the ${parsed.once} of every month yet)` : ''}${parsed.exam ? ` · plans ${WEIGHTS[parsed.weight].offsets.length} study sessions` : ''}`;
       preview.textContent = `${parsed.title} · ${when}${parsed.time ? ` · ${formatTime(parsed.time)}${parsed.minutes ? ` for ${parsed.minutes} min` : ''}` : ''}${repeat}${last} · ${typeLabel(parsed.type)}${extra}`;
       return parsed;
     };

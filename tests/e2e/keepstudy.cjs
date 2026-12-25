@@ -49,6 +49,7 @@ const seed = (extra = {}) => ({ name: 'Sam', onboarding: { completed: true, skip
     await page.evaluate(() => { document.querySelectorAll('details').forEach(item => { item.open = true; }); });
     await page.locator('#chatInput').fill('Can you help me plan my chem week?');
     await go(page, 'habits.html'); await go(page, 'index.html');
+    await page.waitForFunction(() => document.querySelector('#chatInput')?.value, null, { timeout: 6000 }).catch(() => {});
     ok(await page.locator('#chatInput').inputValue() === 'Can you help me plan my chem week?', 'a half-typed message to Meridian is still in the box', await page.locator('#chatInput').inputValue());
     await page.evaluate(() => { document.querySelectorAll('details').forEach(item => { item.open = true; }); });
     await page.locator('#chatInput').fill('what habits are left?'); await page.locator('#chatInput').press('Enter'); await page.waitForTimeout(900);

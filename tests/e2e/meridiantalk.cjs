@@ -51,6 +51,19 @@ const BASE = 'http://localhost:8765/';
   ok(/Undone/.test(said) && !(await data(page)).calendarEvents.some(event => event.title === 'Practice'), '“undo that” takes it back', said);
   said = await ask(page, 'undo');
   ok(/only undo the last thing/.test(said), 'a second undo says there’s nothing left to undo', said);
+  // One day of something that repeats can move, with the rest left alone, and come back.
+  const youth = () => data(page).then(now => now.calendarEvents.filter(event => event.title === 'Youth group'));
+  const weekly = JSON.stringify(await youth());
+  said = await ask(page, 'move youth group to 8 just this once');
+  ok(/just this once/.test(said) && /8:00\sPM/.test(said) && /other days stay/.test(said), 'one day of a weekly event can move', said);
+  await last(page).locator('[data-confirm]').click(); await page.waitForTimeout(200);
+  state = await youth();
+  ok(state.length === 2 && state.some(event => event.time === '20:00' && event.recurrence.frequency === 'none') && state.some(event => event.time === '18:30' && event.recurrence.frequency === 'weekly' && event.skip.length === 1), 'that day is at 8, the other weeks are as they were', JSON.stringify(state));
+  await ask(page, 'undo');
+  ok(JSON.stringify(await youth()) === weekly, 'and undo puts it back', JSON.stringify(await youth()));
+  said = await ask(page, 'book club first thursday of every month at 7');
+  ok(/“Book club”/.test(said) && /just the next one/.test(said) && /can’t repeat on the first Thursday/.test(said), 'a repeat it can’t do is said on the card, not guessed', said);
+  await last(page).locator('[data-cancel]').click();
   // Two things in one message share a card, one line each.
   await ask(page, 'add english essay due the 15th and math test the 16th');
   const lines = await last(page).locator('.nadir-proposal > p:not(.eyebrow)').first();
@@ -94,6 +107,10 @@ const BASE = 'http://localhost:8765/';
   // The Calendar: a test isn't listed twice, and one day of a repeating event can go.
   const cal = await open();
   await cal.page.goto(BASE + 'calendar.html'); await cal.page.waitForTimeout(700);
+  await cal.page.fill('#quick-add-input', 'Communion first sunday of every month at 10am');
+  const shown = await cal.page.locator('#quick-add-preview').innerText();
+  ok(/^Communion · Sun/.test(shown) && /just this one/.test(shown) && /first Sunday of every month/.test(shown), 'quick add says before you add it when it can’t repeat that way', shown);
+  await cal.page.fill('#quick-add-input', '');
   const pick = back => cal.page.evaluate(shift => { const d = new Date(); d.setDate(d.getDate() + shift); const label = d.toLocaleDateString(undefined, { dateStyle: 'full' }); document.querySelector(`[aria-label="Show ${label}"]`)?.click(); }, back);
   const rows = () => cal.page.locator('.agenda-item strong').allTextContents();
   await pick(3); await cal.page.waitForTimeout(200);

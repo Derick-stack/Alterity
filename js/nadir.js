@@ -51,7 +51,7 @@ export function planWorkoutReply(text, state = getState(), now = new Date()) {
 }
 export const isHelp = text => /^\s*(help|\?|commands|what (else )?can you (do|help( me)? with)\??|what can i (say|ask|ask you|type|do here)\??|show me what you can do|what do you do\??|how do i use (you|this|meridian)\??)\s*$/i.test(text);
 const HELP = [
-  ['Calendar', '“Chem test Friday at 8”, “Practice every Tuesday at 5”, “Move chem to 5”, “No practice this week”, “What’s due this week?”'],
+  ['Calendar', '“Chem test Friday at 8”, “Practice every Tuesday at 5”, “Move practice to 6 this week only”, “No practice this week”, “What’s due this week?”'],
   ['Reminders', '“Remind me to call mom tonight at 8”, “Remind me an hour before practice”'],
   ['Goals and habits', '“Add learning guitar to my goals”, “Add a habit: read 10 pages”, “I read 2 books”, “Show my goals”'],
   ['Your day', '“Plan my day”, “What’s left today?”, “I drank 2 glasses of water”, “What did I do yesterday?”'],
@@ -249,9 +249,9 @@ const actions = {
 // Whole words only: "weather" isn't about eating, and "universe" isn't a Bible verse.
 const intents = [
   { id: 'reset', test: /\breset\b|\brecharge|\breboot\b/ },
-  { id: 'week', test: /set ?up my week|set up (the|this) week|plan (my|the|this) week|\bmy week\b/ },
+  { id: 'week', test: /\b(?:set ?up|plan|organi[sz]e|map out|prep(?:are)?|start|ready for|help me with) (?:for )?(?:my|the|this|next) week\b|^my week[?.!]*$/ },
   { id: 'setback', test: /\b(?:failed|flunked|bombed|failing)\b.*\b(?:tests?|quiz|exam|class|course|final|midterm|math|school|grade)\b|\b(?:bad|terrible|awful) (?:grade|test score)\b|\bgot an? [df] (?:on|in)\b/ },
-  { id: 'stress', test: /\bstress\w*|\banxi\w*|\bworr(?:y|ied|ies|ying)\b|\boverwhelm\w*|\bsad\b|\b(?:feel|feeling|i'?m|so|been) (?:\w+ )?down\b|\bdepress\w*|\blonely\b|\bangry\b|\bupset\b|\bheartbroken\b|\bcrying\b|\bgiv(?:e|ing) up\b|\bfight with\b|\bnobody (?:likes|cares|loves|gets)\b|\bno friends\b|\bleft out\b|\bbull(?:y|ied|ying)\b|\bmad at me\b|\bhate (?:my|school|this)\b|\bmiss (?:my|him|her|them)\b|\bnervous\b|\bscared\b|\b(?:parents?|mom|dad|family|brother|sister)\b.*\b(?:fight\w*|divorc\w*|yell\w*|arguing)\b/ },
+  { id: 'stress', test: /\bstress\w*|\b(?:today|day|week|month|year|morning|night) (?:was|is|has been|is going to be) (?:so |such |really |pretty |just |kinda |a )*(?:rough|hard|long|bad|awful|terrible|horrible|crazy|exhausting|the worst)\b|\b(?:rough|hard|long|bad|awful|terrible|horrible) (?:day|week|month|year|night|morning)\b|\banxi\w*|\bworr(?:y|ied|ies|ying)\b|\boverwhelm\w*|\bsad\b|\b(?:feel|feeling|i'?m|so|been) (?:\w+ )?down\b|\bdepress\w*|\blonely\b|\bangry\b|\bupset\b|\bheartbroken\b|\bcrying\b|\bgiv(?:e|ing) up\b|\bfight with\b|\bnobody (?:likes|cares|loves|gets)\b|\bno friends\b|\bleft out\b|\bbull(?:y|ied|ying)\b|\bmad at me\b|\bhate (?:my|school|this)\b|\bmiss (?:my|him|her|them)\b|\bnervous\b|\bscared\b|\b(?:parents?|mom|dad|family|brother|sister)\b.*\b(?:fight\w*|divorc\w*|yell\w*|arguing)\b/ },
   { id: 'missed', test: /\b(?:missed|skipped|forgot|broke)\b.*\b(?:work ?out|habits?|devotional|gym|yesterday|day|streak|water|reading)\b/ },
   { id: 'good', test: /\b(?:great|good|awesome|amazing|best) (?:day|news|week)\b|\bproud of\b|\bi'?m (?:so |really |very )?(?:happy|excited|thankful|grateful|blessed)\b|\bi did it\b|\b(?:i|we) (?:passed|won|made it|made the team)\b/ },
   { id: 'bored', test: /\bbored\b|\bnothing to do\b/ },
@@ -262,7 +262,7 @@ const intents = [
   { id: 'faith', test: /\bfaith\b|\bpray\w*|\bscriptures?\b|\bbible\b|\bverses?\b|\bgod(?:'s)?\b|\bjesus\b|\bchrist\b|\bchurch\b|\bdevotion\w*|\bworship\w*|\bspiritual\w*/ },
   { id: 'food', test: /\bfoods?\b|\beat(?:ing)?\b|\bmeals?\b|\bdiet\b|\bnutrition\w*|\bprotein\b|\bsnacks?\b|\bjunk\b|\bsugar\b|\bhungry\b|\bcalories?\b|\bbreakfast\b|\blunch\b|\bdinner\b/ },
   { id: 'water', test: /\bwater\b|\bhydrat\w*|\bdrink\w*/ },
-  { id: 'progress', test: /\bprogress\b|\bhow am i\b|\bhow(?:'?m| am) i doing\b|\bstats\b|\bstreaks?\b|\bweek\b|\breview\b/ },
+  { id: 'progress', test: /\bprogress\b|\bhow am i\b|\bhow(?:'?m| am) i doing\b|\bstats\b|\bstreaks?\b|^(?:so )?(?:how|what|show|give|tell|recap|summar\w+|review)\b.*\bweek(?:ly)?\b|\babout (?:my|this|last) week\b|^(?:my |this |the |last )?week(?:ly)?(?: so far| recap| summary| report)?[?.!]*$|\breview\b/ },
   { id: 'motivation', test: /\bmotivat\w*|\bquit(?:ting)?\b|\bdisciplin\w*|\bconsisten\w*|\bhabits?\b|\bcan'?t\b|\bstruggl\w*|\bfail(?:ed|ing|ure)?\b/ },
   { id: 'thanks', test: /^(thanks|thank you|thx|ty)\b/ },
   { id: 'night', test: /^(good ?night|gn|bye|goodbye|see you|see ya|cya)\b/ },
@@ -271,7 +271,7 @@ const intents = [
   { id: 'greeting', test: /^(hi|hey|hello|yo|good (morning|afternoon|evening)|sup|what'?s up|how are you|how'?s it going)\b/ }
 ];
 // A question about the world ("who won the game?"), not about you: only the AI can answer those.
-const asksFact = text => /\s/.test(text) && /^(?:so )?(?:how (?:many|much|old|tall|big|far|long|fast|does|do|did)|what(?:'?s| is| are| was| were| does| did)?|who(?:'?s)?|when|where|which|why|is|are|does|define|translate|solve)\b/.test(text) && !/\b(?:i|i'?m|i'?ve|me|my|mine|we|our|workouts?|verse|verses)\b/.test(text);
+const asksFact = text => /\s/.test(text) && /^(?:so )?(?:how (?:many|much|old|tall|big|far|long|fast|does|do|did)|what(?:'?s| is| are| was| were| does| did)?|who(?:'?s)?|when|where|which|why|is|are|does|define|translate|solve)\b/.test(text) && !/\b(?:i|i'?m|i'?ve|me|my|mine|we|our|workouts?|verse|verses)\b|\bhow (?:did|was|is|has) (?:this|the|last) week\b/.test(text);
 
 // Nothing logged yet: no habits, workouts, focus, faith or water. A checklist would feel like homework.
 export const isFreshStart = context => !context.xp && !context.workoutsThisWeek && !context.focusSessionsThisWeek && !context.habitsDone.length && !context.devotionalToday && !context.waterToday && !context.focusMinutesToday;

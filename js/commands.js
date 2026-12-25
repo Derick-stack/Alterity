@@ -76,17 +76,19 @@ function whenAll({ repeat, days, date, time, until, interval }) {
   if (repeat === 'daily' && until && !(interval > 1)) return `every day from ${nice(date)} to ${nice(until)}${at}`;
   return `${often}${at}, starting ${nice(date)}${until ? `, until ${nice(until)}` : ''}`;
 }
+/** Asked for "the first Sunday of every month", which the calendar can't do (js/study-plan.js: `once`): say it's just the next one. */
+const justNext = ({ once }) => (once ? ` That’s just the next one: I can’t repeat on the ${once} of every month yet.` : '');
 /** A card to confirm an event read from a sentence: `parsed` is what parseQuickAdd returns. */
 export function eventProposal(parsed, { remind = false, ring = false, defaulted = '' } = {}) {
   const when = whenAll(parsed);
   const plan = parsed.exam && !remind ? ` It also plans ${WEIGHTS[parsed.weight].offsets.length} study sessions before it.` : '';
   return {
     kind: 'event', confirm: remind ? 'Set reminder' : 'Add to calendar', href: 'calendar.html',
-    summary: remind ? `Remind you: “${parsed.title}” ${when}${defaulted}.` : `Add “${parsed.title}” to your calendar ${when}${parsed.time ? '' : ' (all day)'}.${plan}${ring ? ` I’ll remind you ${parsed.time ? 'when it starts' : 'at 9:00 AM that day'}.` : ''}`,
+    summary: (remind ? `Remind you: “${parsed.title}” ${when}${defaulted}.` : `Add “${parsed.title}” to your calendar ${when}${parsed.time ? '' : ' (all day)'}.${plan}${ring ? ` I’ll remind you ${parsed.time ? 'when it starts' : 'at 9:00 AM that day'}.` : ''}`) + justNext(parsed),
     apply() {
       const undo = saveQuickEvent(parsed, { source: 'meridian', ...(remind || ring ? { reminder: true } : {}), ...(remind ? { type: 'custom' } : {}) });
       if (remind || ring) allowReminders();
-      return { text: remind ? `Reminder set: ${when.replace(/^on /, '')}. You’ll get a notification, even with Alterity closed if you’re signed in and allowed notifications.` : `Added “${parsed.title}” ${when}.`, undo };
+      return { text: (remind ? `Reminder set: ${when.replace(/^on /, '')}. You’ll get a notification, even with Alterity closed if you’re signed in and allowed notifications.` : `Added “${parsed.title}” ${when}.`) + justNext(parsed), undo };
     }
   };
 }
@@ -110,7 +112,7 @@ export function severalEvents(text, now = new Date(), { ring = false } = {}) {
   }
   return {
     kind: 'events', confirm: `Add all ${events.length}`, href: 'calendar.html',
-    summary: `Add to your calendar:\n${events.map(event => `• “${event.title}” ${whenAll(event)}`).join('\n')}${ring ? '\nI’ll remind you about each.' : ''}`,
+    summary: `Add to your calendar:\n${events.map(event => `• “${event.title}” ${whenAll(event)}${event.once ? ` (just the next one: I can’t repeat on the ${event.once} of every month yet)` : ''}`).join('\n')}${ring ? '\nI’ll remind you about each.' : ''}`,
     apply() {
       const undos = events.map(event => saveQuickEvent(event, { source: 'meridian', ...(ring ? { reminder: true } : {}) }));
       if (ring) allowReminders();
@@ -198,9 +200,46 @@ export function skipProposal(event, day) {
     }
   };
 }
-/** A proposal to move an event to a new day and/or time ("to 5", "to friday", "to tomorrow at 4pm"). */
-export function moveProposal(event, target, now = new Date(), { exact = false } = {}) {
-  const phrase = String(target || '').trim().replace(/^(?:to|until|till|for)\s+/i, '');
+// "…this week only", "just this once", "today only": one day of something that repeats, not all of them.
+const ONLY = /(?:^|\s)(?:but\s+)?(?:(?:just|only)\s+(?:for\s+)?(today|tonight|tomorrow)|(?:for\s+)?(today|tonight|tomorrow)\s+only|(?:(?:just|only)\s+)?(?:for\s+)?(?:(this|next)\s+week|this\s+time|this\s+once|one\s+time)(?:'s)?(?:\s+only)?|just\s+once)(?=$|[\s,.!?])/i;
+/** Takes those words out: { rest, once, week: 'this' | 'next' | '', day: 'today' | 'tomorrow' | '' }. "To next week" is where it goes, so it stays. */
+function justOnce(text) {
+  const found = { once: false, week: '', day: '' };
+  const rest = String(text || '').replace(ONLY, (all, just, only, week, at) => {
+    if (/\b(?:to|until|till)$/i.test(text.slice(0, at))) return all;
+    Object.assign(found, { once: true, week: (week || '').toLowerCase(), day: (just || only || '').toLowerCase().replace('tonight', 'today') });
+    return ' ';
+  }).replace(/\s+/g, ' ').trim();
+  return rest ? { ...found, rest } : { rest: String(text || ''), once: false, week: '', day: '' };
+}
+const midnight = now => new Date(now.getFullYear(), now.getMonth(), now.getDate());
+/** The day of a repeating event that's meant by `one` ({ week, day } from justOnce, or a `date`), or null when it isn't on then. */
+function whichDay(event, { week, day, date }, now) {
+  const today = midnight(now);
+  if (date || day) { const only = date ? fromKey(date) : addDays(today, day === 'tomorrow' ? 1 : 0); return occursOn(event, only) ? only : null; }
+  const over = event.time && event.time <= `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`; // today's has been
+  // "This week" is what's left of it; "next week" is Sunday to Saturday after it; otherwise it's the next one.
+  const [first, count] = week === 'next' ? [addDays(startOfWeek(today), 7), 7] : [over ? addDays(today, 1) : today, week === 'this' ? 7 - today.getDay() - (over ? 1 : 0) : 400];
+  return Array.from({ length: count }, (_, ahead) => addDays(first, ahead)).find(then => occursOn(event, then)) || null;
+}
+const openCalendar = [{ label: 'Open calendar', href: 'calendar.html' }];
+const DATED = /\b(?:today|tonight|tomorrow|the\s+\d{1,2}|\d{1,2}(?:st|nd|rd|th)|\d{1,2}\/\d{1,2}|in\s+\w+\s+(?:day|week)s?|next\s+(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)(?:day)?|(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\.?\s+\d)/i;
+const WEEKDAY = /\b(?:sun|mon|tue|tues|wed|wednes|thu|thur|thurs|fri|sat|satur)(?:day)?\b/i;
+// "Dentist to Tuesday next week", for something that happens once, is where it goes. "Dentist to 4 next week", when it's on then, says which one.
+const goesNextWeek = (event, week, target, now) => week === 'next' && !repeats(event) && (WEEKDAY.test(target) || dateKey(startOfWeek(fromKey(event.date))) !== dateKey(addDays(startOfWeek(midnight(now)), 7)));
+
+/** A proposal to move an event to a new day and/or time ("to 5", "to friday", "to tomorrow at 4pm"). `one`: which day of a repeating one. */
+export function moveProposal(event, target, now = new Date(), { exact = false, one = null } = {}) {
+  const only = exact ? null : justOnce(target); // "…got moved to 6 this week"
+  const said = only?.once && !goesNextWeek(event, only.week, target, now) ? only.rest : target;
+  const phrase = String(said || '').trim().replace(/^(?:to|until|till|for)\s+/i, '');
+  const weekly = repeats(event) && ['daily', 'weekly'].includes(event.recurrence.frequency);
+  if (!exact && /^next\s+week$/i.test(phrase)) {
+    if (weekly && !(event.recurrence.interval > 1)) return { kind: 'show', text: `“${event.title}” is ${whenOf(event)}, so it’s already on next week. To leave out this week’s, say “skip ${event.title.toLowerCase()} this week”.`, links: openCalendar };
+    if (!repeats(event)) return moveProposal(event, dateKey(addDays(startOfWeek(midnight(now)), 7 + fromKey(event.date).getDay())), now, { exact: true });
+  }
+  // A weekly thing moved to one date ("to the 20th", "to tomorrow") is moved that once; "to Friday" is every week.
+  const single = exact || !repeats(event) ? null : one || (only.once ? only : weekly && DATED.test(phrase) ? { week: '', day: '', date: '' } : null);
   const spoken = /^\d{1,2}(?::\d{2})?$/.test(phrase) ? `at ${phrase}` : phrase;
   const when = readWhen(spoken, now);
   let time = when.time;
@@ -208,14 +247,23 @@ export function moveProposal(event, target, now = new Date(), { exact = false } 
   // (or for 1–7, which nobody means as morning).
   const hour = Number(time.slice(0, 2));
   if (time && !exact && !/\b(am|pm|a\.m\.|p\.m\.|noon|midnight|morning)\b/i.test(phrase) && hour < 12 && (hour < 8 || Number(String(event.time || '00').slice(0, 2)) >= 12)) time = `${String(hour + 12).padStart(2, '0')}:${time.slice(3)}`;
-  const date = when.date ? key(when.date) : event.date;
   if (!when.date && !time) return null;
-  if (date === event.date && (time || event.time) === event.time) return { kind: 'show', text: `“${event.title}” is already on ${nice(event.date, event.time)}.`, links: [{ label: 'Open calendar', href: 'calendar.html' }] };
+  if (single) {
+    const from = whichDay(event, single, now);
+    if (!from) return { kind: 'show', text: `“${event.title}” isn’t on ${single.date ? nice(single.date) : single.day || (single.week ? `${single.week} week${single.week === 'this' ? ' anymore' : ''}` : 'anymore')}. It’s ${whenOf(event)}.`, links: openCalendar };
+    let to = when.date || from;
+    // "Next week's practice to Thursday" is that week's Thursday, or the first one still to come.
+    if (when.date && WEEKDAY.test(phrase) && !DATED.test(phrase)) { to = addDays(startOfWeek(from), to.getDay()); if (to <= midnight(now)) to = addDays(to, 7); }
+    return moveOne(event, key(from), { date: key(to), time: time || event.time || '' });
+  }
+  const date = when.date ? key(when.date) : event.date;
+  const there = { kind: 'show', text: `“${event.title}” is already ${whenOf(event)}.`, links: openCalendar };
+  if (date === event.date && (time || event.time) === event.time) return there;
   const next = { date, time: time || event.time || '' };
   if (repeats(event) && date !== event.date) {
     const { frequency, days = [] } = event.recurrence;
     // "Move choir to Friday", when choir is on Mondays and Wednesdays: no telling which one is meant.
-    if (frequency === 'daily' || days.length > 1) return { kind: 'show', text: `“${event.title}” is ${whenOf(event)}. To change its days, open it on the calendar. For one time only, say “cancel ${event.title.toLowerCase()} this week” and add the new one.`, links: [{ label: 'Open calendar', href: 'calendar.html' }] };
+    if (frequency === 'daily' || days.length > 1) return { kind: 'show', text: `“${event.title}” is ${whenOf(event)}. To change its days, open it on the calendar. For one time only, say which day, like “move ${days.length ? DAYS[dayCodes.indexOf(days[0])].replace(/^./, letter => letter.toUpperCase()) : 'tomorrow'}’s ${event.title.toLowerCase()} to ${fromKey(date).toLocaleDateString('en-US', { weekday: 'long' })}”.`, links: openCalendar };
     // A weekly one goes to the new weekday from its first week on, so the days it already happened stay about right.
     if (frequency === 'weekly') {
       const [from, target] = [fromKey(event.date), fromKey(date)];
@@ -224,9 +272,10 @@ export function moveProposal(event, target, now = new Date(), { exact = false } 
     }
   }
   const [was, will] = repeats(event) ? [whenOf(event), whenOf({ ...event, ...next })] : [nice(event.date, event.time), nice(next.date, next.time)];
+  if (was === will) return there;
   return {
     kind: 'event-move', href: 'calendar.html',
-    summary: `Move “${event.title}” from ${was} to ${will}.${repeats(event) ? ' That changes all of them.' : ''}`,
+    summary: `Move “${event.title}” from ${was} to ${will}.${repeats(event) ? ` That changes all of them.${weekly && !exact ? ` (Just one? Add “${event.recurrence.frequency === 'daily' ? 'today' : 'this week'} only”.)` : ''}` : ''}`,
     confirm: 'Move it',
     apply() {
       const before = { date: event.date, time: event.time, recurrence: event.recurrence, remindedFor: event.remindedFor || '' };
@@ -234,6 +283,21 @@ export function moveProposal(event, target, now = new Date(), { exact = false } 
       updateCalendarEvent(event.id, { ...next, remindedFor: '' });
       if (exam) setExam(exam, next.date);
       return { text: `Moved “${event.title}” to ${will}.`, undo: () => { updateCalendarEvent(event.id, before); if (exam) setExam(exam, before.date); } };
+    }
+  };
+}
+/** One day of a repeating event, on another day or at another time: that day is left out, and a copy takes its place. */
+function moveOne(event, day, next) {
+  if (next.date === day ? next.time === (event.time || '') : occursOn(event, fromKey(next.date))) return { kind: 'show', text: `“${event.title}” is already on ${nice(next.date, event.time)}.${next.date === day ? '' : ` To leave out ${nice(day)}, delete it from that day on the calendar.`}`, links: openCalendar };
+  return {
+    kind: 'event-move', href: 'calendar.html', confirm: 'Move it',
+    summary: `Move “${event.title}” just this once: from ${nice(day, event.time)} to ${nice(next.date, next.time)}. The other days stay.`,
+    apply() {
+      const { skip = [], ...own } = getState().calendarEvents.find(item => item.id === event.id) || event;
+      const id = `event-${crypto.randomUUID()}`;
+      updateCalendarEvent(event.id, { skip: [...new Set([...skip, day])] });
+      addCalendarEvent({ ...own, ...next, id, recurrence: { frequency: 'none', interval: 1, days: [], until: '' }, remindedFor: '' });
+      return { text: `“${event.title}” is on ${nice(next.date, next.time)}, just this once.`, undo: () => { update(state => { state.calendarEvents = state.calendarEvents.filter(item => item.id !== id); }); updateCalendarEvent(event.id, { skip }); } };
     }
   };
 }
@@ -256,6 +320,13 @@ export function deleteProposal(event) {
 
 /** "Chem quiz got moved to Thursday", "practice is at 5 now", "make youth group start at 7" */
 function moved(text, now) {
+  // "Practice is at 6 today", "choir is on Thursday this week": when it's on the calendar every week, that's one of them.
+  const that = /^(?:my\s+|the\s+|our\s+)?(.+?)\s+(?:is|starts|will be)\s+((?:at|on)\s+.+?)\s+(?:(this\s+week)|(today|tonight|tomorrow))(?:\s+only)?[.!]?$/i.exec(text);
+  const weekly = that && findEvent(tidy(that[1]), getState(), now);
+  if (weekly && repeats(weekly)) {
+    const one = { week: that[3] ? 'this' : '', day: (that[4] || '').toLowerCase().replace('tonight', 'today'), date: '' };
+    if (one.week || whichDay(weekly, one, now)) return moveProposal(weekly, that[2], now, { one });
+  }
   const changed = /^(?:my\s+|the\s+|our\s+)?(.+?)\s+(?:(?:is|was|got|has been|gets?)\s+(?:being\s+)?)?(?:moved|changed|pushed|rescheduled|switched|postponed)(?:\s+(?:back|up))?\s+(?:to|until|till)\s+(.+?)[.!]?$/i.exec(text);
   const nowAt = /^(?:my\s+|the\s+|our\s+)?(.+?)\s+(?:is|starts|will be)\s+(?:now\s+)?((?:at|on)\s+.+?)(?:\s+(?:now|instead))+[.!]?$/i.exec(text) || /^(?:my\s+|the\s+|our\s+)?(.+?)\s+(?:is|starts)\s+now\s+((?:at|on)\s+.+?)[.!]?$/i.exec(text);
   const make = /^(?:please\s+)?(?:make|set)\s+(?:my\s+|the\s+)?(.+?)\s+(?:start\s+|be\s+)?((?:at|on|to|for)\s+.+?)[.!]?$/i.exec(text);
@@ -278,6 +349,9 @@ export const mayNeedHelp = text => { const said = String(text || '').toLowerCase
 
 const unfinishedGoals = (state = getState()) => (state.goals || []).filter(goal => !goal.done);
 
+/** "3 study sessions this week": the AI can place them; by itself the app adds one at a time. */
+export const manySessions = text => /^(?:please\s+)?(?:schedule|plan|add|make|create|book|set up|put)\b/i.test(text) && /\bstud(?:y|ying)\b/i.test(text) && /\b(?:\d{1,2}|two|three|four|five|six|some|a few|several|a couple(?: of)?)\s+(?:[\w']+\s+){0,3}?(?:sessions|blocks)\b/i.test(text);
+
 // Slips that aren't words of their own, so they're safe to put right anywhere.
 const SLIPS = { tst: 'test', tets: 'test', tset: 'test', quizz: 'quiz', qiuz: 'quiz', exma: 'exam', wendsday: 'wednesday', wensday: 'wednesday', wendesday: 'wednesday', thrusday: 'thursday', tusday: 'tuesday', teusday: 'tuesday', saterday: 'saturday' };
 const REMIND_TOO = /[,\s]+(?:and|&|then|also)\s+(?:also\s+)?remind me(?:\s+(?:about it|of it|too|then|when it starts))?[.!]?$/i;
@@ -291,7 +365,7 @@ const addTo = (list, item) => { update(state => { state[list].push(item); }); re
  */
 export function parseCommand(input, now = new Date()) {
   // Phone keyboards type curly quotes (haven’t); treat them like straight ones.
-  const typed = input.trim().replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[A-Za-z]{3,10}/g, word => SLIPS[word.toLowerCase()] || word);
+  const typed = input.trim().replace(/[^\S\n]+/g, ' ').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[A-Za-z]{3,10}/g, word => SLIPS[word.toLowerCase()] || word);
   // "Don't let me forget to…" and "text grandma at 5" (which the app can't do itself) are reminders.
   const asked = typed.replace(/^(?:please\s+)?(?:add|make|create|set)\s+(?:me\s+)?(?:a|another)\s+reminder\s+(to|for|about|that)\s+/i, (all, word) => `remind me ${/^(?:for|that)$/i.test(word) ? 'about' : word} `)
     .replace(/^(?:please\s+)?(?:ping|notify|alert|nudge|buzz)\s+me\s+/i, 'remind me ')
@@ -319,22 +393,30 @@ export function parseCommand(input, now = new Date()) {
   }
 
   // Move an event: "move chem to 5", "reschedule the dentist to Friday at 3pm", "push youth group to next week".
-  const move = /^(?:please\s+|can you\s+)?(?:move|reschedule|push|shift|bump|change)\s+(?:my\s+|the\s+)?(.+?)\s+(?:to|until|till)\s+(.+?)\??$/i.exec(text);
-  if (move) {
-    const named = readWhen(move[1], now);
+  const once = justOnce(text);
+  for (const [said, which] of once.once ? [[once.rest, once], [text, null]] : [[text, null]]) {
+    const move = /^(?:please\s+|can you\s+)?(?:move|reschedule|push|shift|bump|change)\s+(?:my\s+|the\s+)?(.+?)\s+(?:to|until|till)\s+(.+?)\??$/i.exec(said);
+    if (!move) continue;
+    const named = readWhen(move[1].replace(/\b(\w+day|tonight|tomorrow)'s\b/gi, '$1'), now);
     const event = findEvent(tidy(named.rest), getState(), now, named.date ? key(named.date) : '');
-    if (event) return moveProposal(event, move[2], now) || { kind: 'show', text: `When should “${event.title}” move to? Try “move ${tidy(named.rest)} to Friday at 5”.`, links: [] };
+    if (!event || goesNextWeek(event, which?.week, move[2], now)) continue;
+    // "Friday's practice", "practice on Friday" is that one; so is "Friday practice" when it's on other days too.
+    const day = named.date && (/\b(?:\w+day|tonight|tomorrow)'s\b|\bon\s|\b(?:today|tonight|tomorrow)\b/i.test(move[1]) || event.recurrence?.days?.length > 1) ? key(named.date) : '';
+    return moveProposal(event, move[2], now, { one: which || day ? { week: '', day: '', ...which, date: day } : null }) || { kind: 'show', text: `When should “${event.title}” move to? Try “move ${tidy(named.rest)} to Friday at 5”.`, links: [] };
   }
   const shifted = moved(text, now);
   if (shifted) return shifted;
   // One day off: "cancel youth group this week", "no practice friday". Then deleting: "delete chem test", "cancel the dentist".
   const away = /^(?:please\s+|can you\s+)?take\s+(?!(?:an?|the|some|this|next)\s+(?:day|week|time|morning|night)|(?:sun|mon|tues|wednes|thurs|fri|satur)day\b|today\b|tomorrow\b)(?:my\s+|the\s+)?(.+?)\s+off(?:\s+(?:of\s+)?(?:my\s+|the\s+)?calendar)?(?=\s|$)(.*)$/i.exec(text); // "take the science fair off my calendar"
-  const off = away ? [text, 'remove', `${away[1]}${away[2]}`] : /^(?:please\s+|can you\s+)?(?:(delete|cancel|remove|clear|take off|skip)|no)\s+(?:my\s+|the\s+)?(.+?)(?:\s+(?:from|off|on)\s+(?:my\s+|the\s+)?calendar)?\??$/i.exec(text);
+  // "Practice got cancelled today": the same as cancelling it, for the next time when it repeats.
+  const called = /^(?:my\s+|the\s+|our\s+)?(?!(?:i|we|he|she|they|you|it|that|this|who|what)\b)(.+?)(?:\s+(?:got|gets|was|is|has been)|'s)\s+(?:cancell?ed|called off)(?!\s+(?:on|by|because|due|my|your)\b)(?:\s+(.+?))?[.!]?$/i.exec(text);
+  const off = called ? [text, 'cancel', `${called[1]} ${called[2] || ''}`.trim()] : away ? [text, 'remove', `${away[1]}${away[2]}`] : /^(?:please\s+|can you\s+)?(?:(delete|cancel|remove|clear|take off|skip)|no)\s+(?:my\s+|the\s+)?(.+?)(?:\s+(?:from|off|on)\s+(?:my\s+|the\s+)?calendar)?\??$/i.exec(text);
   if (off && !/\b(goal|habit|note|account|chat|history|everything|all)\b/i.test(off[2])) {
     const week = /\b(this|next)\s+week\b/i.exec(off[2]);
     const named = readWhen(week ? off[2].replace(week[0], ' ') : off[2], now);
     const event = findEvent(tidy(named.rest), getState(), now, named.date ? key(named.date) : '');
-    if (event && repeats(event) && (named.date || week || /^skip$/i.test(off[1] || ''))) {
+    if (called && !event && /^(?:school|class(?:es)?|work)$/i.test(tidy(named.rest)) && named.date) return eventProposal({ ...parseQuickAdd(off[2], now), title: `No ${tidy(named.rest).toLowerCase()}`, date: parseDay(off[2], now), type: 'custom', exam: false }, { ring: false });
+    if (event && repeats(event) && (named.date || week || called || /^skip$/i.test(off[1] || ''))) {
       // "This week" is what's left of it; "next week" is Sunday to Saturday after it. "Skip practice" is the next one.
       const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
       const [first, count] = named.date ? [named.date, 1] : /^next$/i.test(week?.[1] || '') ? [addDays(startOfWeek(today), 7), 7] : [today, week ? 7 - today.getDay() : 60];
@@ -399,7 +481,7 @@ export function parseCommand(input, now = new Date()) {
   if (habit) {
     const when = readWhen(habit[1], now);
     const picked = when.repeat === 'weekly' && when.days.length > 0;
-    const title = capital(tidy(picked || when.repeat === 'daily' ? stripWhen(habit[1]) : habit[1]));
+    const title = capital(tidy(picked || when.repeat === 'daily' ? stripWhen(habit[1], { keepLength: true }) : habit[1]));
     if (!title) return null;
     const often = picked ? howOften('weekly', when.days) : 'every day';
     const schedule = { type: picked ? 'weekdays' : 'daily', days: picked ? when.days.map(code => dayCodes.indexOf(code)) : [], target: 3 };
@@ -489,8 +571,8 @@ export function parseCommand(input, now = new Date()) {
     const named = Boolean(when.time);
     // No time given: 9 in the morning on another day, 6 in the evening today.
     const time = when.time || (day && when.repeat === 'none' ? '09:00' : '18:00');
-    const title = capital(stripWhen(remind[1])) || 'Reminder';
-    const parsed = { title, date: when.repeat === 'none' ? day || key(now) : key(when.date || now), time, minutes: 0, type: 'custom', repeat: when.repeat, days: when.repeat === 'weekly' && !when.days.length ? [dayCodes[(when.date || now).getDay()]] : when.days, exam: false, weight: '' };
+    const title = capital(stripWhen(remind[1], { keepLength: true })) || 'Reminder';
+    const parsed = { title, date: when.repeat === 'none' ? day || key(now) : key(when.date || now), time, minutes: 0, type: 'custom', repeat: when.repeat, days: when.repeat === 'weekly' && !when.days.length ? [dayCodes[(when.date || now).getDay()]] : when.days, exam: false, weight: '', once: when.once };
     return eventProposal(parsed, { remind: true, defaulted: named || day ? '' : ' (no time given, so 6 pm)' });
   }
 
@@ -500,7 +582,7 @@ export function parseCommand(input, now = new Date()) {
   if (both) return both;
   // No day yet: ask for it, rather than guessing today.
   const undated = /^(?:please\s+)?(?:schedule|book(?=\s+(?:me|an?|my|the)\b))\s+(?:me\s+)?(.+)$|^(?:please\s+)?(?:put|add)\s+(.+?)\s+(?:to|on|in)\s+(?:my\s+|the\s+)?calendar$/i.exec(text);
-  if (undated && !/^(?:out\s+)?(?:my|the|a)\s+(?:day|week|weekend|morning|evening|night|time|life|month)\b/i.test(undated[1] || undated[2])) {
+  if (undated && !manySessions(text) && !/^(?:out\s+)?(?:my|the|a)\s+(?:day|week|weekend|morning|evening|night|time|life|month)\b/i.test(undated[1] || undated[2])) {
     const { date, time, repeat } = readWhen(undated[1] || undated[2], now);
     const name = capital(stripWhen(undated[1] || undated[2]));
     if (!date && !time && repeat === 'none' && name && name.split(' ').length <= 8) return { kind: 'show', text: `When is “${name}”? Say it with a day, like “${name} Friday at 4”.`, links: [{ label: 'Add the day', fill: `${name} ` }] };
@@ -524,8 +606,9 @@ export function parseCommand(input, now = new Date()) {
 }
 
 // Removes the "when" words, leaving what the thing is: "call grandma tomorrow at 6" → "call grandma".
-function stripWhen(text) {
-  return tidy(readWhen(text).rest.trim()
+function stripWhen(text, { keepLength = false } = {}) {
+  const { rest, lasting } = readWhen(text);
+  return tidy(`${rest.trim()}${keepLength && lasting ? ` ${lasting}` : ''}`
     .replace(/\s+/g, ' ')
     .replace(/[,\s]+(?:please|pls|thanks|thank you)\s*[.!]*\s*$/i, '')
     .replace(/\b(?:for|on|at|by|it'?s)\s*$/i, '')

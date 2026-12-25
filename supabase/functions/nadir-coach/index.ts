@@ -78,11 +78,11 @@ const TOOL_DOCS: Record<string, string> = {
   add_habit: 'add_habit {"title": text}',
   check_habit: 'check_habit {"title": an existing habit} (checks it off for today)',
   add_event: 'add_event {"title": text, "date": "YYYY-MM-DD", "time": "HH:MM" optional}',
-  move_event: 'move_event {"title": an existing event\'s title, "date": "YYYY-MM-DD" optional, "time": "HH:MM" (24-hour) optional} (moves it; give at least one)',
+  move_event: 'move_event {"title": an existing event\'s title, "date": "YYYY-MM-DD" optional, "time": "HH:MM" (24-hour) optional} (moves it, every one if it repeats; give at least one)',
   delete_event: 'delete_event {"title": an existing event\'s title}',
   study_plan: 'study_plan {"name": text, "sessions": [{"title": text, "date": "YYYY-MM-DD", "time": "HH:MM" optional, "minutes": number}] (2-8 sessions)}',
   log_workout: 'log_workout {"title": text, "minutes": number}',
-  do: 'do {"commands": [1 to 4 short commands]} (for anything the tools above can\'t: several things at once, repeats, reminders, or logging what they did. Rewrite what they said as plain commands, each complete with its own day and time, such as "Practice every Tuesday at 5pm", "Remind me tomorrow at 8am to bring my calculator", "Skip practice this week", "I ran 3 miles in 28 minutes", "I got a 92 on my chemistry test", "I drank 2 glasses of water", "Make a note: ask about the lab")',
+  do: 'do {"commands": [1 to 4 short commands]} (for anything the tools above can\'t: several things at once, repeats, reminders, or logging what they did. Rewrite what they said as plain commands, each complete with its own day and time, such as "Practice every Tuesday at 5pm", "Remind me tomorrow at 8am to bring my calculator", "Skip practice this week", "Move practice to 6pm this week only", "I ran 3 miles in 28 minutes", "I got a 92 on my chemistry test", "I drank 2 glasses of water", "Make a note: ask about the lab")',
   open_page: 'open_page {"page": one of today, habits, workouts, focus, study, faith, calendar, goals, progress, settings}'
 };
 export function toolBlock(tools: unknown) {

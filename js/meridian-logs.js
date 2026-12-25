@@ -103,7 +103,7 @@ function faithDone(said, now, state) {
   }
   const passage = /^(?:i\s+)?(?:just\s+)?read\b/i.test(said) ? BIBLE.exec(said)?.[0].trim() : '';
   const did = passage || /^(?:i\s+)?(?:just\s+)?(?:prayed|(?:read|opened)\s+(?:my\s+|the\s+)?bible|went to (?:church|mass|bible study|youth group))\b/i.test(said);
-  if (!did || said.split(/\s+/).length > 9 || /\?$|\b(?:not|didn'?t|haven'?t|never|for)\b/i.test(said)) return null;
+  if (!did || said.split(/\s+/).length > 9 || (!/^i\b/i.test(said) && /\b(?:tomorrow|tonight|later|by|at|every|on|next|in the)\b/i.test(said)) || /\?$|\b(?:not|didn'?t|haven'?t|never|for)\b/i.test(said)) return null;
   const about = passage ? `You read ${capital(passage)}. ` : '';
   // A habit for this ("Pray", "Read my Bible") is checked off by its own reader.
   if (!passage && state.habitDefinitions.some(habit => !habit.archived && (/pray/i.test(said) ? /\bpray/i : /bible|scripture|church/i).test(habit.title))) return null;

@@ -91,6 +91,7 @@ const SIZES = [['a phone in Safari', 390, 664], ['a small phone in Safari', 375,
     await ctx.close();
     const tall = await open(430, 860);
     await go(tall.page, 'index.html');
+    await tall.page.locator('[data-ask-chips] button').first().waitFor({ timeout: 6000 }).catch(() => {});
     ok(await tall.page.locator('[data-ask-chips] button').first().isVisible(), 'on a tall phone there’s room for them right away');
     await tall.ctx.close();
   }

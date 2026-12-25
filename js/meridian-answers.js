@@ -3,7 +3,7 @@
 // the app. No AI, nothing sent, and like every command nothing changes until you tap to confirm.
 import { addDays, dateKey, dayText, fromKey, occursOn, routinesForDate, startOfWeek } from './calendar-utils.js';
 import { describeDistance } from './cardio.js';
-import { clock, deleteProposal, eventProposal, findEvent, howOften, mayNeedHelp, moveProposal, nextDay, nice, parseCommand, parseDay, severalEvents } from './commands.js';
+import { clock, deleteProposal, eventProposal, findEvent, howOften, manySessions, mayNeedHelp, moveProposal, nextDay, nice, parseCommand, parseDay, severalEvents } from './commands.js';
 import { evaluate } from './calc.js';
 import { AREA_INFO, isDone } from './daily-three.js';
 import { searchMatches } from './dock.js';
@@ -65,15 +65,15 @@ function agenda(said, now, state) {
   }
   if (free && !week) return null; // free when?
   if (!week && !/\b(?:calendar|schedule|agenda|coming up|next|planned|events?|how busy|going on)\b/i.test(said)) return null;
-  const nextWeek = /\bnext week\b/i.test(said);
+  const nextWeek = /\bnext week\b/i.test(said); const weekAfter = /\bweek after next\b/i.test(said);
   // This weekend is what's left of it on a Sunday; next weekend is the one after.
   const weekend = /weekend/i.test(said); const nextWeekend = /\bnext weekend\b/i.test(said); const sunday = today.getDay() === 0;
-  const from = nextWeek ? addDays(startOfWeek(today), 7) : weekend ? addDays(today, sunday ? (nextWeekend ? 6 : 0) : 6 - today.getDay() + (nextWeekend ? 7 : 0)) : today;
+  const from = weekAfter ? addDays(startOfWeek(today), 14) : nextWeek ? addDays(startOfWeek(today), 7) : weekend ? addDays(today, sunday ? (nextWeekend ? 6 : 0) : 6 - today.getDay() + (nextWeekend ? 7 : 0)) : today;
   const span = weekend ? (sunday && !nextWeekend ? 1 : 2) : 7;
   const days = Array.from({ length: span }, (_, ahead) => addDays(from, ahead)).map(date => ({ date, lines: dayPlan(state, date).events })).filter(day => day.lines.length);
-  if (days.length) return show(`${nextWeek ? 'Next week:\n' : week ? '' : 'Coming up:\n'}${days.flatMap(({ date, lines }) => lines.map(line => `• ${date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: ${line}`)).join('\n')}`, CALENDAR);
+  if (days.length) return show(`${weekAfter ? 'The week after next:\n' : nextWeek ? 'Next week:\n' : week ? '' : 'Coming up:\n'}${days.flatMap(({ date, lines }) => lines.map(line => `• ${date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: ${line}`)).join('\n')}`, CALENDAR);
   const later = state.calendarEvents.map(event => ({ ...event, date: nextDay(event, now) })).filter(event => event.date > dateKey(addDays(from, span - 1))).sort((a, b) => a.date.localeCompare(b.date))[0];
-  return show(`Nothing on your calendar ${weekend ? `${nextWeekend ? 'next' : 'this'} weekend` : `${nextWeek ? 'next week' : 'in the next 7 days'}`}.${later ? ` Next up: ${later.title}, ${nice(later.date, later.time)}.` : ' Try “Chem test Friday at 8”.'}`, CALENDAR);
+  return show(`Nothing on your calendar ${weekend ? `${nextWeekend ? 'next' : 'this'} weekend` : `${weekAfter ? 'the week after next' : nextWeek ? 'next week' : 'in the next 7 days'}`}.${later ? ` Next up: ${later.title}, ${nice(later.date, later.time)}.` : ' Try “Chem test Friday at 8”.'}`, CALENDAR);
 }
 // What's due: tests, homework and other deadlines on the calendar, and goals with a date.
 const DUE = /\b(?:due|homework|hw|assignments?|tests?|quiz(?:zes)?|exams?|finals?|midterms?|essay|paper|project|report|presentation|deadlines?)\b/i;
@@ -167,7 +167,7 @@ function reminders(said, now, state) {
   return show(list.length ? `Your reminders:\n${list.join('\n')}` : 'No reminders set. Try “Remind me to call mom tonight at 8”.', link);
 }
 function whenIs(said, now, state) {
-  const match = /^when do i have\s+(?:my |the |our )?(.+?)(?:\s+(?:next|again))?\??$/i.exec(said) || /^(?:when(?:'s| is| are|s)|what (?:time|day|date) (?:is|are))\s+(?:my |the |our )?(?:next )?(.+?)(?:\s+(?:again|this week|at|on))?\??$/i.exec(said)
+  const match = /^when do i\s+(?:have\s+(?:my |the |our )?)?(.+?)(?:\s+(?:next|again))?\??$/i.exec(said) || /^(?:when(?:'s| is| are|s)|what (?:time|day|date) (?:is|are))\s+(?:my |the |our )?(?:next )?(.+?)(?:\s+(?:again|this week|at|on))?\??$/i.exec(said)
     || /^(?:when|what (?:time|day)) (?:does|do|will)\s+(?:my |the |our )?(.+?)\s+(?:start|begin|happen|open)s?\??$/i.exec(said);
   if (!match) return null;
   const wanted = match[1];
@@ -180,13 +180,17 @@ function whenIs(said, now, state) {
   const exam = Object.entries(state.studyExams).filter(([, day]) => day >= dateKey(now)).find(([name]) => wanted.toLowerCase().includes(name.toLowerCase()));
   if (exam) return show(`Your ${exam[0]} test is ${nice(exam[1])}, ${away(exam[1], now)}.`, CALENDAR);
   const special = holiday(wanted, now);
-  return special ? show(`${special.name.replace(/^the /, 'The ')} is ${nice(dateKey(special.date))}, ${away(dateKey(special.date), now)}.`) : null;
+  if (special) return show(`${special.name.replace(/^the /, 'The ')} is ${nice(dateKey(special.date))}, ${away(dateKey(special.date), now)}.`);
+  // "When is the first Monday of May?", "what day is April 20?"
+  const when = readWhen(wanted, now);
+  return when.date && when.repeat === 'none' && !when.time && !when.once && !/[a-z0-9]/i.test(when.rest) ? show(`That’s ${nice(dateKey(when.date))}, ${away(dateKey(when.date), now)}.`) : null;
 }
 
 // ---------- Said plainly: "Chem test Friday at 8" ----------
-const HAPPENS = /\b(?:test|quiz|exam|final|midterm|practice|rehearsal|game|match|meet|meeting|tournament|appointment|appt|dentist|doctor|orthodontist|class|lesson|church|youth group|service|party|birthday|bday|wedding|recital|concert|show|trip|flight|interview|shift|work|due|deadline|project|essay|homework|presentation|lab|date|dinner|lunch|breakfast|sleepover|camp|haircut|checkup|tryouts?|competition|conference|club|study|gym|rent|bill|movie|sleep ?over|hangout|bible study|small group|mass|prom|dance|field trip|graduation|break|vacation|holiday|half day|day off|no school|early release|early dismissal|finals|tournament|festival|retreat|scrimmage|tutoring|therapy|physical|audition)\b/i;
+const HAPPENS = /\b(?:test|quiz|exam|final|midterm|practice|rehearsal|game|match|meet|meeting|tournament|appointment|appt|dentist|doctor|orthodontist|class|lesson|church|youth group|service|party|birthday|bday|wedding|recital|concert|show|trip|flight|interview|shift|work|due|deadline|project|essay|homework|presentation|lab|date|dinner|lunch|breakfast|sleepover|camp|haircut|checkup|tryouts?|competition|conference|club|study|gym|rent|bill|movie|sleep ?over|hangout|bible study|small group|mass|prom|dance|field trip|graduation|break|vacation|holiday|half day|day off|no school|early release|early dismissal|finals|tournament|festival|retreat|scrimmage|tutoring|therapy|physical|audition|trash|recycling|laundry|plants|allowance|payday|picture day|spirit (?:day|week)|senior night|opening (?:day|night)|moving day|open house|potluck|fundraiser|report cards?|(?:first|last) day)\b/i;
+const TO_DO = /^(?:turn in|hand in|pay(?! attention)|sign up|submit|return|bring|buy|finish|print|pack|pick up|drop off|memorize|read|clean|wash|fill out|apply|register|order|mail|renew|feed|mow|vacuum|take out)\b/i;
 // Words of someone talking, not scheduling.
-const TALKING = /\b(?:yesterday|last|was|were|went|did|didn'?t|don'?t|can'?t|won'?t|not|feel|feeling|felt|sad|mad|angry|stress\w*|worr\w*|nervous|scared|afraid|anxious|excited|hate|love|like|hope|wish|think|because|but|if|should|would|could|help|hurt|tired|bad|awful|failed?|sick|died|miss(?:ed)?|friend|about|i'?m|freak\w*|panick\w*|cry\w*|dread\w*|surgery|funeral|hospital|moving out)\b/i;
+const TALKING = /\b(?:yesterday|last (?:week|weekend|night|month|year|time|summer|winter|spring|fall|semester|quarter|(?:sun|mon|tues|wednes|thurs|fri|satur)day)(?! (?:of|in)\b)|was|were|went|did|didn'?t|don'?t|can'?t|won'?t|not|feel|feeling|felt|sad|mad|angry|stress\w*|worr\w*|nervous|scared|afraid|anxious|excited|hate|love|like|hope|wish|think|because|but|if|should|would|could|help|hurt|tired|bad|awful|failed?|sick|died|miss(?:ed)?|friend|about|i'?m|freak\w*|panick\w*|cry\w*|dread\w*|surgery|funeral|hospital|moving out)\b/i;
 const REMIND_TOO = /[,\s]+(?:and|&|then|also)\s+(?:also\s+)?remind me(?:\s+(?:about it|of it|too|then|when it starts))?[.!]?$/i;
 function plainEvent(said, now) {
   if (/\?$/.test(said) || said.length > 120 || said.split(/\s+/).length > 14 || TALKING.test(said)) return null;
@@ -199,6 +203,11 @@ function plainEvent(said, now) {
     const read = parseQuickAdd(must[1], now); const { date, time } = readWhen(must[1], now);
     return read && date && read.title.split(' ').length <= 9 ? eventProposal({ ...read, date: parseDay(must[1], now) || read.date }, { ring: true }) : read && time && read.title.split(' ').length <= 9 ? eventProposal(read, { remind: true }) : null;
   }
+  // "Turn in my permission slip tomorrow", "pay Jake back by Friday": something to do that day, so it reminds you.
+  if (TO_DO.test(text)) {
+    const read = parseQuickAdd(text, now); const { date, repeat } = readWhen(text, now);
+    if (read && (date || repeat !== 'none') && read.title.split(' ').length <= 9) return eventProposal({ ...read, date: repeat === 'none' ? parseDay(text, now) || read.date : read.date }, { ring: true });
+  }
   // "I have a math quiz tomorrow", "I got a dentist appointment Tuesday": the thing you have, not you.
   const mine = have.exec(text)?.[0];
   if (mine && /\b(?:have|got|'ve|there)\b/i.test(mine)) text = text.slice(mine.length);
@@ -210,8 +219,8 @@ function plainEvent(said, now) {
   if (!when.date && when.repeat === 'none' && !when.time) return null;
   const read = parseQuickAdd(text, now);
   if (!read || !/[a-z]{2}/i.test(read.title) || read.title.split(' ').length > 8) return null;
-  // "Dad's birthday is June 9" → "Dad's birthday"
-  const title = read.title.replace(/\s+(?:is|are|will be|starts?|happens)$/i, '');
+  // "Dad's birthday is June 9" → "Dad's birthday"; "Friday is my recital" → "Recital"
+  const title = read.title.replace(/\s+(?:is|are|will be|starts?|happens)$/i, '').replace(/^(?:is|are|will be)\s+(?:(?:my|our|the|an?)\s+)?(.)/i, (all, letter) => letter.toUpperCase());
   const thing = HAPPENS.test(title);
   // With no day named ("gym at 6") or after "I have…", it has to be the kind of thing people schedule.
   if ((!when.date && when.repeat === 'none') || mine ? !thing || title.split(' ').length > 5 : !read.time && !thing) return null;
@@ -234,6 +243,12 @@ function shift(said, now, state) {
   if (unit.startsWith('min')) at.setMinutes(at.getMinutes() + count); else if (unit === 'hour') at.setHours(at.getHours() + count); else if (unit === 'month') at.setMonth(at.getMonth() + count); else at.setDate(at.getDate() + count * (unit === 'week' ? 7 : 1));
   const time = event.time ? ` at ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` : '';
   return moveProposal(event, `${dateKey(at)}${time}`, now, { exact: true });
+}
+/** "move robotics to 5", with no robotics on the calendar. (The AI can work out what was meant, so with it this waits.) */
+function nothingToMove(said, now, state, { ai }) {
+  const match = ai ? null : /^(?:move|reschedule|push|shift|bump)\s+(?:my\s+|the\s+)?(.+?)\s+(?:to|until|till)\s+(.+?)[.?!]?$/i.exec(said);
+  const when = match && readWhen(/^\d{1,2}(?::\d{2})?\b/.test(match[2]) ? `at ${match[2]}` : match[2], now);
+  return when && (when.date || when.time) ? show(`I don’t see “${match[1].toLowerCase()}” on your calendar, so I can’t move it. To add it, say its name with a day, like “${match[1].toLowerCase()} Friday at 4”.`, [to('Open calendar', 'calendar.html')]) : null;
 }
 /** "rename chemistry test to chem final": an event, or else a goal or a habit */
 function rename(said, now, state) {
@@ -411,6 +426,7 @@ function focusTimer(said, now) {
 
 // ---------- Study ----------
 function study(said, now, state, { ai }) {
+  if (manySessions(said)) return ai ? null : show('I add study sessions one at a time: say one with a day, like “chemistry study session Monday at 4”. For a test, say “chemistry test Friday”, and I’ll plan the sessions before it.', [to('Open calendar', 'calendar.html')]);
   if (/\bcards?\b.*\bdue\b|\bdue\b.*\bcards?\b/i.test(said) && said.split(' ').length <= 9) {
     const due = dueCount(state);
     return show(due ? `${plural(due, 'flashcard')} due. A few minutes a day keeps them in your head.` : 'No flashcards due right now. You’re caught up.', [to(due ? 'Study now' : 'Open Study', 'focus.html#study')]);
@@ -545,7 +561,7 @@ function findPlace(said) {
   return show(`Here it is: ${where}.`, [to(`Open ${first.label.split(':')[0]}`, first.url), ...(second && second.kind === first.kind ? [to(second.label.split(':')[0], second.url)] : [])]);
 }
 
-const READERS = [clearAll, cantDo, clockNow, reminders, whatsDue, agenda, daysUntil, whenIs, isItOn, shift, rename, remove, reading, goals, today, ...LOG_READERS, cardio, habitDone, lastLift, focusTimer, study, math, identity, findPlace];
+const READERS = [clearAll, cantDo, clockNow, reminders, whatsDue, agenda, daysUntil, whenIs, isItOn, shift, nothingToMove, rename, remove, reading, goals, today, ...LOG_READERS, cardio, habitDone, lastLift, focusTimer, study, math, identity, findPlace];
 // How people start a sentence before getting to it.
 const LEAD_IN = /^(?:(?:yo|hey|hi|hello|ok|okay|so|um+|uh+|well|also|alright|bro|dude|please|pls|plz|meridian|(?:can|could|would|will) you(?: please)?|go ahead and|i need you to)\b[,!.\s]*)+/i;
 /**

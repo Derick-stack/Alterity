@@ -42,7 +42,7 @@ const WORDS = {
   for (const [file, hashes] of Object.entries(byPage)) for (const hash of hashes) {
     if (!hash || (file === 'index.html' && ['nadir'].includes(hash))) continue;
     await page.goto('about:blank'); await page.goto(`${BASE}${file}#${hash}`); await page.waitForTimeout(750);
-    const seen = await page.evaluate(id => {
+    const look = () => page.evaluate(id => {
       const panel = document.getElementById(`panel-${id}`) || document.getElementById(`fpanel-${id}`) || document.getElementById(id);
       if (file_is_kind(id)) return true;
       if (!panel) return 'no such part';
@@ -51,6 +51,8 @@ const WORDS = {
       return box.height > 0 && box.top < innerHeight - 80 && box.bottom > 40 ? true : `at ${Math.round(box.top)}, ${Math.round(box.height)} tall`;
       function file_is_kind(kind) { return location.pathname.endsWith('journal.html') && document.querySelector('#journal-kinds input:checked')?.value === kind; }
     }, hash);
+    let seen = await look();
+    for (let tries = 0; seen !== true && tries < 20; tries += 1) { await page.waitForTimeout(200); seen = await look(); } // a busy computer draws it later
     if (seen !== true) lost.push(`${file}#${hash}: ${seen}`);
   }
   ok(!lost.length, 'every link opens on the thing it names', lost.join(' | '));

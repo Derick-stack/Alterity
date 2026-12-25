@@ -53,7 +53,7 @@ const ok = (label, cond, extra = '') => console.log(`${cond ? 'PASS' : 'FAIL'} $
 
   // lb conversion round trip
   await page.evaluate(() => { const st = JSON.parse(localStorage.getItem('lassitude')); st.workoutSessions.unshift({ id: 'w1', title: 'Bench', date: '2026-12-01', startedAt: 1, finishedAt: 2, durationSeconds: 60, volume: 480, prs: [], exercises: [{ id: 'db-bench-press', name: 'DB bench', muscle: 'Chest', unit: 'reps', sets: [{ reps: 8, weight: 60, unit: 'reps' }] }] }); localStorage.setItem('lassitude', JSON.stringify(st)); });
-  await page.reload(); await page.waitForTimeout(600);
+  await page.reload(); await page.waitForTimeout(600); await page.locator('#personal-records', { hasText: '132.5 lb' }).waitFor({ timeout: 6000 }).catch(() => {});
   ok('Workouts: 60 kg shows as 132.5 lb', (await page.textContent('#personal-records')).includes('132.5 lb'), (await page.textContent('#personal-records')).slice(0, 120));
 
   // Focus Study: no stray null

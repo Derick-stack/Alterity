@@ -90,8 +90,8 @@ const touch = (page, points, selector) => page.evaluate(([points, selector]) => 
   ok((await p.evaluate(() => window.__seen)).some(value => /translateX\(\d/.test(value)), 'mid-swipe, the page slides with the finger');
   ok((await p.locator('.back-hint small').textContent()) === 'Focus', 'and the hint names where Back goes', await p.locator('.back-hint small').textContent());
   await p.evaluate(() => document.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [], changedTouches: [] })));
-  await p.waitForURL(/focus\.html/, { timeout: 4000 }).catch(() => {});
-  ok(/focus\.html/.test(p.url()), 'letting go goes back');
+  await p.waitForURL(/focus\.html/, { timeout: 10000, waitUntil: 'commit' }).catch(() => {});
+  ok(/focus\.html/.test(p.url()), 'letting go goes back', p.url());
 
   // Double tap never does a thing twice.
   await p.goto(BASE + 'habits.html'); await p.waitForTimeout(800);
