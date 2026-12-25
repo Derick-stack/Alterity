@@ -1390,7 +1390,7 @@ test('Meridian: the way people really type', async () => {
   check('i worked out for 45 minutes', 'workout', /45 minutes/);
   check('i lifted for an hour', 'workout', /60 minutes/);
   check('i did my workout', 'show', /how long/i);
-  check('i did 50 pushups', 'show', /50/);
+  check('i did 50 pushups', 'sets', /Push-up: 50 reps/);
   check('skip my workout today', 'workout-skip', /Full body A/);
   check('i drank 2 glasses of water', 'water', /2 glasses.*2 of 8/);
   check('log water', 'water', /1 glass.*1 of 8/);
@@ -1399,7 +1399,7 @@ test('Meridian: the way people really type', async () => {
   check('i read john 3', 'faith', /John 3/);
   check('i got a 92 on my chem test', 'grade', /92%.*Chemistry tests.*86\.9% to 87\.3%/);
   check('i got 18/20 on my chemistry quiz', 'grade', /90%.*Chemistry quizzes/);
-  check('i got a 75 on my bio test', 'show', /Bio/);
+  check('i got a 75 on my bio test', 'grade', /“Bio” class/);
   // Faith
   check('what should i read today', 'show', /Day 3 of 30.*Matthew 6–8/);
   check('verse about strength', 'show', /Philippians 4:13|Isaiah 40:31/);
@@ -1587,7 +1587,7 @@ test('Meridian: several days, two things at once, date ranges, and other everyda
   check('did legs today for an hour', 'workout', /“Legs”, 60 minutes/);
   check('whats my best squat', 'show', /Goblet squat.*lb/);
   // School and faith
-  check('i got an 88 in english', 'show', /“English”/);
+  check('i got an 88 in english', 'grade', /an “English” class/);
   check('i got an A on my essay', 'show', /number/);
   check('make me a practice test', 'show', /Study/);
   check('make me a practice test', null, null, { ai: true });
@@ -2393,4 +2393,48 @@ test('Meridian: more plain talk without the AI', async () => {
   assert.match(ask('set a reminder for 8 tonight to text jess'), /“Text jess” on Wednesday, Mar 10 at 8:00\sPM/);
   assert.match(ask('got a dentist appt thursday at 4:30'), /“Dentist appt”/);
   assert.match(ask('i finished my essay'), /finishing your essay/);
+});
+
+test('Meridian: sets, Daily Three, workout days and new classes from chat', async () => {
+  const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const NOW = new Date(2027, 2, 10, 15, 5);
+  const state = normalized({ onboarding: { completed: true, skipped: true, startedAt: 1 }, workoutPrefs: { unit: 'lb' }, dailyPicks: ['faith', 'fitness', 'focus'],
+    workoutRoutines: [{ id: 'r1', title: 'Leg day', days: [1], active: true, exercises: [] }, { id: 'r2', title: 'Push day', days: [2, 5], active: true, exercises: [] }] });
+  const ask = said => understand(said, NOW, { state });
+  // Sets: saved in today's training, in the person's units.
+  const bench = ask('i benched 135 for 5');
+  assert.match(bench.summary, /Barbell bench press: 135 lb × 5 reps/);
+  const saved = bench.apply();
+  const session = store.getState().workoutSessions.find(item => item.id === 'session-chat-2027-03-10');
+  assert.equal(session.exercises[0].sets.length, 1);
+  assert.ok(Math.abs(session.exercises[0].sets[0].weight - 61.23) < 0.05, 'stored in kg');
+  saved.undo();
+  assert.equal(store.getState().workoutSessions.some(item => item.id === 'session-chat-2027-03-10'), false, 'undo takes it back out');
+  assert.match(ask('log 3 sets of 10 pushups').summary, /Push-up: 3 sets of 10 reps/);
+  assert.match(ask('squat 225 3x5').summary, /back squat: 3 sets of 225 lb × 5/i);
+  assert.match(ask('45 second plank').summary, /plank: 45 sec/i);
+  assert.equal(ask('how much should i bench')?.kind === 'sets', false);
+  // Daily Three
+  const swap = ask('swap fitness for study in my daily three');
+  assert.match(swap.summary, /Faith, Study and Focus/);
+  const undo = swap.apply().undo;
+  assert.deepEqual(store.getState().dailyPicks, ['faith', 'study', 'focus']);
+  undo();
+  assert.deepEqual(store.getState().dailyPicks, ['faith', 'fitness', 'focus']);
+  assert.match(ask('make my daily three faith, study and fitness').summary, /Faith, Fitness and Study/);
+  // Workout days
+  const legs = ask('move leg day to thursday');
+  assert.match(legs.summary, /“Leg day” from Monday to Thursday/);
+  legs.apply();
+  assert.deepEqual(store.getState().workoutRoutines.find(item => item.id === 'r1').days, [4]);
+  assert.match(ask('move push day from tuesday to wednesday').summary, /to Wednesday and Friday/);
+  assert.match(ask('move push day to monday').text, /Which one should move/);
+  // A grade for a class that isn't there yet adds the class.
+  const grade = ask('i got an 88 on my history test');
+  assert.match(grade.summary, /“History” class/);
+  const back = grade.apply().undo;
+  assert.ok(store.getState().studyNotebooks.includes('History'));
+  assert.deepEqual(store.getState().studyGrades.History.scores.tests, [88]);
+  back();
+  assert.equal(store.getState().studyNotebooks.includes('History'), false);
 });

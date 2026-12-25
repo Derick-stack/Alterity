@@ -35,7 +35,7 @@ const PRECACHE = [
   'js/push.js',
   'js/crisis.js',
   'js/quick-event.js',
-  'js/meridian-answers.js', 'js/meridian-logs.js', 'js/meridian-plan.js', 'js/languages.js', 'js/meridian-talk.js', 'js/verses.js',
+  'js/meridian-answers.js', 'js/meridian-logs.js', 'js/meridian-plan.js', 'js/languages.js', 'js/meridian-talk.js', 'js/meridian-lifts.js', 'js/meridian-change.js', 'js/verses.js',
   'js/reminders.js',
   'js/today.js',
   'js/partners.js',

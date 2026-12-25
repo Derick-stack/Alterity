@@ -129,8 +129,19 @@ function grade(said, now, state) {
   const calculator = to('Open the grade calculator', 'focus.html#study-tools');
   if (!name) {
     if (!/\b(?:test|quiz|exam|final|midterm|homework|hw|assignment|worksheet|essay|paper|project|lab|class)\b/.test(what) && !(/\b(?:got|made|scored|earned|received)\s+an?\s+\d.*\bin\s+[\w' ]+$/i.test(said) && words.length <= 2)) return null;
-    const subject = capital(what.replace(/\b(?:test|quiz|exam|final|midterm|homework|hw|assignment|worksheet|essay|paper|project|lab|class)\b.*$/, '').trim());
-    return show(`${score >= 90 ? 'Great score! ' : ''}I don’t have ${subject ? `a class called “${subject}”` : 'that class'} yet. Add it in Study, and then I can keep its grade.`, [calculator]);
+    const subject = capital(what.replace(/\b(?:test|quiz|exam|final|midterm|homework|hw|assignment|worksheet|essay|paper|project|lab|class)\b.*$/, '').replace(/^(?:my|the|our|an?)\s+/i, '').trim()).replace(/\b(?:ap|ib|us|eu|cs|pe)\b/gi, word => word.toUpperCase()).slice(0, 40);
+    // "I got an 88 on my history test", with no History class yet: add the class and the score together.
+    if (!subject || subject.split(' ').length > 3 || /^(?:first|last|next|big|final|pop|unit|practice|\d)/i.test(subject)) return show(`${score >= 90 ? 'Great score! ' : ''}Which class was that? Say it like “I got a ${score} on my history test”.`, [calculator]);
+    const fresh = blankGrades(); fresh.scores[kind].push(score);
+    const grade = weightedGrade(fresh);
+    return {
+      kind: 'grade', confirm: 'Add the class and score', href: 'focus.html#study-tools',
+      summary: `${score >= 90 ? 'Great score! ' : ''}You don’t have ${/^[aeiou]/i.test(subject) ? 'an' : 'a'} “${subject}” class yet. Add it, with ${score}% in its ${kind}?${grade === null ? '' : ` That makes your grade ${round(grade)}% (${letter(grade)}).`}`,
+      apply() {
+        update(draft => { if (!draft.studyNotebooks.includes(subject)) draft.studyNotebooks.push(subject); const entry = structuredClone(draft.studyGrades[subject] || blankGrades()); entry.scores[kind].push(score); draft.studyGrades[subject] = entry; });
+        return { text: `Added the class “${subject}” with ${score}%. You’ll find it in Study.`, undo: () => update(draft => { delete draft.studyGrades[subject]; if (!draft.studyNotes.some(note => note.notebook === subject)) draft.studyNotebooks = draft.studyNotebooks.filter(book => book !== subject); }) };
+      }
+    };
   }
   const before = state.studyGrades[name];
   const next = structuredClone(before || blankGrades());
