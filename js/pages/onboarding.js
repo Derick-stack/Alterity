@@ -1,19 +1,21 @@
 import { finishOnboarding, getState, getDayKey, update } from '../store.js';
 import { $, $$, applyTheme, h, toast } from '../ui.js';
-import { TRACKS, trackOf } from '../daily-three.js';
+import { pickThreeOptions } from '../pick-three.js';
 
+// [id, name, area it belongs to]: habits that belong to an area are only offered when you picked it.
 const starterOptions = [
-  ['scripture', 'Read scripture'], ['workout', 'Workout'], ['water', 'Drink 8 glasses of water'],
-  ['focus', 'Focus session'], ['walk', 'Take a walk'], ['stretch', 'Stretch'],
-  ['journal', 'Write a reflection'], ['prayer', 'Prayer or quiet time']
+  ['scripture', 'Read scripture', 'faith'], ['prayer', 'Prayer or quiet time', 'faith'], ['workout', 'Workout', 'fitness'],
+  ['walk', 'Take a walk'], ['stretch', 'Stretch'], ['water', 'Drink 8 glasses of water'],
+  ['focus', 'Focus session'], ['study', 'Study for 20 minutes'], ['journal', 'Write a reflection']
 ];
-const goalOptions = ['Faith', 'Fitness', 'Focus', 'Habits'];
-// Pre-pick habits that match what the visitor said matters, so step 2 is a quick confirm, not homework.
-const habitsForGoals = { faith: ['scripture', 'prayer'], fitness: ['workout', 'walk'], focus: ['focus', 'journal'], habits: ['water', 'stretch'] };
-const suggestHabits = goals => {
-  const picks = [];
-  for (let round = 0; round < 2 && picks.length < 3; round += 1) goals.forEach(goal => { const id = habitsForGoals[goal]?.[round]; if (id && !picks.includes(id) && picks.length < 3) picks.push(id); });
-  return (picks.length ? picks : ['scripture', 'workout', 'water']).map(id => ({ id, title: starterOptions.find(([key]) => key === id)[1], custom: false }));
+const offered = picks => starterOptions.filter(([, , area]) => !area || picks.includes(area));
+// Pre-pick habits that match your three, so step 2 is a quick confirm, not homework.
+const habitsFor = { faith: ['scripture', 'prayer'], fitness: ['workout', 'walk'], focus: ['focus', 'journal'], study: ['study', 'focus'], habits: ['water', 'stretch'] };
+const asHabit = id => ({ id, title: starterOptions.find(([key]) => key === id)[1], custom: false });
+const suggestHabits = picks => {
+  const ids = [];
+  for (let round = 0; round < 2 && ids.length < 3; round += 1) picks.forEach(area => { const id = habitsFor[area]?.[round]; if (id && !ids.includes(id) && ids.length < 3) ids.push(id); });
+  return ids.map(asHabit);
 };
 const STEPS = 3;
 
@@ -21,16 +23,16 @@ export function showOnboardingIfNeeded() {
   if (getState().onboarding.completed) return;
   const values = {
     name: getState().name,
-    goals: [...getState().profileGoals],
-    starterHabits: [...getState().starterHabits],
+    dailyPicks: [],
+    starterHabits: [],
     workoutExperience: getState().workoutExperience,
     workoutDays: getState().workoutDays,
     equipment: getState().workoutPrefs.equipment,
-    reminders: { ...getState().reminders },
-    dailyPicks: [...getState().dailyPicks]
+    reminders: { ...getState().reminders }
   };
   let step = 0;
   let dialog;
+  let three;
 
   const close = (skipped = false) => {
     if (!getState().onboarding.completed) finishOnboarding({}, true);
@@ -41,21 +43,18 @@ export function showOnboardingIfNeeded() {
   const capture = () => {
     if (step === 0) {
       values.name = $('#wizard-name', dialog).value.trim();
-      values.goals = $$('input[name="wizard-goal"]:checked', dialog).map(input => input.value);
-      const track = TRACKS.find(item => item.id === $('input[name="wizard-track"]:checked', dialog)?.value);
-      if (track) values.dailyPicks = [...track.picks];
-      if (!values.starterHabits.length || !values.pickedHabits) values.starterHabits = suggestHabits(values.goals);
+      values.dailyPicks = three.value();
+      if (values.pickedHabits) values.starterHabits = values.starterHabits.filter(habit => offered(values.dailyPicks).some(([id]) => id === habit.id));
+      if (!values.starterHabits.length || !values.pickedHabits) values.starterHabits = suggestHabits(values.dailyPicks);
     } else if (step === 1) {
       values.pickedHabits = true;
-      values.starterHabits = $$('input[name="wizard-habit"]:checked', dialog).map(input => ({
-        id: input.value,
-        title: starterOptions.find(([id]) => id === input.value)?.[1] || input.value,
-        custom: false
-      }));
+      values.starterHabits = $$('input[name="wizard-habit"]:checked', dialog).map(input => asHabit(input.value));
     } else {
-      values.workoutExperience = $('#wizard-experience', dialog).value;
-      values.workoutDays = Number($('#wizard-days', dialog).value);
-      values.equipment = $('#wizard-equipment', dialog).value;
+      if ($('#wizard-experience', dialog)) {
+        values.workoutExperience = $('#wizard-experience', dialog).value;
+        values.workoutDays = Number($('#wizard-days', dialog).value);
+        values.equipment = $('#wizard-equipment', dialog).value;
+      }
       values.reminders.enabled = $('#wizard-reminders', dialog).checked;
       values.reminders.time = $('#wizard-time', dialog).value || '18:00';
     }
@@ -77,7 +76,8 @@ export function showOnboardingIfNeeded() {
       }
     }
     values.reminders.enabled = reminderEnabled;
-    finishOnboarding(values);
+    // Meridian leans toward the same areas (Settings › Meridian › Focus areas).
+    finishOnboarding({ ...values, goals: values.dailyPicks.filter(area => area !== 'study') });
     applyTheme();
     dialog.close();
     toast(permissionDenied ? 'Setup saved. Browser notifications are unavailable or were not allowed.' : 'Your routine is ready.');
@@ -85,49 +85,40 @@ export function showOnboardingIfNeeded() {
   };
 
   const render = () => {
-    const title = ['Welcome to Alterity', 'Your starter habits', 'Your rhythm'][step];
+    const trains = values.dailyPicks.includes('fitness');
+    const title = ['Pick your three', 'Your starter habits', trains ? 'How you train' : 'One last thing'][step];
     const description = [
-      'Alterity helps you do three small things each day, one each for faith, fitness and focus or study, and shows you growing over time. Setup takes about a minute, and you can change everything later.',
-      'We picked these from your priorities. Keep them, or choose up to three.',
-      'Tell us how you like to train. Every field has a sensible default.'
+      'Each day you’ll do one small thing for each: that’s your Daily Three. Setup takes about a minute, and you can change it all later.',
+      'We picked these from your three. Keep them, or choose up to three.',
+      trains ? 'So workouts fit you. The defaults are fine too.' : 'A nudge once a day, if you’d like one.'
     ][step];
     const content = [];
     if (step === 0) {
-      content.push(h('ul', { class: 'wizard-perks' },
-        h('li', {}, h('strong', {}, 'A Daily Three:'), ' one small faith, fitness, focus or study action each day'),
-        h('li', {}, h('strong', {}, 'Check off habits'), ' with one tap and keep forgiving streaks'),
-        h('li', {}, h('strong', {}, 'Guided workouts'), ' that fit your equipment'),
-        h('li', {}, h('strong', {}, 'Focus timer, devotionals'), ' and a friendly coach, Meridian'),
-        h('li', {}, h('strong', {}, 'Free to use'), ', with no ads and no account needed')));
+      three = pickThreeOptions(values.dailyPicks);
+      content.push(h('fieldset', { class: 'wizard-options wizard-three' }, h('legend', {}, 'What matters most to you?'), three.choices), three.status);
       content.push(h('label', { for: 'wizard-name' }, 'What should we call you? ', h('span', { class: 'field-note' }, '(optional)')), h('input', { id: 'wizard-name', type: 'text', maxlength: '40', autocomplete: 'nickname', value: values.name }));
-      content.push(h('fieldset', { class: 'wizard-options' }, h('legend', {}, 'What matters to you?'), goalOptions.map(goal => {
-        const input = h('input', { type: 'checkbox', name: 'wizard-goal', value: goal.toLowerCase(), checked: values.goals.includes(goal.toLowerCase()) });
-        return h('label', { class: 'choice' }, input, h('span', {}, goal));
-      })));
-      const current = trackOf(values.dailyPicks).id;
-      content.push(h('fieldset', { class: 'wizard-options wizard-tracks' }, h('legend', {}, 'Your Daily Three'), TRACKS.map(track => {
-        const input = h('input', { type: 'radio', name: 'wizard-track', value: track.id, checked: track.id === current });
-        return h('label', { class: 'choice' }, input, h('span', {}, track.label));
-      })));
+      content.push(h('p', { class: 'field-note' }, 'Free to use, with no ads and no account needed.'));
     } else if (step === 1) {
       const fieldset = h('fieldset', { class: 'wizard-options', id: 'wizard-habits' }, h('legend', {}, 'Choose 1 to 3 habits'));
-      starterOptions.forEach(([id, label]) => {
+      offered(values.dailyPicks).forEach(([id, label]) => {
         const input = h('input', { type: 'checkbox', name: 'wizard-habit', value: id, checked: values.starterHabits.some(item => item.id === id) });
         input.addEventListener('change', () => {
           const selected = $$('input[name="wizard-habit"]:checked', fieldset);
           if (selected.length > 3) input.checked = false;
-          $('#wizard-habit-count', dialog).textContent = `${$$('input[name="wizard-habit"]:checked', fieldset).length} selected`;
+          $('#wizard-habit-count', dialog).textContent = selected.length > 3 ? 'You have three already. Untick one to swap it.' : `${selected.length} selected`;
         });
         fieldset.append(h('label', { class: 'choice' }, input, h('span', {}, label)));
       });
       content.push(fieldset, h('p', { id: 'wizard-habit-count', class: 'field-note', 'aria-live': 'polite' }, `${values.starterHabits.length} selected`));
     } else {
-      content.push(h('label', { for: 'wizard-experience' }, 'Experience level'), h('select', { id: 'wizard-experience' },
-        [['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']].map(([value, label]) => h('option', { value, selected: values.workoutExperience === value }, label))));
-      content.push(h('label', { for: 'wizard-days' }, 'Training days per week'), h('select', { id: 'wizard-days' },
-        Array.from({ length: 7 }, (_, index) => index + 1).map(days => h('option', { value: days, selected: values.workoutDays === days }, `${days} ${days === 1 ? 'day' : 'days'}`))));
-      content.push(h('label', { for: 'wizard-equipment' }, 'Equipment you have'), h('select', { id: 'wizard-equipment' },
-        [['bodyweight', 'Bodyweight only'], ['dumbbells', 'Dumbbells'], ['gym', 'Full gym']].map(([value, label]) => h('option', { value, selected: values.equipment === value }, label))));
+      if (trains) {
+        content.push(h('label', { for: 'wizard-experience' }, 'Experience level'), h('select', { id: 'wizard-experience' },
+          [['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']].map(([value, label]) => h('option', { value, selected: values.workoutExperience === value }, label))));
+        content.push(h('label', { for: 'wizard-days' }, 'Training days per week'), h('select', { id: 'wizard-days' },
+          Array.from({ length: 7 }, (_, index) => index + 1).map(days => h('option', { value: days, selected: values.workoutDays === days }, `${days} ${days === 1 ? 'day' : 'days'}`))));
+        content.push(h('label', { for: 'wizard-equipment' }, 'Equipment you have'), h('select', { id: 'wizard-equipment' },
+          [['bodyweight', 'Bodyweight only'], ['dumbbells', 'Dumbbells'], ['gym', 'Full gym']].map(([value, label]) => h('option', { value, selected: values.equipment === value }, label))));
+      }
       const enabled = h('input', { id: 'wizard-reminders', type: 'checkbox', checked: values.reminders.enabled });
       content.push(h('label', { class: 'choice', for: 'wizard-reminders' }, enabled, h('span', {}, 'Send me a daily browser reminder')));
       const timeRow = h('div', { class: 'wizard-time-row', hidden: !values.reminders.enabled }, h('label', { for: 'wizard-time' }, 'Reminder time'), h('input', { id: 'wizard-time', type: 'time', value: values.reminders.time || '18:00' }));
@@ -137,6 +128,7 @@ export function showOnboardingIfNeeded() {
     }
 
     const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+    const complain = message => { error.hidden = false; error.textContent = message; };
     const back = step > 0 ? h('button', { type: 'button', class: 'ghost' }, 'Back') : h('span');
     if (step > 0) back.addEventListener('click', () => { capture(); step -= 1; render(); });
     const form = h('form', { class: 'wizard-form' }, ...content, error,
@@ -148,25 +140,25 @@ export function showOnboardingIfNeeded() {
     form.addEventListener('submit', async event => {
       event.preventDefault();
       capture();
-      if (step === 1 && (values.starterHabits.length < 1 || values.starterHabits.length > 3)) {
-        error.hidden = false;
-        error.textContent = 'Choose at least one habit, or tap Skip for now.';
-        return;
-      }
+      if (step === 0 && values.dailyPicks.length !== 3) { complain('Pick three to go on, or tap “Just look around”.'); three.first.focus({ preventScroll: true }); return; }
+      if (step === 1 && (values.starterHabits.length < 1 || values.starterHabits.length > 3)) { complain('Choose at least one habit, or tap Skip for now.'); return; }
       if (step < STEPS - 1) { step += 1; render(); return; }
       await finish();
     });
-    dialog.replaceChildren(h('div', { class: 'wizard-heading', 'aria-live': 'polite' }, h('p', { class: 'eyebrow' }, `Step ${step + 1} of ${STEPS}`), h('ol', { class: 'stepper', 'aria-hidden': 'true' }, ['Welcome', 'Habits', 'Rhythm'].map((label, index) => h('li', { 'data-step': index < step ? 'done' : index === step ? 'current' : 'next', class: index === step - 1 ? 'just-done' : '' }, label))), h('h2', { id: 'wizard-title' }, title), h('p', {}, description)), form);
-    // Focus the heading's first control only on keyboard-sized screens; on phones it pops the keyboard over the welcome.
-    const firstControl = step === 0 ? null : $('input, select', form);
-    (firstControl || $('button[type="submit"]', form))?.focus({ preventScroll: true });
+    const heading = h('h2', { id: 'wizard-title', tabindex: '-1' }, title);
+    dialog.replaceChildren(h('div', { class: 'wizard-heading' }, h('p', { class: 'eyebrow' }, `Step ${step + 1} of ${STEPS}`),
+      h('ol', { class: 'stepper', 'aria-hidden': 'true' }, ['Your three', 'Habits', 'Finish'].map((label, index) => h('li', { 'data-step': index < step ? 'done' : index === step ? 'current' : 'next', class: index === step - 1 ? 'just-done' : '' }, label))),
+      heading, h('p', {}, description)), form);
+    // Every screen starts at its own title. Focusing a field would scroll past it and pop the keyboard over it.
+    heading.focus({ preventScroll: true });
+    dialog.scrollTop = 0;
   };
 
   dialog = h('dialog', { id: 'onboarding-dialog', class: 'dialog wizard-dialog', 'aria-labelledby': 'wizard-title' });
   dialog.addEventListener('cancel', event => { event.preventDefault(); close(true); });
   document.body.append(dialog);
-  render();
   dialog.showModal();
+  render();
 }
 
 export function startReminderScheduler() {

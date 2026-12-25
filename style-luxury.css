@@ -1287,9 +1287,6 @@ section[data-folded]{padding-bottom:.4rem}
 
 /* Daily Three picker */
 .track-options{display:grid;gap:.5rem;margin-top:.5rem}
-.track-option{display:flex;align-items:center;gap:.7rem;padding:.7rem .9rem;border:1px solid var(--line);border-radius:12px;cursor:pointer}
-.track-option:has(input:checked){border-color:var(--gold);background:var(--glow)}
-.track-option input{accent-color:var(--gold);width:1.1rem;height:1.1rem;margin:0}
 
 /* Empty states with one next step */
 .empty-action{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .9rem}
@@ -1992,7 +1989,6 @@ html.theme-reveal::view-transition-new(root){animation:theme-reveal .55s cubic-b
 /* ---- First visit: choose how to start before the app opens ---- */
 .first-visit :is(.dock,.nav-links,.nav-toggle,.header-search,.plus-menu,.drawer-btn,.auth-link){display:none!important}
 .first-choice{max-width:30rem;margin:0 auto 1.5rem;text-align:center;animation:rise-in .35s cubic-bezier(.2,.8,.2,1) both}
-.first-choice-mark{display:block;margin:0 auto .5rem}
 .first-choice h2{margin:.25rem 0}
 .first-choice-buttons{display:grid;gap:.6rem;margin:1rem 0 .75rem}
 .first-choice-buttons :is(button,.btn){width:100%;min-height:48px;margin:0;justify-content:center}
@@ -2198,7 +2194,7 @@ html.private-mode #site-header::after{content:'◐ Private';position:absolute;ri
 [data-noxp] :is(span:has(>[data-stat=xp]),span:has(>[data-stat=level]),[data-xp]){display:none!important}
 /* Older or low-memory phones: no glass blur, which can stutter there. */
 html.lite-glass *,html.lite-glass *::before,html.lite-glass *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-html.lite-glass :is(.card,.hero,.dock,#site-header,.side-drawer,.search-sheet,dialog){background-color:color-mix(in srgb,var(--bg,#0b1020) 92%,var(--text,#fff) 8%)}
+html.lite-glass :is(.card,.hero,.dock,#site-header,.side-drawer,.search-sheet,dialog){background-color:color-mix(in srgb,var(--bg1) 92%,var(--text) 8%)}
 .whats-new ul{margin:.3rem 0 .7rem;padding-left:1.1rem}.whats-new li{margin:.25rem 0}
 .whats-new h2{font-size:1.1rem;margin:0}.whats-new ul{font-size:.92rem}.whats-new{margin-bottom:1rem}
 nav.study-jump{flex-wrap:nowrap}
@@ -2225,7 +2221,7 @@ nav.study-jump{flex-wrap:nowrap}
 .agenda-send>summary::-webkit-details-marker{display:none}
 .agenda-send[open]>span{position:absolute;right:0;top:100%;z-index:5;display:flex;gap:.3rem;padding:.35rem;border:1px solid var(--line);border-radius:12px;background:var(--card-solid,var(--card));box-shadow:0 8px 24px rgba(0,0,0,.3)}
 html.app-locked body>*:not(.lock-screen){visibility:hidden}
-.lock-screen{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;padding:1.5rem;background:var(--bg,#0b0b10)}
+.lock-screen{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;padding:1.5rem;background:var(--bg1)}
 .lock-card{display:grid;gap:.6rem;justify-items:center;text-align:center;max-width:22rem;width:100%}
 .lock-card h1{font-size:1.4rem;margin:.4rem 0 0}
 .lock-card input{width:100%;font-size:1.4rem;letter-spacing:.4em;text-align:center}
@@ -2299,8 +2295,8 @@ html.reveal-on .reveal.reveal-scale.is-in{transform:none}
 /* Hover lift: tappable tiles rise under a mouse. Only on devices with a mouse, so on a phone a card never
    stays lifted after a tap. */
 @media(hover:hover) and (pointer:fine){
-	:is(.program-item,.deck,.worship-series,.note-item,.agenda-item,.track-option,.guide-toc a,.skill-map){transition:transform var(--t-med) var(--spring),box-shadow var(--t-med),border-color var(--t-med)}
-	:is(.program-item,.deck,.worship-series,.note-item,.agenda-item,.track-option):hover{transform:translateY(-3px);box-shadow:0 10px 26px rgba(0,0,0,.28),0 0 18px var(--glow)}
+	:is(.program-item,.deck,.worship-series,.note-item,.agenda-item,.guide-toc a,.skill-map){transition:transform var(--t-med) var(--spring),box-shadow var(--t-med),border-color var(--t-med)}
+	:is(.program-item,.deck,.worship-series,.note-item,.agenda-item):hover{transform:translateY(-3px);box-shadow:0 10px 26px rgba(0,0,0,.28),0 0 18px var(--glow)}
 	.guide-toc a:hover{transform:translateY(-2px)}
 }
 
@@ -2361,3 +2357,27 @@ body.focus-mode-on .run-pills,html.touring .run-pills,html.drawer-open .run-pill
 .habit-week :is([data-status=off],[data-status=before]){border-color:transparent}
 .habit-add>summary h2{color:var(--gold)}
 .fold-card>summary .field-note{margin:0}
+/* ---- Pick three (setup and Settings) ---- */
+.pick-three{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+.wizard-three .pick-three{grid-column:1/-1}
+.pick-area{display:flex;align-items:center;gap:.6rem;min-height:52px;padding:.5rem .75rem;border:1px solid var(--line);border-radius:12px;cursor:pointer}
+.pick-area:has(input:checked){border-color:var(--gold);background:var(--glow)}
+.pick-area svg{width:1.3rem;height:1.3rem;flex:none;color:var(--gold2)}
+.pick-area small{display:block;color:var(--muted);line-height:1.3}
+.pick-status{margin:0}
+@media(max-width:560px){.pick-three{grid-template-columns:minmax(0,1fr)}}
+.wizard-heading h2:focus{outline:none}
+fieldset.wizard-three{border:0;padding:0;margin:.4rem 0 0}
+.wizard-three legend{padding:0;margin-bottom:.45rem;color:var(--text);font-weight:600}
+@media(max-width:560px){.wizard-actions{flex-wrap:nowrap}.wizard-actions>span:empty{display:none}.wizard-actions button{margin:0;padding:.55rem .85rem;white-space:nowrap}}
+/* ---- First visit: a small picture of a day ---- */
+.peek{margin:.85rem auto 0;max-width:19rem}
+.peek-card{display:grid;gap:.3rem;padding:.7rem .85rem;border:1px solid var(--line);border-radius:16px;background:color-mix(in srgb,var(--bg1) 70%,transparent);text-align:left}
+.peek-head{display:flex;justify-content:space-between;align-items:baseline;color:var(--text)}
+.peek-count{color:var(--gold2);font-weight:700;font-size:.85rem}
+.peek-row{display:flex;align-items:center;gap:.55rem;color:var(--text);line-height:1.25}
+.peek-row i{display:grid;place-items:center;width:1.35rem;height:1.35rem;flex:none;border:2px solid var(--line);border-radius:50%;color:var(--ink);font:800 .75rem/1 var(--font-text)}
+.peek-row.is-done i{background:var(--gold);border-color:var(--gold)}
+.peek-row svg{width:1.05rem;height:1.05rem;flex:none;color:var(--gold2)}
+.peek-row small{display:block;margin:0;color:var(--muted);font-size:.78rem}
+@media(max-height:620px){.peek-row small{display:none}.first-choice{padding-top:1rem}}

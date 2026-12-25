@@ -200,7 +200,7 @@ export function mountShell() {
     document.addEventListener('keydown', event => { if (event.key === 'Escape' && nav.dataset.open === 'true') { setOpen(false); more.focus(); } });
     document.addEventListener('click', event => { if (nav.dataset.open === 'true' && !nav.contains(event.target) && !more.contains(event.target) && !menu.contains(event.target)) setOpen(false); });
     // The bottom bar follows the person's Daily Three: Today, then one tab per area, then More.
-    const areaTabs = { faith: ['faith.html', 'Faith', 'faith'], fitness: ['workouts.html', 'Workouts', 'workouts'], focus: ['focus.html', 'Focus', 'focus'], study: ['focus.html#study', 'Study', 'study'] };
+    const areaTabs = { faith: ['faith.html', 'Faith', 'faith'], fitness: ['workouts.html', 'Workouts', 'workouts'], focus: ['focus.html', 'Focus', 'focus'], study: ['focus.html#study', 'Study', 'study'], habits: ['habits.html', 'Habits', 'habits'] };
     const tabs = [['index.html', 'Today', 'home'], ...getState().dailyPicks.map(area => areaTabs[area])];
     const tabLinks = tabs.map(([url, label, symbol]) => h('a', { class: 'tab-link', href: url }, icon(symbol), h('span', {}, label)));
     const markTabs = () => {

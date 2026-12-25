@@ -6,23 +6,17 @@ import { getDayKey, getState } from './store.js';
 import { daysUntilTest, dueCount } from './study.js';
 import { weeklyPlan } from './workout-plan.js';
 import { formatRanges, planStatus } from './bible-plans.js';
+import { isScheduled } from './habit-utils.js';
 
 export { autoDone, doneCount, isDone, isRestDay, streakInfo, threeStreak } from './streak.js';
 
 export const AREA_INFO = {
-  faith: { label: 'Faith', icon: 'faith' },
-  fitness: { label: 'Fitness', icon: 'workouts' },
-  focus: { label: 'Focus', icon: 'focus' },
-  study: { label: 'Study', icon: 'study' }
+  faith: { label: 'Faith', icon: 'faith', hint: 'A verse, a prayer or a devotional', one: 'one faith action' },
+  fitness: { label: 'Fitness', icon: 'workouts', hint: 'A workout, a walk or a stretch', one: 'one fitness action' },
+  focus: { label: 'Focus', icon: 'focus', hint: 'One focus session on one task', one: 'one focus session' },
+  study: { label: 'Study', icon: 'study', hint: 'Flashcards, notes or homework', one: 'one study action' },
+  habits: { label: 'Habits', icon: 'habits', hint: 'Any habit you’re building', one: 'one habit' }
 };
-
-export const TRACKS = [
-  { id: 'everyday', label: 'Faith · Fitness · Focus', picks: ['faith', 'fitness', 'focus'] },
-  { id: 'student', label: 'Student: Faith · Study · Focus', picks: ['faith', 'study', 'focus'] },
-  { id: 'athlete', label: 'Student athlete: Faith · Fitness · Study', picks: ['faith', 'fitness', 'study'] },
-  { id: 'grind', label: 'Fitness · Focus · Study', picks: ['fitness', 'focus', 'study'] }
-];
-export const trackOf = picks => TRACKS.find(track => track.picks.every(area => picks.includes(area))) || TRACKS[0];
 
 function nextTest(state) {
   const decks = Object.keys(state.studyExams || {})
@@ -56,6 +50,13 @@ export function suggestion(area, state = getState(), now = new Date()) {
   if (area === 'focus') {
     const minutes = state.focusPrefs.focusMinutes || 25;
     return { title: `One ${minutes}-minute focus session`, detail: 'Pick one task and work on only that until the timer ends.', href: 'focus.html', action: 'Start timer' };
+  }
+  if (area === 'habits') {
+    const logs = state.habitLogs[getDayKey(now)] || {};
+    const active = state.habitDefinitions.filter(habit => !habit.archived).sort((a, b) => a.order - b.order);
+    if (!active.length) return { title: 'Add your first habit', detail: 'Something small you want to do most days.', href: 'habits.html#habit-form-heading', action: 'Add one' };
+    const open = active.find(habit => isScheduled(habit, now, state.habitLogs) && !logs[habit.id]);
+    return { title: open ? open.title : 'Check off any habit', detail: 'Any one habit you check off counts.', href: 'habits.html', action: 'Check in' };
   }
   const due = dueCount(state);
   const test = nextTest(state);

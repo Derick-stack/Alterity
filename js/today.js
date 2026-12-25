@@ -8,7 +8,7 @@ const CIRCUMFERENCE = 2 * Math.PI * 15.9;
 // Morning and evening: the Today card leads with what fits the time of day.
 // Before noon, prayer and movement; from 5 pm, focus or study, and a short evening wrap-up.
 export const partOfDay = (hour = new Date().getHours()) => (hour >= 4 && hour < 12 ? 'morning' : hour >= 17 || hour < 4 ? 'evening' : 'day');
-const LEAD_ORDER = { morning: ['faith', 'fitness', 'focus', 'study'], day: ['focus', 'study', 'fitness', 'faith'], evening: ['study', 'focus', 'faith', 'fitness'] };
+const LEAD_ORDER = { morning: ['faith', 'fitness', 'habits', 'focus', 'study'], day: ['focus', 'study', 'habits', 'fitness', 'faith'], evening: ['study', 'focus', 'habits', 'faith', 'fitness'] };
 const shortDay = key => { const [year, month, day] = key.split('-').map(Number); return new Date(year, month - 1, day).toLocaleDateString(undefined, { weekday: 'long' }); };
 
 export function mountToday() {

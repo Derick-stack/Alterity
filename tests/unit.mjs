@@ -44,9 +44,9 @@ test('store: habits and focus sessions write the day log', () => {
 
 test('store: invalid Daily Three picks fall back to the default', () => {
   store.clearData();
-  store.setDailyPicks(['faith', 'faith', 'nonsense']);
+  store.pickThree(['faith', 'faith', 'nonsense']);
   assert.deepEqual(store.getState().dailyPicks, ['faith', 'fitness', 'focus']);
-  store.setDailyPicks(['faith', 'study', 'focus']);
+  store.pickThree(['faith', 'study', 'focus']);
   assert.deepEqual(store.getState().dailyPicks, ['faith', 'study', 'focus']);
 });
 
@@ -92,6 +92,36 @@ test('Daily Three: activity counts automatically, checks count by hand, streak n
   assert.equal(three.threeStreak(store.getState()), 2);
   store.toggleDailyCheck('fitness', false);
   assert.equal(three.threeStreak(store.getState()), 1, "today unfinished: yesterday's run still shows");
+});
+
+test('Daily Three: Habits can be one of your three, and any habit you do finishes it', () => {
+  store.clearData();
+  store.pickThree(['focus', 'study', 'habits']);
+  assert.deepEqual(store.getState().dailyPicks, ['focus', 'study', 'habits']);
+  store.finishOnboarding({ starterHabits: [{ id: 'walk', title: 'Take a walk' }, { id: 'water', title: 'Drink 8 glasses of water' }] });
+  assert.equal(three.suggestion('habits').title, 'Take a walk', 'it names the first habit still open');
+  store.logHabit('walk', 'skip');
+  assert.equal(three.suggestion('habits').title, 'Drink 8 glasses of water');
+  store.logHabit('water', 'no');
+  assert.equal(three.isDone('habits', store.getState()), false, 'a No doesn’t finish it');
+  store.logHabit('water', 'yes');
+  assert.equal(three.isDone('habits', store.getState()), true);
+  store.update(draft => { draft.habitDefinitions.forEach(habit => { habit.archived = true; }); });
+  assert.match(three.suggestion('habits').title, /Add your first habit/, 'no habits: it says how to start');
+});
+
+test('setup: the three you pick choose what is hidden', () => {
+  store.clearData();
+  store.finishOnboarding({ dailyPicks: ['focus', 'study', 'habits'], starterHabits: [{ id: 'water', title: 'Drink 8 glasses of water' }] });
+  assert.deepEqual(store.getState().dailyPicks, ['focus', 'study', 'habits']);
+  assert.deepEqual([...store.getState().hiddenSections].sort(), ['faith', 'workouts']);
+  store.pickThree(['faith', 'focus', 'habits']);
+  assert.deepEqual(store.getState().hiddenSections, ['workouts'], 'picking an area brings its page back');
+  store.pickThree(['faith', 'faith', 'habits']);
+  assert.deepEqual(store.getState().dailyPicks, ['faith', 'focus', 'habits'], 'anything but three different areas is ignored');
+  store.clearData();
+  store.finishOnboarding({}, true);
+  assert.deepEqual(store.getState().hiddenSections, [], 'skipping setup hides nothing');
 });
 
 test('active days: anything you do in the app counts, not only habits', async () => {
@@ -609,6 +639,12 @@ test('focus sounds: pink, white and drone fill a loop with sound in range', asyn
     const channel = fillSound(type, new Float32Array(8000), 4000);
     const peak = Math.max(...channel.map(Math.abs));
     assert.ok(peak > 0.05 && peak <= 1, `${type} peak ${peak}`);
+  }
+  // Noise is random and can wander: even the loudest run has to stay in range, or it crackles.
+  const loudest = new Function('Math', `${body.replace('export ', '')}; return fillSound;`)(Object.create(Math, { random: { value: () => 0.999 } }));
+  for (const type of ['pink', 'white', 'brown']) {
+    const peak = Math.max(...loudest(type, new Float32Array(8000), 4000).map(Math.abs));
+    assert.ok(peak <= 1, `the loudest ${type} noise peaks at ${peak}`);
   }
   const drone = fillSound('drone', new Float32Array(8000), 4000);
   assert.ok(Math.abs(drone[0] - drone[7999]) < 0.2, 'the drone loop joins without a jump');

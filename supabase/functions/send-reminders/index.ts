@@ -4,7 +4,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.0';
 import webpush from 'npm:web-push@3.6.7';
 
-const LABELS: Record<string, string> = { faith: 'faith', fitness: 'fitness', focus: 'focus', study: 'study' };
+const LABELS: Record<string, string> = { faith: 'faith', fitness: 'fitness', focus: 'focus', study: 'study', habits: 'habits' };
 const WINDOW_MINUTES = 45; // a late scheduler run still sends, but a reminder never arrives hours late
 
 function localParts(timeZone: string, now: Date) {

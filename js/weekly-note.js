@@ -59,7 +59,7 @@ export function localNote(summary) {
   const gap = empties === 1 ? `${summary.emptyDays[0]} was your gap day; plan one small thing for it next week.`
     : empties >= 2 && empties <= 3 ? `${summary.emptyDays.join(' and ').replace(/ and (?=.* and )/g, ', ')} slipped by; pick the easiest action for those days.` : '';
   const next = !bestCount ? 'Next step: choose one area and do two minutes of it on Monday. Small counts.'
-    : weakCount < 7 && weak !== best ? `Next step: one ${AREA_INFO[weak].label.toLowerCase()} action on Monday, even two minutes.` : 'Next step: keep the same rhythm and rest well.';
+    : weakCount < 7 && weak !== best ? `Next step: ${AREA_INFO[weak].one} on Monday, even two minutes.` : 'Next step: keep the same rhythm and rest well.';
   const verse = summary.full >= 3 ? '“Let us not be weary in well doing” (Galatians 6:9).' : '“His compassions fail not. They are new every morning” (Lamentations 3:22–23).';
   return [opener, gap, next, verse].filter(Boolean).join(' ');
 }

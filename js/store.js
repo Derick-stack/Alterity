@@ -5,9 +5,11 @@ import { normalizeGoal } from './goals.js';
 const STORAGE_KEY = 'lassitude';
 const SCHEMA_VERSION = 6;
 const listeners = new Set();
-export const DAILY_AREAS = ['faith', 'fitness', 'focus', 'study'];
+export const DAILY_AREAS = ['faith', 'fitness', 'focus', 'study', 'habits'];
 // Sections a person can hide in Settings when they never use them.
-export const HIDEABLE = ['faith', 'music', 'calendar', 'future', 'challenge', 'motivation', 'partners', 'groups'];
+export const HIDEABLE = ['faith', 'workouts', 'music', 'calendar', 'future', 'challenge', 'motivation', 'partners', 'groups'];
+// Pages that belong to one area. Setup hides the ones you don't pick, and picking the area brings its page back.
+export const AREA_PAGES = { faith: 'faith', fitness: 'workouts' };
 export const THEMES = ['midnight', 'emerald', 'royal', 'ocean', 'sunset', 'rose', 'violet'];
 
 // Rest timer lengths in seconds: whole numbers from 0 (no rest) to 10 minutes.
@@ -612,7 +614,7 @@ export function finishOnboarding(preferences = {}, skipped = false) {
     if (preferences.workoutDays) draft.workoutDays = preferences.workoutDays;
     if (['bodyweight', 'dumbbells', 'gym'].includes(preferences.equipment)) draft.workoutPrefs.equipment = preferences.equipment;
     if (preferences.reminders) draft.reminders = { ...draft.reminders, ...preferences.reminders };
-    if (Array.isArray(preferences.dailyPicks) && preferences.dailyPicks.length === 3 && preferences.dailyPicks.every(area => DAILY_AREAS.includes(area))) draft.dailyPicks = [...preferences.dailyPicks];
+    if (isThree(preferences.dailyPicks)) setThree(draft, preferences.dailyPicks, { hideRest: true });
     draft.onboarding = { completed: true, skipped, startedAt: draft.onboarding.startedAt || Date.now() };
   });
 }
@@ -644,8 +646,17 @@ export function updateCalendarEvent(id, changes) {
   });
 }
 
-export function setDailyPicks(picks) {
-  return update(draft => { draft.dailyPicks = picks; });
+const isThree = picks => Array.isArray(picks) && picks.length === 3 && new Set(picks).size === 3 && picks.every(area => DAILY_AREAS.includes(area));
+function setThree(draft, picks, { hideRest = false } = {}) {
+  draft.dailyPicks = [...picks];
+  const shown = picks.map(area => AREA_PAGES[area]).filter(Boolean);
+  const rest = hideRest ? Object.values(AREA_PAGES).filter(page => !shown.includes(page)) : [];
+  draft.hiddenSections = [...draft.hiddenSections.filter(page => !shown.includes(page) && !rest.includes(page)), ...rest];
+}
+/** Changes the Daily Three. Anything but three different areas is ignored. */
+export function pickThree(picks) {
+  if (!isThree(picks)) return false;
+  return update(draft => setThree(draft, picks));
 }
 
 export function toggleDailyCheck(area, done, date = getDayKey()) {

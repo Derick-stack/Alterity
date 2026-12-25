@@ -1,4 +1,4 @@
-import { HIDEABLE, THEMES, clearData, exportData, getState, restoreData, update, validateBackup } from '../store.js';
+import { AREA_PAGES, DAILY_AREAS, HIDEABLE, THEMES, clearData, exportData, getState, pickThree, restoreData, update, validateBackup } from '../store.js';
 import { mayHaveSession, supabaseConfigured } from '../config.js';
 import { chatMessageCount, chatTranscript, clearChatHistory, replySpeed } from '../nadir.js';
 import { $, $$, applyTheme, confirmDialog, h, toast } from '../ui.js';
@@ -7,7 +7,7 @@ import { playCue } from '../sounds.js';
 import { checkPin, lockEnabled, lockNow, removeLock, setLock } from '../app-lock.js';
 import { readableExport } from '../export-text.js';
 import { slideToConfirm } from '../interactions.js';
-import { TRACKS, trackOf } from '../daily-three.js';
+import { pickThreeOptions } from '../pick-three.js';
 import { disablePush, enablePush } from '../push.js';
 import { clearLog, readLog } from '../meridian-actions.js';
 
@@ -16,6 +16,7 @@ const THEME_SWATCH = { midnight: '#d9b25c', emerald: '#58d6a0', royal: '#6f97ff'
 const GOALS = [['faith', 'Faith'], ['fitness', 'Fitness'], ['focus', 'Focus'], ['habits', 'Habits']];
 const SECTION_LABELS = {
   faith: ['Faith', 'The Faith page, the devotional on Today, and faith in your Daily Three. Meridian won’t bring up faith unless you do.'],
+  workouts: ['Workouts', 'The Workouts page and the workout idea on Today.'],
   music: ['Music', 'Playlists under “More for today”.'], challenge: ['Daily challenge', 'The bonus challenge under “More for today”.'],
   motivation: ['Motivation quotes', 'The quote card under “More for today”.'], partners: ['Partners', 'The accountability card on Today.'], groups: ['Groups', 'The small-groups card on Today.'],
   calendar: ['Calendar', 'The Calendar page in the menu.'], future: ['Future', 'The Future page (goals and vision) in the menu.']
@@ -99,14 +100,10 @@ function setupProfile() {
   name.value = getState().name;
   name.addEventListener('change', () => save(state => { state.name = name.value.trim().slice(0, 40); }, 'Display name saved'));
 
-  const tracks = $('#track-options');
-  const currentTrack = trackOf(getState().dailyPicks).id;
-  tracks.replaceChildren(...TRACKS.map(track => {
-    const input = h('input', { type: 'radio', name: 'daily-track', value: track.id, id: `track-${track.id}` });
-    input.checked = track.id === currentTrack;
-    input.addEventListener('change', () => save(state => { state.dailyPicks = [...track.picks]; }, 'Daily Three saved. The tab bar updates on your next page.'));
-    return h('label', { class: 'track-option', for: `track-${track.id}` }, input, h('span', {}, track.label));
-  }));
+  // Saved only when three are picked, so Today never asks for two things or four.
+  const showPages = () => $$('#section-options input').forEach(input => { input.checked = !getState().hiddenSections.includes(input.id.replace('section-', '')); });
+  const three = pickThreeOptions(getState().dailyPicks, picks => { pickThree(picks); showPages(); toast('Daily Three saved. The tab bar updates on your next page.', { duration: 1800 }); });
+  $('#track-options').replaceChildren(three.choices, three.status);
 
   const rest = $('#rest-day');
   rest.value = String(getState().restDay);
@@ -118,10 +115,12 @@ function setupProfile() {
     input.checked = !getState().hiddenSections.includes(id);
     input.addEventListener('change', () => save(state => {
       state.hiddenSections = input.checked ? state.hiddenSections.filter(item => item !== id) : [...state.hiddenSections, id];
-      // Hiding Faith also swaps it out of the Daily Three (and so out of the bottom bar).
-      if (id === 'faith' && !input.checked && state.dailyPicks.includes('faith')) {
-        const spare = ['study', 'focus', 'fitness'].find(area => !state.dailyPicks.includes(area));
-        state.dailyPicks = state.dailyPicks.map(area => area === 'faith' ? spare : area);
+      // Hiding a page also swaps its area out of the Daily Three (and so out of the bottom bar).
+      const gone = Object.keys(AREA_PAGES).find(area => AREA_PAGES[area] === id);
+      if (gone && !input.checked && state.dailyPicks.includes(gone)) {
+        const spare = ['study', 'focus', 'habits', ...DAILY_AREAS].find(area => !state.dailyPicks.includes(area) && !state.hiddenSections.includes(AREA_PAGES[area]));
+        state.dailyPicks = state.dailyPicks.map(area => (area === gone ? spare : area));
+        three.set(state.dailyPicks);
       }
     }, `${label} ${input.checked ? 'shown' : 'hidden'}`));
     return h('div', { class: 'setting-row' }, h('div', { class: 'setting-text' }, h('label', { for: `section-${id}` }, label), h('p', {}, detail)), input);

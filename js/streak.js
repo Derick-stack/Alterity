@@ -20,6 +20,7 @@ export function autoDone(area, state = getState(), day = getDayKey()) {
   if (area === 'fitness') return state.workoutLogs.some(log => log.date === day) || state.workoutSessions.some(session => session.date === day) || habitDone(state, day, area);
   if (area === 'focus') return state.focusSessions.some(session => session.type === 'focus' && session.date === day) || habitDone(state, day, area);
   if (area === 'study') return Number(state.studyDays[day]) > 0 || habitDone(state, day, area);
+  if (area === 'habits') return Object.values(state.habitLogs[day] || {}).some(entry => entry?.status === 'yes');
   return false;
 }
 

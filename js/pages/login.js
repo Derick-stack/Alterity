@@ -1,5 +1,5 @@
 import { GOOGLE_SIGN_IN, supabaseConfigured } from '../config.js';
-import { $, $$, h, toast } from '../ui.js';
+import { $, $$, h, icon, toast } from '../ui.js';
 import { shake } from '../interactions.js';
 
 const COPY = {
@@ -28,6 +28,15 @@ function nextPage() {
   return /^[a-z0-9-]+\.html(?:[?#][^\s]*)?$/i.test(next) && !next.startsWith('login.html') ? next : 'index.html';
 }
 
+// What the app looks like in use, drawn small: a day with two of three things done.
+function dailyThreePicture() {
+  const row = (symbol, label, detail, done) => h('span', { class: `peek-row${done ? ' is-done' : ''}` }, h('i', {}, done ? '✓' : ''), icon(symbol), h('span', {}, h('b', {}, label), h('small', {}, detail)));
+  return h('div', { class: 'peek', role: 'img', 'aria-label': 'A day in Alterity: a Daily Three with Faith and Fitness checked off and one focus session to go' },
+    h('div', { class: 'peek-card', 'aria-hidden': 'true' },
+      h('span', { class: 'peek-head' }, h('b', {}, 'Today'), h('span', { class: 'peek-count' }, '2 of 3')),
+      row('faith', 'Faith', 'Today’s verse', true), row('workouts', 'Fitness', '10-minute walk', true), row('focus', 'Focus', 'One 25-minute session', false)));
+}
+
 export function initLogin() {
   // First visit: everyone picks create account, sign in, or guest before using the app (see js/gate.js).
   const guest = $('#continue-guest');
@@ -37,14 +46,14 @@ export function initLogin() {
   if (firstVisit) {
     document.documentElement.classList.add('first-visit', 'choosing');
     const pick = h('section', { class: 'card first-choice', 'aria-labelledby': 'first-choice-title' },
-      h('img', { src: 'icons/icon.svg', alt: '', width: '56', height: '56', class: 'first-choice-mark' }),
       h('h2', { id: 'first-choice-title' }, 'Welcome to Alterity'),
-      h('p', {}, 'How would you like to start?'),
+      h('p', {}, 'Do one small thing a day for three parts of your life, and watch it add up.'),
+      dailyThreePicture(),
       h('div', { class: 'first-choice-buttons' },
         h('button', { type: 'button', 'data-choose': 'signup' }, 'Create an account'),
         h('button', { type: 'button', class: 'ghost', 'data-choose': 'signin' }, 'Sign in'),
         h('a', { class: 'btn ghost-btn', href: nextPage(), 'data-choose': 'guest' }, 'Continue as guest')),
-      h('p', { class: 'field-note' }, 'An account syncs your phone and computer. Guest mode keeps everything in this browser, and you can make an account later and bring it with you.'));
+      h('p', { class: 'field-note' }, 'No account needed: guest mode keeps everything in this browser. An account syncs your phone and computer, and you can add one later.'));
     $('.auth-layout').before(pick);
     pick.addEventListener('click', event => {
       const choice = event.target.closest('[data-choose]')?.dataset.choose;

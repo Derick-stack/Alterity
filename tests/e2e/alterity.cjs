@@ -62,11 +62,11 @@ const key = (o = 0) => { const d = new Date(); d.setDate(d.getDate() - o); retur
   const deckTest = new Date(); deckTest.setDate(deckTest.getDate() + 4);
   ({ ctx, p, errs } = await make({ studyCards: { c1: { manual: true, front: 'Mitosis', back: 'Cell division', deck: 'Biology' }, c2: { manual: true, front: 'ATP', back: 'Energy', deck: 'Biology' } }, studyExams: { Biology: `${deckTest.getFullYear()}-${String(deckTest.getMonth() + 1).padStart(2, '0')}-${String(deckTest.getDate()).padStart(2, '0')}` } }));
   await p.goto(B + 'settings.html#profile', { waitUntil: 'networkidle' });
-  ok((await p.locator('.track-option').count()) === 4, 'four Daily Three tracks offered');
-  await p.check('#track-student');
-  ok(JSON.stringify((await state(p)).dailyPicks) === JSON.stringify(['faith', 'study', 'focus']), 'student track saved');
+  ok((await p.locator('#track-options input').count()) === 5, 'five areas to pick your three from');
+  await p.uncheck('#track-options input[value=fitness]'); await p.check('#track-options input[value=study]');
+  ok(JSON.stringify((await state(p)).dailyPicks) === JSON.stringify(['faith', 'focus', 'study']), 'your three are saved');
   await p.goto(B + 'index.html', { waitUntil: 'networkidle' });
-  ok(JSON.stringify(await p.locator('.tabbar a span').allInnerTexts()) === JSON.stringify(['Today', 'Faith', 'Study', 'Focus']), 'tab bar shows Study');
+  ok(JSON.stringify(await p.locator('.tabbar a span').allInnerTexts()) === JSON.stringify(['Today', 'Faith', 'Focus', 'Study']), 'tab bar shows Study');
   const study = await p.textContent('#today [data-area=study]');
   ok(/Review 2 flashcards/.test(study) && /Biology test in 4 days/.test(study), 'study item shows due cards and test countdown', study);
   await p.click('#today [data-area=study] .today-go');

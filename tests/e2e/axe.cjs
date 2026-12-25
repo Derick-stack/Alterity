@@ -4,6 +4,8 @@ const axeSource = require('fs').readFileSync(require.resolve('axe-core/axe.min.j
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce', bypassCSP: true });
   await ctx.addInitScript(() => localStorage.setItem('alterity-entry', 'guest')); // already chose guest at the welcome screen
+  // Slower phones (2 cores or fewer) get solid panels instead of blur, with their own background colours. Say which one this is.
+  await ctx.addInitScript(cores => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => cores }), Number(process.env.CORES) || 8);
   await ctx.addInitScript(([mode, theme]) => { if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, appPrefs: { mode }, theme })); }, [process.env.MODE || 'dark', process.env.THEME || 'midnight']);
   const page = await ctx.newPage();
   const totals = {};

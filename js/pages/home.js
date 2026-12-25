@@ -195,7 +195,7 @@ export function initHome() {
   const moreList = $('[data-more-list]');
   if (moreList) {
     const hidden = getState().hiddenSections;
-    moreList.textContent = ['coach', ['faith', 'devotional'], 'workout idea', ['challenge', 'challenge'], ['motivation', 'quote'], ['music', 'music']]
+    moreList.textContent = ['coach', ['faith', 'devotional'], ['workouts', 'workout idea'], ['challenge', 'challenge'], ['motivation', 'quote'], ['music', 'music']]
       .filter(item => !Array.isArray(item) || !hidden.includes(item[0])).map(item => (Array.isArray(item) ? item[1] : item)).join(', ');
   }
   mountNadir($('#nadir'));

@@ -28,6 +28,9 @@ export function fillSound(type, channel, rate) {
       channel[index] = 0.32 * Math.sin(2 * Math.PI * 110 * t) + 0.18 * Math.sin(2 * Math.PI * 164.5 * t) + 0.1 * Math.sin(2 * Math.PI * 220 * t);
     } else channel[index] = white * (type === 'white' ? 0.35 : 0.55);
   }
+  // Filtered noise can wander past full volume now and then, which crackles: turn that loop down to fit.
+  const peak = channel.reduce((most, sample) => Math.max(most, Math.abs(sample)), 0);
+  if (peak > 0.98) for (let index = 0; index < channel.length; index += 1) channel[index] *= 0.98 / peak;
   return channel;
 }
 const SOUNDS = [['off', 'Off'], ['rain', 'Rain'], ['ocean', 'Ocean'], ['forest', 'Forest'], ['brown', 'Brown noise'], ['pink', 'Pink noise'], ['white', 'White noise'], ['drone', 'Soft drone']];
