@@ -133,6 +133,15 @@ export function readWhen(text, now = new Date()) {
   else if (take(/\b(?:at\s+)?midnight\b/i)) time = '00:00';
   else if ((match = take(/\bat\s+(\d{1,2})\b/i))) { time = to24(match[1], 0, '', Number(match[1]) < 8); bare = Number(match[1]) < 12; hourOnly = true; }
 
+  // "In 10 minutes", "in 2 hours", "in half an hour": a time counted from now.
+  if (!time && (match = take(/\bin\s+(an?|half an?|\d{1,3}(?:\.\d)?)\s*(min(?:ute)?s?|hours?|hrs?|h)\b/i))) {
+    const amount = /^half/i.test(match[1]) ? 0.5 : /^an?$/i.test(match[1]) ? 1 : Number(match[1]);
+    const at = new Date(now.getTime() + amount * (/^h/i.test(match[2]) ? 60 : 1) * 60000);
+    // Rounded up to the next whole minute, so "in 1 minute" is never in the past.
+    if (at.getSeconds() || at.getMilliseconds()) at.setMinutes(at.getMinutes() + 1, 0, 0);
+    time = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+    date = new Date(at.getFullYear(), at.getMonth(), at.getDate());
+  }
   // "Tonight", "this evening", "at night": a bare hour like "at 8" is in the evening, not 8 am.
   const evening = /\b(tonight|this evening|in the evening|at night|tomorrow night|tomorrow evening)\b/i.test(rest);
   if (take(/\btonight\b/i)) { date = today; time ||= '19:00'; }

@@ -313,6 +313,7 @@ export function parseCommand(input, now = new Date()) {
 function stripWhen(text) {
   return tidy(readWhen(text).rest
     .replace(/\s+/g, ' ')
+    .replace(/[,\s]+(?:please|pls|thanks|thank you)\s*[.!]*\s*$/i, '')
     .replace(/\b(?:for|on|at|by)\s*$/i, '')
     .replace(/^(?:a|an|the|my)\s+/i, '')
     .replace(/\s+(?:for|on|at|by)$/i, ''));
