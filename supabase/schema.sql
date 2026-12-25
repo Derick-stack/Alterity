@@ -229,6 +229,18 @@ create policy owner_all on public.push_subscriptions for all to authenticated us
 revoke all on public.push_subscriptions from anon;
 grant select, insert, update, delete on public.push_subscriptions to authenticated;
 
+-- Which calendar reminders the send-reminders function already pushed (one row per event per day),
+-- so a reminder is never sent twice. Only the server (service role) reads or writes it.
+create table if not exists public.reminder_sends (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  event_id text not null,
+  day date not null,
+  sent_at timestamptz not null default now(),
+  primary key (user_id, event_id, day)
+);
+alter table public.reminder_sends enable row level security;
+revoke all on public.reminder_sends from anon, authenticated;
+
 -- Accountability partners (up to 3 per person). Partners see only each other's Daily Three score
 -- for a day (done_count, which areas), a shared streak, and one-tap encouragements. Nothing else
 -- in either account is readable by the other person.

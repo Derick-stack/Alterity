@@ -16,7 +16,7 @@ export const GOOGLE_SIGN_IN = false;
 // Web push reminders (optional). Generate a key pair with `npx web-push generate-vapid-keys`,
 // put the PUBLIC key here and the private key in the send-reminders function's secrets.
 // Leave empty to keep reminders in-tab only.
-export const VAPID_PUBLIC_KEY = '';
+export const VAPID_PUBLIC_KEY = 'BMc_CYpv-9FzkrGd6N7D5Ucg9NlyZszcL_ru2VAxLzjUwm_VA3Fj_9kWr1TbhwwIASJQ8-BkR2NHM89ctkOp8xE';
 
 // The Supabase library is large, so pages load it only when someone may be signed in: a saved
 // session in this browser, or a sign-in link (magic link, confirmation, Google) landing on the page.

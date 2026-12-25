@@ -1,6 +1,7 @@
 import { addCalendarEvent, getDayKey, getState, update, updateCalendarEvent } from '../store.js';
 import { $, $$, confirmDialog, h, saved, toast } from '../ui.js';
 import { addDays, dateKey, dayCodes, fromKey, googleCalendarUrl, occursOn, parseICS, routinesForDate, serializeICS, startOfWeek } from '../calendar-utils.js';
+import { ensureEventPush } from '../push.js';
 import { STUDY_TIMES, WEIGHTS, guessWeight, parseQuickAdd, planStudy } from '../study-plan.js';
 
 const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -35,7 +36,6 @@ export function initCalendar() {
   $('#calendar-import').addEventListener('change', importICS);
   initQuickAdd();
   render();
-  scheduleReminders();
 
   function moveCursor(direction) {
     if (view === 'month') cursor = new Date(cursor.getFullYear(), cursor.getMonth() + direction, 1);
@@ -332,6 +332,8 @@ export function initCalendar() {
       };
       if (existing) updateCalendarEvent(existing.id, savedEvent);
       else addCalendarEvent(savedEvent);
+      // So the reminder also arrives with the app closed (signed in, push supported).
+      if (reminderEnabled) void ensureEventPush();
       dialog.close();
       if (reminder.checked && !reminderEnabled) toast('Event saved; browser notifications were unavailable or not allowed.'); else saved(existing ? 'Event updated.' : 'Event saved.');
       render();
@@ -456,18 +458,6 @@ export function initCalendar() {
     }
   }
 
-  function scheduleReminders() {
-    window.setInterval(() => {
-      if (!('Notification' in window) || Notification.permission !== 'granted') return;
-      const now = new Date();
-      const key = getDayKey(now);
-      const minute = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-      getState().calendarEvents.filter(item => item.reminder && item.time === minute && item.remindedFor !== key && occursOn(item, now)).forEach(item => {
-        new Notification('Alterity calendar reminder', { body: item.title });
-        updateCalendarEvent(item.id, { remindedFor: key });
-      });
-    }, 30000);
-  }
 }
 
 function typeLabel(type) {

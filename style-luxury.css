@@ -2351,3 +2351,13 @@ html.reveal-on .reveal.reveal-scale.is-in{transform:none}
 .guide-day.is-pinned [data-pin-step].is-current{opacity:1;border-color:color-mix(in srgb,var(--gold2) 55%,var(--line))}
 [data-motion=reduce] .guide-day.is-pinned [data-pin-step]{opacity:1}
 @media(prefers-reduced-motion:reduce){.guide-day.is-pinned [data-pin-step]{opacity:1}}
+/* "Ask Meridian" at the top of Today */
+.ask-card{display:grid;gap:.5rem;padding:.8rem 1rem;margin:-.6rem 0 1.4rem}
+.ask-form{display:grid;gap:.3rem}
+.ask-form label{font-weight:700;color:var(--gold2)}
+.ask-row{display:flex;gap:.5rem}
+.ask-row input{flex:1;min-width:0;margin:0}
+.ask-row button{flex:none;margin:0}
+.ask-chips{display:flex;gap:.4rem;overflow-x:auto;scrollbar-width:none;margin-right:-.5rem;padding-right:.5rem}
+.ask-chips::-webkit-scrollbar{display:none}
+.ask-chips .nadir-chip{flex:none;white-space:nowrap}

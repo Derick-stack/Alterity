@@ -22,7 +22,8 @@ const key = (o = 0) => { const d = new Date(); d.setDate(d.getDate() - o); retur
   await p.goto(B + 'index.html', { waitUntil: 'networkidle' });
   ok((await p.textContent('.brand')) === 'Alterity', 'brand is Alterity');
   ok(/Alterity/.test(await p.title()), 'title says Alterity');
-  ok((await p.locator('#today').boundingBox()).y < 400, 'Today card in first screen');
+  // The Ask Meridian box sits above it now; its heading and first item must still show on the first screen.
+  ok(await p.evaluate(() => document.querySelector('#today').getBoundingClientRect().top + 120 < innerHeight), 'Today card in first screen');
   ok((await p.locator('.today-item').count()) === 3, 'three items');
   ok((await p.textContent('[data-today-count]')) === '0/3', 'starts 0/3');
   ok((await p.locator('.today-go:not(.quiet)').count()) === 1, 'one gold action on Today');

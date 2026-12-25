@@ -98,9 +98,13 @@ function to24(hour, minute, meridiem, fallbackPm) {
   return `${pad(value)}:${pad(Number(minute || 0))}`;
 }
 
-export function parseQuickAdd(text, now = new Date()) {
+/**
+ * The one date-and-time reader, used by the Calendar's quick add and by Meridian: "tonight at 8",
+ * "January 12", "Fri 3pm", "the 12th", "in 3 days", "every Tue and Thu 4-6pm".
+ * Returns { date: Date|null (null when no day was named), time, endTime, repeat, days, rest }.
+ */
+export function readWhen(text, now = new Date()) {
   let rest = ` ${String(text || '').trim()} `;
-  if (!rest.trim()) return null;
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const take = pattern => { const match = rest.match(pattern); if (match) rest = rest.replace(match[0], ' '); return match; };
   let date = null;
@@ -108,6 +112,8 @@ export function parseQuickAdd(text, now = new Date()) {
   let endTime = '';
   let repeat = 'none';
   let days = [];
+  let bare = false;
+  let hourOnly = false;
 
   let match = take(new RegExp(`\\bevery\\s+(${dayPattern}(?:\\s*(?:,|and|&)\\s*${dayPattern})*)\\b`, 'i'));
   if (match) {
@@ -116,35 +122,59 @@ export function parseQuickAdd(text, now = new Date()) {
   } else if (take(/\b(every\s*day|daily)\b/i)) repeat = 'daily';
   else if (take(/\b(every\s*week|weekly)\b/i)) repeat = 'weekly';
 
-  match = take(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:-|–|to)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+  match = take(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?\s*(?:-|–|to)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)/i);
   if (match) {
     const pm = /p/i.test(match[6]);
     endTime = to24(match[4], match[5], match[6]);
     time = to24(match[1], match[2], match[3] || '', match[3] ? false : pm && Number(match[1]) <= Number(match[4]));
-  } else if ((match = take(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i))) time = to24(match[1], match[2], match[3]);
-  else if ((match = take(/\b(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)\b/))) time = `${pad(match[1])}:${match[2]}`;
+  } else if ((match = take(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)(?=\W|$)/i))) time = to24(match[1], match[2], match[3]);
+  else if ((match = take(/\b(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)\b/))) { time = `${pad(match[1])}:${match[2]}`; bare = Number(match[1]) < 12; }
   else if (take(/\b(?:at\s+)?noon\b/i)) time = '12:00';
-  else if ((match = take(/\bat\s+(\d{1,2})\b/i))) time = to24(match[1], 0, '', Number(match[1]) < 8);
+  else if (take(/\b(?:at\s+)?midnight\b/i)) time = '00:00';
+  else if ((match = take(/\bat\s+(\d{1,2})\b/i))) { time = to24(match[1], 0, '', Number(match[1]) < 8); bare = Number(match[1]) < 12; hourOnly = true; }
 
+  // "Tonight", "this evening", "at night": a bare hour like "at 8" is in the evening, not 8 am.
+  const evening = /\b(tonight|this evening|in the evening|at night|tomorrow night|tomorrow evening)\b/i.test(rest);
   if (take(/\btonight\b/i)) { date = today; time ||= '19:00'; }
   else if (take(/\btoday\b/i)) date = today;
-  else if (take(/\b(tomorrow|tmrw|tmr)\b/i)) date = addDays(today, 1);
+  else if (take(/\b(tomorrow|tmrw|tmr)(\s+(night|evening|morning|afternoon))?\b/i)) date = addDays(today, 1);
   else if ((match = take(/\bin\s+(\d{1,3})\s+days?\b/i))) date = addDays(today, Number(match[1]));
+  else if ((match = take(/\bnext\s+week\b/i))) date = addDays(today, 7);
   else if ((match = take(/\b(\d{4})-(\d{2})-(\d{2})\b/))) date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
   else if ((match = take(/\b(?:on\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/i))) date = new Date(today.getFullYear(), MONTHS.indexOf(match[1].toLowerCase().slice(0, 3)), Number(match[2]));
-  else if ((match = take(/\b(?:on\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b/i))) date = new Date(today.getFullYear(), MONTHS.indexOf(match[2].toLowerCase().slice(0, 3)), Number(match[1]));
+  else if ((match = take(/\b(?:on\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b/i))) date = new Date(today.getFullYear(), MONTHS.indexOf(match[2].toLowerCase().slice(0, 3)), Number(match[1]));
   else if ((match = take(/\b(?:on\s+)?(\d{1,2})\/(\d{1,2})\b/))) date = new Date(today.getFullYear(), Number(match[1]) - 1, Number(match[2]));
   else if ((match = take(new RegExp(`\\b(?:on\\s+)?(next|this)?\\s*${dayPattern}\\b`, 'i')))) {
     const target = dayIndex(match[2]);
     let ahead = (target - today.getDay() + 7) % 7;
     if (match[1]?.toLowerCase() === 'next' && ahead === 0) ahead = 7;
     date = addDays(today, ahead);
+  } else if ((match = take(/\b(?:on\s+)?the\s+(\d{1,2})(?:st|nd|rd|th)\b|\b(?:on\s+)?(\d{1,2})(?:st|nd|rd|th)\b/i))) {
+    date = new Date(today.getFullYear(), today.getMonth(), Number(match[1] || match[2]));
+    if (date < today) date = new Date(today.getFullYear(), today.getMonth() + 1, Number(match[1] || match[2]));
+  }
+  take(/\b(this evening|in the evening|at night|in the morning|this morning|in the afternoon|this afternoon)\b/i);
+  if (bare && evening && Number(time.slice(0, 2)) < 12) time = `${pad(Number(time.slice(0, 2)) + 12)}:${time.slice(3)}`;
+  // "Remind me at 8" at 10 am today means 8 tonight, not a time that has already passed.
+  const isToday = !date || date.getTime() === today.getTime();
+  if (hourOnly && bare && !evening && isToday && Number(time.slice(0, 2)) < 12) {
+    const [hour, minute] = time.split(':').map(Number);
+    if (hour * 60 + minute <= now.getHours() * 60 + now.getMinutes()) time = `${pad(hour + 12)}:${pad(minute)}`;
   }
   if (date && date < today && !/\d{4}-/.test(text)) date = new Date(date.getFullYear() + 1, date.getMonth(), date.getDate());
   if (!date && days.length) {
     const ahead = Math.min(...days.map(code => (CODES.indexOf(code) - today.getDay() + 7) % 7));
     date = addDays(today, ahead);
   }
+  return { date, time, endTime, repeat, days, rest };
+}
+
+export function parseQuickAdd(text, now = new Date()) {
+  if (!String(text || '').trim()) return null;
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const when = readWhen(text, now);
+  const { time, endTime, repeat, rest } = when;
+  let { date, days } = when;
   if (repeat === 'weekly' && !days.length) days = [CODES[(date || today).getDay()]];
   date ||= today;
 

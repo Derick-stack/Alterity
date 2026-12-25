@@ -3,7 +3,7 @@ import { isScheduled, parseHabitDate } from '../habit-utils.js';
 import { EQUIPMENT_LABELS } from '../fitness.js';
 import { $, $$, activeDayCount, h, saved, toast } from '../ui.js';
 import { plusMenu } from '../interactions.js';
-import { mountNadir } from '../nadir.js';
+import { mountNadir, STARTERS } from '../nadir.js';
 import { announceWorkout } from '../workout-habit.js';
 import { celebrate } from '../milestones.js';
 import { mountToday } from '../today.js';
@@ -204,7 +204,8 @@ export function initHome() {
     moreList.textContent = ['coach', ['faith', 'devotional'], 'workout idea', ['challenge', 'challenge'], ['motivation', 'quote'], ['music', 'music']]
       .filter(item => !Array.isArray(item) || !hidden.includes(item[0])).map(item => (Array.isArray(item) ? item[1] : item)).join(', ');
   }
-  mountNadir($('#nadir'));
+  const meridian = mountNadir($('#nadir'));
+  mountAskBox(meridian);
   renderRing();
   subscribe(renderRing);
 }
@@ -262,3 +263,33 @@ function renderRing() {
   $('[data-ring-percent]').textContent = `${percent}%`;
 }
 
+
+// "Ask Meridian" at the top of Today: type one sentence and it goes straight into the chat (which opens
+// and scrolls into view), so nobody has to find the coach three screens down.
+function mountAskBox(meridian) {
+  const form = $('[data-ask-form]');
+  if (!form || !meridian) return;
+  const input = $('#ask-input');
+  const open = () => {
+    const fold = $('#more-today');
+    if (fold) fold.open = true;
+    requestAnimationFrame(() => $('#nadir')?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
+  };
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!text) { input.focus(); return; }
+    input.value = '';
+    open();
+    void meridian.send(text);
+  });
+  $('[data-ask-chips]').replaceChildren(...STARTERS.slice(0, 6).map(starter => {
+    const chip = h('button', { type: 'button', class: 'nadir-chip' }, starter.label);
+    chip.addEventListener('click', () => {
+      if (starter.fill) { input.value = starter.fill; input.focus(); input.setSelectionRange(input.value.length, input.value.length); return; }
+      open();
+      meridian.ask(starter);
+    });
+    return chip;
+  }));
+}

@@ -249,3 +249,30 @@ export function equipmentSwaps(routines, library, equipment) {
   }));
   return swaps;
 }
+
+/**
+ * The one answer to "what's my workout today?", used by Meridian and by the Workouts coach, so both
+ * say the same thing. Reads your equipped routines (skipping any day you skipped on the calendar).
+ * Returns null when no routine is equipped.
+ */
+export function workoutForDay(routines, day = new Date().getDay(), { now = new Date(), nameOf } = {}) {
+  const dateKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const isToday = day === now.getDay();
+  const live = routines.filter(routine => routine.active !== false && routine.exercises?.length && !(isToday && (routine.skip || []).includes(dateKey)));
+  if (!live.length) return null;
+  const plan = weeklyPlan(live);
+  const entry = plan.find(item => item.day === day);
+  const when = isToday ? 'Today' : WEEKDAYS[day];
+  const label = item => nameOf?.(item) || item.name || String(item.id || 'Exercise').replace(/[-_]+/g, ' ').replace(/^\w/, c => c.toUpperCase());
+  const sets = item => `${item.sets} × ${item.repRange || item.reps}${item.unit === 'seconds' ? ' sec' : ''}`;
+  const rest = seconds => (seconds >= 60 ? `${Math.round(seconds / 30) / 2} min` : `${seconds} sec`);
+  if (entry.type !== 'train') {
+    const next = [1, 2, 3, 4, 5, 6, 7].map(offset => plan.find(item => item.day === (day + offset) % 7)).find(item => item.type === 'train');
+    const text = `${when} is ${entry.type === 'recovery' ? 'an active recovery day: take a 20–30 minute walk and stretch' : 'a rest day: rest, drink water and sleep well. Recovery is when muscles grow'}.${next ? ` Next up: ${next.sessions.map(item => item.title).join(' + ')} on ${WEEKDAYS[next.day]}.` : ''}`;
+    return { type: entry.type, text, lines: [], entry, next };
+  }
+  const session = entry.sessions[0];
+  const lines = session.exercises.map(item => `${label(item)}: ${sets(item)} · rest ${rest(item.rest)}`);
+  const text = `${when}: ${entry.sessions.map(item => item.title).join(' + ')}, ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'}.`;
+  return { type: 'train', text, lines, entry, session };
+}

@@ -45,9 +45,9 @@ If the user chooses to delete their account, cloud deletion happens first. The b
 
 ## 5. Push reminders (optional)
 
-Without this, reminders only appear while Alterity is open in a browser tab. With it, signed-in people get the daily reminder as a real notification, even with the app closed. It works best when the site is installed to the home screen; on iPhone it works **only** when installed.
+Without this, reminders only appear while Alterity is open (on any page). With it, signed-in people get calendar reminders (events with “Remind me” on, from the Calendar or Meridian) and the daily reminder as real notifications, even with the app closed. It works best when the site is installed to the home screen; on iPhone it works **only** when installed.
 
-1. Re-run `supabase/schema.sql`: it adds the `push_subscriptions` table with owner-only RLS.
+1. Re-run `supabase/schema.sql`: it adds the `push_subscriptions` table with owner-only RLS, and `reminder_sends` (server-only), which stops a calendar reminder from being sent twice.
 2. Generate a VAPID key pair on your own machine: `npx web-push generate-vapid-keys`.
 3. Put the **public** key in `js/config.js` as `VAPID_PUBLIC_KEY`. The private key never goes in the repo.
 4. In Edge Function secrets, set:
@@ -57,10 +57,10 @@ Without this, reminders only appear while Alterity is open in a browser tab. Wit
    - `REMINDER_CRON_SECRET`: a long random string (for example, `openssl rand -hex 32`).
    - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, as in section 3.
 5. Deploy without JWT verification, since the scheduler doesn't sign in. The cron secret protects it instead: `supabase functions deploy send-reminders --no-verify-jwt`.
-6. Schedule it every 15 minutes. In Dashboard → Database → Extensions, enable `pg_cron` and `pg_net`. Save the cron secret in Vault (Dashboard → Project Settings → Vault) under the name `reminder_cron_secret`, then run:
+6. Schedule it every 5 minutes (calendar reminders then arrive within 5 minutes of their time). In Dashboard → Database → Extensions, enable `pg_cron` and `pg_net`. Save the cron secret in Vault (Dashboard → Project Settings → Vault) under the name `reminder_cron_secret`, then run:
 
 ```sql
-select cron.schedule('send-reminders', '*/15 * * * *', $$
+select cron.schedule('send-reminders', '*/5 * * * *', $$
   select net.http_post(
     url := 'https://YOUR_PROJECT_REF.supabase.co/functions/v1/send-reminders',
     headers := jsonb_build_object('Content-Type', 'application/json',

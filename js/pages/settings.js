@@ -211,7 +211,10 @@ function setupNotifications() {
     }
     const time = timeInput.value || '18:00';
     // Push reaches you with the app closed; without it the reminder only fires while a tab is open.
-    const push = enabled ? await enablePush({ time, areas: getState().dailyPicks }) : (await disablePush(), 'off');
+    // Turning the daily reminder off keeps push for calendar reminders, if any are set.
+    const eventReminders = (getState().calendarEvents || []).some(item => item.reminder);
+    const push = enabled ? await enablePush({ time, areas: getState().dailyPicks })
+      : eventReminders ? (await enablePush({ time, areas: [], daily: false }), 'off') : (await disablePush(), 'off');
     update(state => { state.reminders = { ...state.reminders, enabled, time, push: push === 'on' }; });
     enabledInput.checked = enabled;
     const message = !enabled
