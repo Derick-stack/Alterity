@@ -1443,7 +1443,7 @@ test('Meridian: the way people really type', async () => {
   check('solve 2x + 3 = 11', 'show', /x = 4/);
   check('3x - 5 = 10', 'show', /x = 5/);
   // Left for the AI, or for an honest “I can’t answer that here”
-  ['whats the weather', 'tell me a joke', 'how do i get better at chemistry', 'i failed my test', 'what is the capital of france', 'how many calories in a banana', 'write me a story about a dragon', 'i miss my friend', 'my mom is sick', 'should i quit the team', 'what does the bible say about tattoos', 'why do we have seasons', 'i want to talk about friday', 'is water wet', 'who won the game last night'].forEach(said => check(said, null, null, { ai: true }));
+  ['tell me a joke', 'how do i get better at chemistry', 'i failed my test', 'what is the capital of france', 'how many calories in a banana', 'write me a story about a dragon', 'i miss my friend', 'my mom is sick', 'should i quit the team', 'what does the bible say about tattoos', 'why do we have seasons', 'i want to talk about friday', 'is water wet', 'who won the game last night'].forEach(said => check(said, null, null, { ai: true }));
   assert.equal(wrong.length, 0, `${wrong.length} misread:\n      ${wrong.join('\n      ')}`);
 });
 
@@ -1700,7 +1700,7 @@ test('Meridian: “next week” is the week on the calendar, and more turns of p
   // The app
   check('can i use this on my computer', 'show', /Yes/);
   check('hide the faith page', 'show', /Hide pages/);
-  check('is it going to rain tomorrow', null, null, { ai: true });
+  check('is it going to rain tomorrow', 'show', /can’t see the weather/);
   check('is the bank open on monday', null, null, { ai: true });
   check('i need to talk about something', null, null, { ai: true });
   check('tell me at what age kids learn to read', null, null, { ai: true });
@@ -2200,4 +2200,36 @@ test('Meridian: to-dos with a day, things called off, and plans that aren’t do
   assert.match(ask('when do i work next').text, /“Work” is Saturday, Mar 13 at 9:00\sAM/);
   const after = ask('what do i have the week after next').text;
   assert.match(after, /Mar 24.*Youth group/s); assert.doesNotMatch(after, /Mar 1[0-9]/);
+});
+
+test('Meridian without the AI: kind when it matters, and never an answer about something else', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand, fixTypos } = await import(new URL('js/meridian-answers.js', root));
+  const { offlineReply, buildContext, planWorkoutReply } = await import(new URL('js/nadir.js', root));
+  const read = said => parseCommand(said, NOW) || understand(said, NOW);
+  const answer = said => { const found = read(said); return found ? found.summary || found.text : (planWorkoutReply?.(said) || offlineReply(said, { ...buildContext(), hour: 21 }, { guest: true })).text; };
+  for (const [said, pattern] of [
+    ['i feel really alone lately', /sorry.*988/s], ['i feel so lonely', /sorry.*988/s], ['i have no one to talk to', /sorry.*988/s],
+    ['im so mad at my brother', /sorry/i], ['my coach makes me so frustrated', /sorry/i], ['she hurt my feelings', /sorry/i],
+    ['i got the part in the play!!', /great/i], ['i made varsity', /great/i],
+    ['im sore can i still lift', /walk.*isn’t sore.*doctor/s], ['my knee hurts should i run', /knee.*doctor/is],
+    ['i think my friends hate me', /sorry/i], ['everything is going wrong', /sorry/i],
+    ['push practice back 30 minutes today', /don’t see “practice” on your calendar/], ['push youth group back 30 minutes today', /just this once: from Wednesday, Mar 10 at 6:30\sPM to Wednesday, Mar 10 at 7:00\sPM/],
+    ['push youth group back 30 minutes', /every Wednesday at 7:00\sPM\. That changes all of them/], ['reschedule robotics', /./],
+    ['make a study plan for my bio test friday', /“Bio test” to your calendar on Friday, Mar 12.*5 study sessions/], ['make a study plan for my chemistry test', /^Before Chemistry/],
+    ['whats tomorrow look like', /tomorrow \(Thursday, Mar 11\)/i], ['what does friday look like', /Friday, Mar 12/],
+    ['hide the faith stuff', /choose what shows/i], ['is meridian free', /free, and there are no ads/],
+    ['nevermind', /anything else/i], ['forget it', /anything else/i], ['no thanks', /anything else/i],
+    ['did i do my habits today', /Done today: .*Drink 8 glasses/], ['delete the flossing habit', /don’t see a habit called “flossing”/], ['delete my goal climb everest', /don’t see a goal called “climb everest”/],
+    ['do you remember my name', /You’re Sam/], ['whats my name', /You’re Sam/],
+    ['text my mom im running late', /can’t send texts/], ['call grandma', /can’t send texts or make calls/],
+    ['whats the weather tomorrow', /can’t see the weather/], ['is it gonna rain today', /can’t see the weather/],
+    ['pray for my grandma', /Write it down as a prayer/], ['pray for me', /someone who loves you/], ['whats my bench pr', /don’t have a record/],
+    ['i gotta babysit saturday 5 to 10', /“Babysit”.*Saturday, Mar 13 at 5:00\sPM/], ['log 30 min of soccer', /Log “Soccer”, 30 minutes/],
+    ['give me a leg workout', /leg circuit.*squats.*lunges/s], ['quick ab workout', /core circuit.*plank/s], ['upper body workout', /upper-body circuit.*push-ups/s], ['give me a quick workout', /15-minute \w+ circuit/]
+  ]) assert.match(answer(said), pattern, said);
+  for (const said of ['plan my saturday', 'plan my tomorrow', 'schedule my friday']) assert.notEqual(read(said)?.kind, 'event', said);
+  // These still mean what they did.
+  assert.equal(read('text mom at 5').kind, 'event'); assert.equal(read('call me dee').kind, 'name'); assert.match(read('call grandma tomorrow at 6').summary, /Remind you/);
+  assert.doesNotMatch(answer('leave me alone'), /988/); assert.equal(typeof fixTypos('alone'), 'string');
 });

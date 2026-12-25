@@ -49,7 +49,7 @@ function dayPlan(state, date) {
 const CALENDAR = [to('Open calendar', 'calendar.html')];
 function agenda(said, now, state) {
   const asks = /^(?:so )?(?:what|whats|what's|when am i|how busy|show|see|check|list|tell me|do i|have i|am i|is there|are there|any|anything|my)\b/i.test(said);
-  const about = /\b(?:calendar|schedule|agenda|planned|plans?|coming up|events?|how busy|going on|(?:day|week|weekend) look(?:ing)?)\b/i.test(said) || /^is there\b/i.test(said) || /\b(?:do i have|have i got|am i (?:free|busy|available|doing)|is there anything|anything)\b/i.test(said) || /^what(?:'s| is|s) (?:on|happening|going on|next)\b/i.test(said);
+  const about = /\b(?:calendar|schedule|agenda|planned|plans?|coming up|events?|how busy|going on|(?:\w*day|tomorrow|tonight|week|weekend) looks?(?:ing)?)\b/i.test(said) || /^is there\b/i.test(said) || /\b(?:do i have|have i got|am i (?:free|busy|available|doing)|is there anything|anything)\b/i.test(said) || /^what(?:'s| is|s) (?:on|happening|going on|next)\b/i.test(said);
   if (!asks || !about || /\b(?:add|put|make|create|help|should|homework|workout|goals?|habits?|left|due|read|reading|bible|eat|tests|quizzes|exams|reminders?)\b/i.test(said) || said.split(' ').length > 12) return null;
   const today = startOf(now);
   const asked = readWhen(said, now).date;
@@ -142,6 +142,10 @@ function cantDo(said, now, state) {
   }
   if (/^(?:please\s+)?(?:i weigh|my weight is|(?:log|track|record|add) my (?:body ?)?weight)\b/i.test(said)) return show('Alterity doesn’t keep body weight. It follows what you can do instead: your lifts, your runs and your habits.', [to('Open Progress', 'progress.html')]);
   if (/^(?:please\s+)?(?:i (?:only )?slept|(?:log|track|record) my sleep)\b/i.test(said) && !state.habitDefinitions.some(habit => !habit.archived && /sleep|bed/i.test(habit.title))) return show('There’s no sleep log here, but a habit works well for it. Try “Add a habit: in bed by 10:30”.', [{ label: 'Add that habit', ask: 'Add a habit: in bed by 10:30' }]);
+  // With a time these are reminders (js/commands.js); without one, there's nothing here that can do it.
+  const contact = /^(?:please\s+)?(?:text|call|message|email|facetime|dm|snap)\s+(?!me\b|of\b|it\b|about\b|for\b|to\b|is\b|was\b|and\b|or\b|out\b)((?:my\s+)?[a-z]+)\b/i.exec(said);
+  if (contact && !/\?$/.test(said) && said.split(' ').length <= 12) return show('I can’t send texts or make calls, but I can remind you to.', [{ label: 'Remind me', fill: `Remind me to ${said.split(' ')[0].toLowerCase()} ${contact[1].replace(/^my\s+/i, '')} at ` }]);
+  if (/^(?:so )?(?:what(?:'?s| is)|how(?:'?s| is)|is it|will it|when(?:'?s| is| will))\b.*\b(?:weather|forecast|rain(?:ing)?|snow(?:ing)?)\b/i.test(said)) return show('I can’t see the weather. Your phone’s weather app can, and I can keep what you plan around it.');
   if (!/\bwake me(?: up)?\b|\b(?:set|make|turn on|need|add)\b.*\balarm\b|^alarm\b/i.test(said)) return null;
   const read = readWhen(said, now).time;
   const time = read && !/\bpm\b|p\.m|tonight|evening/i.test(said) && Number(read.slice(0, 2)) >= 12 ? `${String(Number(read.slice(0, 2)) - 12).padStart(2, '0')}:${read.slice(3)}` : read;
@@ -198,7 +202,7 @@ function plainEvent(said, now) {
   const have = /^(?:(?:i|we)(?:'ve| have)?(?: got)?|i've got|there(?:'s| is))\s+/i;
   let text = said.replace(REMIND_TOO, '').replace(/^i\s+(?=work\b)/i, '');
   // "I need to turn in my permission slip by Thursday": on the calendar, with a reminder, so it gets done.
-  const must = /^i(?:'ve)?\s+(?:need|have|got|gotta)\s*(?:to\s+)(?!talk\b|know\b|go\b|be\b|stop\b|get better\b)(.+)$/i.exec(text);
+  const must = /^i(?:'ve)?\s+(?:(?:need|have|got)\s+to|gotta(?:\s+to)?|hafta)\s+(?!talk\b|know\b|go\b|be\b|stop\b|get better\b)(.+)$/i.exec(text);
   if (must) {
     const read = parseQuickAdd(must[1], now); const { date, time } = readWhen(must[1], now);
     return read && date && read.title.split(' ').length <= 9 ? eventProposal({ ...read, date: parseDay(must[1], now) || read.date }, { ring: true }) : read && time && read.title.split(' ').length <= 9 ? eventProposal(read, { remind: true }) : null;
@@ -214,7 +218,7 @@ function plainEvent(said, now) {
   text = text.replace(/^let'?s\s+/i, '').replace(/^(?:a|an|my|our|the)\s+/i, '');
   const both = /^(?:anything|any|something|nothing|what|when|where|who|why|how|which|is|are|do|does|can|tell|show|explain|write|teach|make|give|read|help)\b/i.test(text) ? null : severalEvents(text, now, { ring });
   if (both) return both;
-  if (!/^no (?:school|class|practice|work)\b/i.test(text) && /^(?:anything|any|something|nothing|what|when|where|who|why|how|which|is|are|am|do|does|can|will|may|tell|show me|give|explain|write|make|teach|quiz me|talk|pray|play|start|open|go|remind|move|delete|cancel|remove|i|you|he|she|they|it|we|please|thanks?|yes|no|to|sign|log|stop|skip|call(?! of\b)|note|search|find|solve)\b/i.test(text)) return null;
+  if (!/^no (?:school|class|practice|work)\b/i.test(text) && /^(?:anything|any|something|nothing|what|when|where|who|why|how|which|is|are|am|do|does|can|will|may|tell|show me|give|explain|write|make|teach|quiz me|talk|pray|play|start|open|go|remind|move|push|shift(?!\s+(?:is|starts?|on|at|from|to(?:day|night|morrow)|this|next|\d|(?:mon|tues|wednes|thurs|fri|satur|sun)day))|bump|reschedule|postpone|change|switch|hide|delete|cancel|remove|i|you|he|she|they|it|we|please|thanks?|yes|no|to|sign|log|stop|skip|call(?! of\b)|note|search|find|solve)\b/i.test(text)) return null;
   const when = readWhen(text, now);
   if (!when.date && when.repeat === 'none' && !when.time) return null;
   const read = parseQuickAdd(text, now);
@@ -232,6 +236,17 @@ function plainEvent(said, now) {
 const COUNT = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4 };
 /** "push the science fair back a week", "move practice an hour later" */
 function shift(said, now, state) {
+  // "Push practice back 30 minutes today": one day of something that repeats.
+  const which = /\s+(?:(?:just|only)\s+)?(today|tonight|tomorrow|this week|next week)(?:\s+only)?[.!]?$/i.exec(said)?.[1].toLowerCase();
+  const name = which && /^(?:please\s+|can you\s+)?(?:push|move|shift|bump)\s+(?:my\s+|the\s+)?(.+?)\s+(?:back|forward|up|out|down|by|an?|\d)/i.exec(said)?.[1];
+  const amount = which && /(an?|half an?|\d{1,3})\s*(min(?:ute)?s?|hours?|hrs?)\b/i.exec(said);
+  const weekly = name && amount ? findEvent(name, state, now) : null;
+  if (weekly?.time && weekly.recurrence?.frequency && weekly.recurrence.frequency !== 'none') {
+    const minutes = (/^half/i.test(amount[1]) ? 0.5 : Number(amount[1]) || 1) * (/^h/i.test(amount[2]) ? 60 : 1) * (/\b(?:forward|up|earlier|sooner)\b/i.test(said) ? -1 : 1);
+    const at = new Date(`2000-01-01T${weekly.time}`); at.setMinutes(at.getMinutes() + minutes);
+    const time = `at ${at.getHours() % 12 || 12}:${String(at.getMinutes()).padStart(2, '0')}${at.getHours() < 12 ? 'am' : 'pm'}`;
+    return moveProposal(weekly, time, now, { one: { week: /^(this|next)/.exec(which)?.[1] || '', day: /week/.test(which) ? '' : which.replace('tonight', 'today'), date: '' } });
+  }
   const match = /^(?:please\s+|can you\s+)?(?:push|move|shift|bump)\s+(?:my\s+|the\s+)?(.+?)\s+(?:(back|forward|up|out|down)\s+)?(?:by\s+)?(an?|one|two|three|four|\d{1,3})\s+(minute|min|hour|day|week|month)s?(?:\s+(later|earlier|back|forward|sooner))?[.?!]?$/i.exec(said);
   if (!match || !(match[2] || match[5])) return null;
   const event = findEvent(match[1], state, now);
@@ -246,6 +261,8 @@ function shift(said, now, state) {
 }
 /** "move robotics to 5", with no robotics on the calendar. (The AI can work out what was meant, so with it this waits.) */
 function nothingToMove(said, now, state, { ai }) {
+  const by = ai ? null : /^(?:move|push|shift|bump)\s+(?:my\s+|the\s+)?(.+?)\s+(?:back|forward|up|out|down)\b.*\b(?:min(?:ute)?s?|hours?|hrs?|days?|weeks?)\b/i.exec(said);
+  if (by && !findEvent(by[1], state, now)) return show(`I don’t see “${by[1].toLowerCase()}” on your calendar, so I can’t move it.`, [to('Open calendar', 'calendar.html')]);
   const match = ai ? null : /^(?:move|reschedule|push|shift|bump)\s+(?:my\s+|the\s+)?(.+?)\s+(?:to|until|till)\s+(.+?)[.?!]?$/i.exec(said);
   const when = match && readWhen(/^\d{1,2}(?::\d{2})?\b/.test(match[2]) ? `at ${match[2]}` : match[2], now);
   return when && (when.date || when.time) ? show(`I don’t see “${match[1].toLowerCase()}” on your calendar, so I can’t move it. To add it, say its name with a day, like “${match[1].toLowerCase()} Friday at 4”.`, [to('Open calendar', 'calendar.html')]) : null;
@@ -266,7 +283,7 @@ function remove(said, now, state) {
   if (!match) return null;
   const kind = (match[1] || match[4]).toLowerCase(); const wanted = match[2] || match[3];
   const item = closest(kind === 'goal' ? state.goals : state.habitDefinitions.filter(habit => !habit.archived), wanted);
-  if (!item) return null;
+  if (!item) return show(`I don’t see a ${kind} called “${wanted}”.`, kind === 'goal' ? GOALS : HABITS);
   if (kind === 'habit') {
     const archive = on => update(draft => { const habit = draft.habitDefinitions.find(one => one.id === item.id); if (habit) habit.archived = on; });
     return { kind: 'habit-delete', confirm: 'Remove it', href: 'habits.html', summary: `Remove the habit “${item.title}”. The days you did it stay in your history.`, apply() { archive(true); return { text: `“${item.title}” is off your list.`, undo: () => archive(false) }; } };
@@ -342,6 +359,11 @@ function habitDone(said, now, state) {
     if (!left.length) return show('Your habits are already checked off for today. Nice.', HABITS);
     return { kind: 'habits-done', confirm: 'Check them off', href: 'habits.html', summary: `Check off ${left.length === 1 ? '' : `${left.length} habits for today: `}${listOf(left.map(habit => `“${habit.title}”`))}${left.length === 1 ? ' for today' : ''}.`, apply() { left.forEach(habit => logHabit(habit.id, 'yes')); return { text: `${plural(left.length, 'habit')} checked off.`, undo: () => left.forEach(habit => clearHabitLog(habit.id)) }; } };
   }
+  if (/^(?:did i|have i)\s+(?:do|done|finish(?:ed)?|complete[d]?|check(?:ed)?(?: off)?)\s+(?:all\s+)?(?:of\s+)?(?:my\s+|the\s+)?habits?\b/i.test(said)) {
+    const due = state.habitDefinitions.filter(habit => !habit.archived && (isScheduled(habit, now, state.habitLogs) || state.habitLogs[day]?.[habit.id]));
+    const [done, open] = [due.filter(habit => state.habitLogs[day]?.[habit.id]?.status === 'yes'), due.filter(habit => state.habitLogs[day]?.[habit.id]?.status !== 'yes')].map(list => list.map(habit => habit.title));
+    return show(!due.length ? 'No habits are set for today.' : [done.length ? `Done today: ${listOf(done)}.` : 'None checked off yet today.', open.length ? `Still open: ${listOf(open)}.` : 'That’s all of them. Nice.'].join('\n'), HABITS);
+  }
   const back = /^(?:please\s+)?(?:uncheck|unmark|untick)\s+(?:my\s+|the\s+)?(.+?)[.!]?$/i.exec(said);
   if (back) {
     const habit = closest(state.habitDefinitions.filter(item => !item.archived && state.habitLogs[day]?.[item.id]?.status === 'yes'), back[1]);
@@ -390,6 +412,7 @@ function lastLift(said, now, state) {
     const wanted = stems(said).filter(word => !['best', 'max', 'heaviest', 'record', 'pr', 'pb', 'set', 'show', 'what', 'how', 'much', 'lift', 'personal'].includes(word));
     let top = null;
     state.workoutSessions.forEach(session => session.exercises.filter(item => stems(item.name).some(word => wanted.includes(word))).forEach(item => item.sets.forEach(set => { const size = (Number(set.weight) || 0) * 1000 + Number(set.reps); if (!top || size > top.size) top = { size, set, name: item.name, date: session.date }; })));
+    if (!top && /\b(?:bench|squat|deadlift|press|curl|row|lift|pull.?ups?|push.?ups?)\b/i.test(said)) return show('I don’t have a record for that yet. Do it in a workout with its weight and reps, and I’ll keep your best.', [to('Open Workouts', 'workouts.html#plan')]);
     if (top) return show(`${top.name}: your best set is ${formatSet(top.set)}, on ${dayText(top.date)}.`, [to('Personal records', 'workouts.html#history')]);
   }
   if (!/^(?:how (?:much|many|heavy)|what)\b.*\b(?:did i|have i|i)\b/i.test(said) || !/\b(?:last (?:time|week|workout)|lift(?:ed)?|squat|bench|deadlift|press|curl|row|reps?)\b/i.test(said) || /\b(?:should|can|need)\b/i.test(said)) return null;
@@ -460,6 +483,13 @@ function study(said, now, state, { ai }) {
     const { blocks } = planStudy({ exams: state.studyExams, weights: state.studyWeights, busyOn, preferred: state.studyPrefs.time, today: now });
     const words = stems(said);
     const named = blocks.filter(block => stems(block.name).some(word => words.some(one => word.startsWith(one) || one.startsWith(word))));
+    // A test that isn't on the calendar yet: put it there, and its sessions come with it.
+    const other = named.length ? '' : /\bstudy (?:plan|schedule)\s+for\s+(?:my\s+|the\s+|an?\s+)?(.+?)[.?!]?$/i.exec(said)?.[1] || '';
+    if (/\b(?:test|quiz|exam|final|midterm)\b/i.test(other)) {
+      const read = parseQuickAdd(other, now);
+      if (read && readWhen(other, now).date) return eventProposal({ ...read, date: parseDay(other, now) || read.date });
+      return show(`When is it? Say it with a day, like “${other} Friday”, and I’ll plan the sessions before it.`, [{ label: 'Add the day', fill: `${other} ` }]);
+    }
     const next = (named.length ? named : blocks).sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)).slice(0, 4);
     if (!next.length) return show('Tell me when the test is, like “Chem test Friday at 8”, and I’ll plan the sessions before it.', CALENDAR);
     return show(`Before ${next[0].name}${/test|quiz|exam|final/i.test(next[0].name) ? '' : ' test'} (${dayText(next[0].examDate)}):\n${next.map(block => `• ${nice(block.date, block.time)}: ${block.kind.toLowerCase()}, ${block.minutes} min`).join('\n')}`, CALENDAR);
@@ -527,6 +557,10 @@ function math(said) {
 }
 
 function identity(said, now, state) {
+  if (/^(?:please\s+)?(?:hide|remove|turn off|get rid of)\s+(?:the\s+|all\s+(?:the\s+)?)?(?:faith|bible|workouts?|fitness|study|school|calendar|goals?|journal|focus|habits?)\s+(?:stuff|sections?|parts?|things?)[.!]?$/i.test(said)) return show('You choose what shows. What you’ve saved stays, and you can bring a page back any time.', [to('Choose what shows', 'settings.html#section-options')]);
+  if (/^(?:do you (?:remember|know)|what(?:'s| is|s)) my name\??$/i.test(said)) return state.name ? show(`You’re ${state.name}.`) : show('You haven’t told me yet. What should I call you?', [{ label: 'My name is…', fill: 'My name is ' }]);
+  const pray = /^(?:please\s+|can you\s+|will you\s+)?pray (?:for|about)\s+(me\b)?/i.exec(said);
+  if (pray) return show(pray[1] ? 'I’m software, so I can’t pray for you, but someone who loves you can. Is there one person you could ask today? You can write it down as a prayer too. I can’t see what you write there.' : 'I’m software, so I can’t pray, but you can. Write it down as a prayer and come back to it. I can’t see what you write there.', [to('Write a prayer', 'journal.html#prayer'), { label: 'Verse for today', ask: 'Verse for today' }]);
   if (/^(?:what do you (?:know|remember) about me|do you (?:remember|know) me|what have you (?:remembered|saved) about me)\??$/i.test(said)) {
     const facts = (state.studyMemory || []).slice(-6).map(fact => `• ${fact.text}`);
     return show(`${facts.length ? `You asked me to remember:\n${facts.join('\n')}\nI` : 'You haven’t asked me to remember anything yet. I'} also use what’s in the app, like your calendar, goals and habits. You choose what I can see.`, [to('What Meridian can see', 'settings.html#meridian-mentor')]);

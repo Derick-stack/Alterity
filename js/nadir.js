@@ -246,14 +246,24 @@ const actions = {
   report: act('Report a problem', () => { void import('./report.js').then(module => module.openReport()); return ''; })
 };
 
+// "Give me a leg workout": no equipment, for any level.
+const CIRCUITS = [
+  [/\b(?:legs?|glutes?|lower[- ]body)\b/, 'leg', ['12 bodyweight squats', '8 reverse lunges on each side', '12 glute bridges', '30-second wall sit', '15 calf raises']],
+  [/\b(?:abs?|core|stomach)\b/, 'core', ['30-second plank (knees are fine)', '10 dead bugs on each side', '20 bicycle crunches', '20-second side plank on each side', '10 bird dogs on each side']],
+  [/\bback\b(?! (?:to|in|from|at|on)\b)/, 'back', ['10 supermans', '10 reverse snow angels', '10 backpack rows on each side', '10 bird dogs on each side', '20-second plank']],
+  [/\b(?:arms?|chest|shoulders?|biceps|triceps|push|upper[- ]body)\b/, 'upper-body', ['8 push-ups (knees are fine)', '10 chair dips', '20 shoulder taps', '10 backpack rows on each side', '20-second plank']]
+];
+
 // Whole words only: "weather" isn't about eating, and "universe" isn't a Bible verse.
 const intents = [
   { id: 'reset', test: /\breset\b|\brecharge|\breboot\b/ },
   { id: 'week', test: /\b(?:set ?up|plan|organi[sz]e|map out|prep(?:are)?|start|ready for|help me with) (?:for )?(?:my|the|this|next) week\b|^my week[?.!]*$/ },
   { id: 'setback', test: /\b(?:failed|flunked|bombed|failing)\b.*\b(?:tests?|quiz|exam|class|course|final|midterm|math|school|grade)\b|\b(?:bad|terrible|awful) (?:grade|test score)\b|\bgot an? [df] (?:on|in)\b/ },
-  { id: 'stress', test: /\bstress\w*|\b(?:today|day|week|month|year|morning|night) (?:was|is|has been|is going to be) (?:so |such |really |pretty |just |kinda |a )*(?:rough|hard|long|bad|awful|terrible|horrible|crazy|exhausting|the worst)\b|\b(?:rough|hard|long|bad|awful|terrible|horrible) (?:day|week|month|year|night|morning)\b|\banxi\w*|\bworr(?:y|ied|ies|ying)\b|\boverwhelm\w*|\bsad\b|\b(?:feel|feeling|i'?m|so|been) (?:\w+ )?down\b|\bdepress\w*|\blonely\b|\bangry\b|\bupset\b|\bheartbroken\b|\bcrying\b|\bgiv(?:e|ing) up\b|\bfight with\b|\bnobody (?:likes|cares|loves|gets)\b|\bno friends\b|\bleft out\b|\bbull(?:y|ied|ying)\b|\bmad at me\b|\bhate (?:my|school|this)\b|\bmiss (?:my|him|her|them)\b|\bnervous\b|\bscared\b|\b(?:parents?|mom|dad|family|brother|sister)\b.*\b(?:fight\w*|divorc\w*|yell\w*|arguing)\b/ },
+  { id: 'alone', test: /\b(?:feel|feeling|felt|so|all|really|always|completely) (?:\w+ ){0,2}?alone\b|\blonely\b|\bno ?(?:one|body) to (?:talk to|sit with|hang (?:out )?with)\b|\b(?:don'?t have any|have no|got no) friends\b/ },
+  { id: 'stress', test: /\bstress\w*|\b(?:mad|annoyed|furious)\b|\bfrustrat\w*|\bhurt my feelings\b|\bhates? me\b|\b(?:everything|nothing)(?:'?s| is| goes| ever goes)? (?:\w+ )?(?:wrong|right|falling apart)\b|\bfeel(?:ing)? (?:so |really |kinda |pretty )?(?:bad|awful|terrible|horrible|empty|numb|worthless|useless|stupid|dumb|ugly|like crying)\b|\b(?:today|day|week|month|year|morning|night) (?:was|is|has been|is going to be) (?:so |such |really |pretty |just |kinda |a )*(?:rough|hard|long|bad|awful|terrible|horrible|crazy|exhausting|the worst)\b|\b(?:rough|hard|long|bad|awful|terrible|horrible) (?:day|week|month|year|night|morning)\b|\banxi\w*|\bworr(?:y|ied|ies|ying)\b|\boverwhelm\w*|\bsad\b|\b(?:feel|feeling|i'?m|so|been) (?:\w+ )?down\b|\bdepress\w*|\blonely\b|\bangry\b|\bupset\b|\bheartbroken\b|\bcrying\b|\bgiv(?:e|ing) up\b|\bfight with\b|\bnobody (?:likes|cares|loves|gets)\b|\bno friends\b|\bleft out\b|\bbull(?:y|ied|ying)\b|\bmad at me\b|\bhate (?:my|school|this)\b|\bmiss (?:my|him|her|them)\b|\bnervous\b|\bscared\b|\b(?:parents?|mom|dad|family|brother|sister)\b.*\b(?:fight\w*|divorc\w*|yell\w*|arguing)\b/ },
   { id: 'missed', test: /\b(?:missed|skipped|forgot|broke)\b.*\b(?:work ?out|habits?|devotional|gym|yesterday|day|streak|water|reading)\b/ },
-  { id: 'good', test: /\b(?:great|good|awesome|amazing|best) (?:day|news|week)\b|\bproud of\b|\bi'?m (?:so |really |very )?(?:happy|excited|thankful|grateful|blessed)\b|\bi did it\b|\b(?:i|we) (?:passed|won|made it|made the team)\b/ },
+  { id: 'good', test: /\b(?:great|good|awesome|amazing|best) (?:day|news|week)\b|\bproud of\b|\bi'?m (?:so |really |very )?(?:happy|excited|thankful|grateful|blessed)\b|\bi did it\b|\b(?:i|we) (?:passed|won|made it|made (?:the )?(?:team|varsity|jv|honor roll|playoffs|finals|cut))\b|\bi got (?:the (?:part|lead|role|job|spot|solo)|accepted|into|picked|chosen)\b/ },
+  { id: 'sore', test: /\bsore\b|\binjur\w*|\bsprain\w*|\b(?:knees?|ankles?|back|shoulders?|legs?|arms?|foot|feet|wrists?|hips?|neck|hamstrings?|shins?|calf|calves|elbows?|muscles?)\b.*\b(?:hurts?|hurting|pain|aches?|aching|killing me)\b|\b(?:pulled|twisted|tweaked)\b.*\b(?:knee|ankle|back|shoulder|leg|arm|foot|wrist|hip|neck|hamstring|calf|muscle)\b/ },
   { id: 'bored', test: /\bbored\b|\bnothing to do\b/ },
   { id: 'plan', test: /\bplan(?:s|ning)?\b|\bwhat (?:should|do) i do\b|\bwhere (?:do|should) i start\b|\bnext steps?\b|\broutine\b|\bschedule\b|\bmy day\b/ },
   { id: 'workout', test: /\bwork(?:ing)? ?outs?\b|\bexercis\w*|\btrain(?:ing|ed)?\b|\bgym\b|\blift(?:ing|ed|s)?\b|\bcardio\b|\brun(?:ning|s)?\b|\bpush.?ups?\b|\bsquats?\b|\bstrength\b|\bmuscles?\b/ },
@@ -267,7 +277,7 @@ const intents = [
   { id: 'thanks', test: /^(thanks|thank you|thx|ty)\b/ },
   { id: 'night', test: /^(good ?night|gn|bye|goodbye|see you|see ya|cya)\b/ },
   { id: 'again', test: /^(?:what|huh|wdym|\?+)[?!.]*$|\byou'?re wrong\b|\bnot what i (?:asked|meant|said|wanted)\b|\bthat'?s (?:wrong|not right)\b|\bwrong answer\b|\byou don'?t (?:get|understand)\b/ },
-  { id: 'chatter', test: /^(?:ok(?:ay)?|k|kk|cool|nice|great|good|sure|alright|yes|yeah|yep|yup|no|nope|nah|lol|lmao|ha(?:ha)+|wow|hm+|idk|maybe)[.!?]*$/ },
+  { id: 'chatter', test: /^(?:never ?mind|nvm|forget (?:it|that)|no (?:thanks|thank you|thx)|all good|that'?s (?:all|it)|got it|makes sense|ok(?:ay)?|k|kk|cool|nice|great|good|sure|alright|yes|yeah|yep|yup|no|nope|nah|lol|lmao|ha(?:ha)+|wow|hm+|idk|maybe)[.!?]*$/ },
   { id: 'greeting', test: /^(hi|hey|hello|yo|good (morning|afternoon|evening)|sup|what'?s up|how are you|how'?s it going)\b/ }
 ];
 // A question about the world ("who won the game?"), not about you: only the AI can answer those.
@@ -282,8 +292,8 @@ export function offlineReply(message, context = buildContext(), { welcome = fals
   // "Plan my week" is about setting things up, not a progress report or today's checklist.
   if (matched.includes('week')) matched = matched.filter(id => id !== 'progress' && id !== 'plan');
   // Some messages need one answer, not a second topic on top: a failed test, a hard moment, good news.
-  const alone = ['again', 'chatter', 'night', 'setback', 'stress', 'good', 'missed'].find(id => matched.includes(id));
-  if (alone) matched = [alone];
+  const only = ['again', 'chatter', 'night', 'setback', 'alone', 'stress', 'good', 'missed', 'sore'].find(id => matched.includes(id));
+  if (only) matched = [only];
   if (isCrisis(message) || mayNeedHelp(message)) return { text: CRISIS_TEXT, actions: CRISIS_ACTIONS };
   // Two words that can mean anything from "which button" to something serious.
   if (/^(?:please )?help me[.!]*$/.test(text)) return { text: 'I’m here. Tell me what’s going on, or say “what can you do” to see what I can help with.\n\nIf you’re in danger or thinking about hurting yourself, call or text 988 now (US), or your local emergency number.', actions: [ask('What can you do?', 'help')] };
@@ -294,7 +304,7 @@ export function offlineReply(message, context = buildContext(), { welcome = fals
     if (guest) return { text: 'I can’t answer that one without the AI. Sign in (it’s free) and you can ask me anything.\n\nWithout it I can still add events, reminders, goals and habits, tell you what’s on your calendar or what’s left today, and find anything in the app.', actions: [link('Sign in free', 'login.html'), { label: 'What can you do?', ask: 'help' }] };
     return { text: 'I can help you plan your day, pick a workout, focus, pray, eat well, or review your progress. Try one of the suggestions below, or tell me what you’re working on.', actions: [] };
   }
-  const parts = topics.map(topic => reply[topic](context));
+  const parts = topics.map(topic => reply[topic]({ ...context, said: text }));
   return { text: parts.map(part => part.text).join('\n\n'), actions: parts.flatMap(part => part.actions).slice(0, 3) };
 }
 
@@ -325,9 +335,10 @@ const reply = {
     return { text: `${hello}Here’s your next best three:\n${list}${open}`, actions: [next, actions.habits] };
   },
   workout(context) {
-    const moves = workoutsByLevel[context.level] || workoutsByLevel.beginner;
+    const part = CIRCUITS.find(([pattern]) => pattern.test(context.said || ''));
+    const moves = part?.[2] || workoutsByLevel[context.level] || workoutsByLevel.beginner;
     const note = context.workedOutToday ? 'You already trained today, so keep this light or swap it for a walk. ' : context.daysSinceWorkout !== null && context.daysSinceWorkout >= 3 ? `It’s been ${plural(context.daysSinceWorkout, 'day')} since your last workout, so ease back in. ` : '';
-    return { text: `${note}A 15-minute ${context.level} circuit, 3 rounds with 60 seconds rest:\n• ${moves.join('\n• ')}\nWarm up for 3 minutes first. Pray or play worship between rounds. Stop if anything hurts. This is general guidance, not medical advice.\nWant scripture and a timer with it? Try today’s worship workout.`, actions: [actions.worship, actions.workouts] };
+    return { text: `${note}A 15-minute ${part?.[1] || context.level} circuit, 3 rounds with 60 seconds rest:\n• ${moves.join('\n• ')}\nWarm up for 3 minutes first. Pray or play worship between rounds. Stop if anything hurts. This is general guidance, not medical advice.\nWant scripture and a timer with it? Try today’s worship workout.`, actions: [actions.worship, actions.workouts] };
   },
   again() {
     return { text: 'Sorry, I got that wrong. Say it another way, or pick one of these.', actions: [ask('What can you do?', 'help'), ask('Plan my day'), ask('What’s left today?')] };
@@ -371,6 +382,12 @@ const reply = {
   },
   water(context) {
     return { text: `You’re at ${plural(context.waterToday, 'glass')} today${context.waterToday >= 8 ? ', target hit' : ` of 8`}. Keep a bottle in sight and drink a glass with every meal.`, actions: [actions.water] };
+  },
+  alone() {
+    return { text: 'I’m really sorry. Feeling alone is hard, and I’m glad you said it. You don’t have to carry it by yourself: is there one person you could text right now, even just “hey”? A parent, a friend, a teacher, or someone from church.\n\nIf it ever gets too heavy, call or text 988 any time, day or night (US).', actions: [ask('A verse about being alone')] };
+  },
+  sore() {
+    return { text: 'Being sore a day or two after training is normal. Light movement helps: a 20-minute walk and gentle stretching, or train something that isn’t sore.\n\nIf it’s a sharp pain, swelling, or it gets worse, rest it and tell a parent, your coach or a doctor. This is general guidance, not medical advice.', actions: [actions.workouts] };
   },
   stress() {
     return { text: 'That sounds hard, and I’m sorry. Pause for 60 seconds: breathe in for 4, hold for 4, out for 6. Then pray Philippians 4:6–7 in your own words and name the one thing you can control next. A short walk helps too. If this feeling sticks around, talk to someone you trust or a counselor.', actions: [actions.faith] };

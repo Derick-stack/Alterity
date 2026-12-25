@@ -349,6 +349,8 @@ export const mayNeedHelp = text => { const said = String(text || '').toLowerCase
 
 const unfinishedGoals = (state = getState()) => (state.goals || []).filter(goal => !goal.done);
 
+// "Plan my day", "schedule my Saturday": asking for a plan, not adding something called "My".
+const WHOLE_DAY = /^(?:out\s+)?(?:my|the|a)\s+(?:(?:whole|entire|next)\s+)?(?:day|week|weekend|morning|afternoon|evening|night|schedule|time|life|month|tomorrow|(?:sun|mon|tues|wednes|thurs|fri|satur)day(?!\s+(?:night|morning|evening|afternoon)?\s*[a-z]+))\b/i;
 /** "3 study sessions this week": the AI can place them; by itself the app adds one at a time. */
 export const manySessions = text => /^(?:please\s+)?(?:schedule|plan|add|make|create|book|set up|put)\b/i.test(text) && /\bstud(?:y|ying)\b/i.test(text) && /\b(?:\d{1,2}|two|three|four|five|six|some|a few|several|a couple(?: of)?)\s+(?:[\w']+\s+){0,3}?(?:sessions|blocks)\b/i.test(text);
 
@@ -582,13 +584,13 @@ export function parseCommand(input, now = new Date()) {
   if (both) return both;
   // No day yet: ask for it, rather than guessing today.
   const undated = /^(?:please\s+)?(?:schedule|book(?=\s+(?:me|an?|my|the)\b))\s+(?:me\s+)?(.+)$|^(?:please\s+)?(?:put|add)\s+(.+?)\s+(?:to|on|in)\s+(?:my\s+|the\s+)?calendar$/i.exec(text);
-  if (undated && !manySessions(text) && !/^(?:out\s+)?(?:my|the|a)\s+(?:day|week|weekend|morning|evening|night|time|life|month)\b/i.test(undated[1] || undated[2])) {
+  if (undated && !manySessions(text) && !WHOLE_DAY.test(undated[1] || undated[2])) {
     const { date, time, repeat } = readWhen(undated[1] || undated[2], now);
     const name = capital(stripWhen(undated[1] || undated[2]));
     if (!date && !time && repeat === 'none' && name && name.split(' ').length <= 8) return { kind: 'show', text: `When is “${name}”? Say it with a day, like “${name} Friday at 4”.`, links: [{ label: 'Add the day', fill: `${name} ` }] };
   }
   // "Plan my day tomorrow" is asking for help planning: leave it to Meridian.
-  if (event && !/^(?:out\s+)?(?:my|the|a)\s+(?:day|week|weekend|morning|evening|night|schedule|time|life|month)\b/i.test(event[1]) && (parseDay(event[1], now) || /\b(?:to|on|in)\s+(?:my\s+)?calendar\b/i.test(event[1]))) {
+  if (event && !WHOLE_DAY.test(event[1]) && (parseDay(event[1], now) || /\b(?:to|on|in)\s+(?:my\s+)?calendar\b/i.test(event[1]))) {
     const raw = event[1].replace(/\b(?:to|on|in)\s+(?:my\s+)?calendar\b\s*[:\-–]?/i, ' ');
     const read = parseQuickAdd(raw, now);
     let title = capital(stripWhen(raw));

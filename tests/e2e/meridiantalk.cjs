@@ -81,6 +81,12 @@ const BASE = 'http://localhost:8765/';
   ok(/988/.test(said), 'someone in danger still gets help first', said);
   said = await ask(page, 'i just want to disappear forever');
   ok(/988/.test(said) && !await last(page).locator('.nadir-proposal').count(), 'also when they say it in a roundabout way', said);
+  said = await ask(page, 'i feel really alone lately');
+  ok(/sorry/.test(said) && /988/.test(said) && !/without the AI/.test(said), 'someone who feels alone gets a kind answer, not a sign-in button', said);
+  const talk = await page.locator('#nadir .nadir-msg').count();
+  await last(page).getByRole('button', { name: 'A verse about being alone' }).click();
+  await page.waitForFunction(count => document.querySelectorAll('#nadir .nadir-msg').length >= count + 2, talk, { timeout: 6000 }).catch(() => {});
+  ok(/King James Version/.test(await last(page).innerText()), 'with a verse one tap away', await last(page).innerText());
   await ctx.close();
 
   // Signed in, the AI turns a messy message into plain commands; the app reads and checks them, and shows one card.
