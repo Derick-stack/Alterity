@@ -124,7 +124,7 @@ const swipeOn = (page, selector, points, gapMs = 0, holdMs = 0) => page.evaluate
   ok(!/Use its visible controls/.test(tip) && tip.length > 30, 'tour text says what the area is for', tip);
   const spot = await p.locator('.tour-spot').boundingBox();
   const card = await p.locator('.tour-card').boundingBox();
-  const heading = await p.locator('[data-tour] h2').first().boundingBox();
+  const heading = await p.locator('[data-tour]:not([hidden]) h2').first().boundingBox();
   ok(spot && heading.y >= spot.y - 2 && heading.y < spot.y + spot.height, 'the spotlight is on the area');
   ok(heading.y + heading.height < card.y || heading.y > card.y + card.height, 'the card does not cover the area’s heading');
   await p.getByRole('button', { name: 'End tour' }).click();
@@ -137,26 +137,25 @@ const swipeOn = (page, selector, points, gapMs = 0, holdMs = 0) => page.evaluate
     ok(!nulls.length, `${page}: no stray null/undefined text`, JSON.stringify(nulls));
   }
 
-  // Skill trees replace the garden on Focus and show each class's progress on Study.
+  // Skill trees wait in one closed section on Progress, with a tab for each: training, focus and every class.
   const tctx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' });
   const day = 864e5;
   const fs = Array.from({ length: 6 }, (_, i) => ({ id: 's' + i, type: 'focus', date: new Date(Date.now() - i * day).toISOString().slice(0, 10), focusMinutes: i < 1 ? 50 : 25, withered: false }));
   await tctx.addInitScript(fs => { localStorage.setItem('alterity-entry', 'guest'); localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, focusSessions: fs, gardenHistory: fs.map(x => ({ sessionId: x.id, date: x.date, outcome: 'grown' })), studyNotebooks: ['General', 'Physics'], studyNotes: [{ id: 'n1', title: 'Forces', body: 'Q: Newton 2? :: F=ma', notebook: 'Physics', createdAt: 1, updatedAt: 1 }] })); }, fs);
   const t = await tctx.newPage();
-  await t.goto(BASE + 'focus.html#timer', { waitUntil: 'networkidle' });
-  ok(await t.locator('.garden-tree').count() === 0 && await t.locator('[data-skill-tree=Focus] .skill-node').count() === 16, 'Focus shows a skill tree instead of the garden');
+  await t.goto(BASE + 'progress.html#levels', { waitUntil: 'networkidle' }); await t.waitForTimeout(400);
+  const tree = name => t.locator(`#levels [data-skill-tree="${name}"]`);
+  const treeTab = name => t.locator('#levels [role=tab]', { hasText: name });
+  await treeTab('Focus').click();
+  ok(await tree('Focus').locator('.skill-node').count() === 16, 'the Focus tree is on Progress');
   // 6 sessions: Sessions 1 and 5 done; Hours 1 done (2 h 55); Deep work 1 done; Consistency 3 done.
-  ok((await t.locator('[data-skill-tree=Focus] .skill-count').textContent()).startsWith('5 of 16'), 'its count comes from your sessions', await t.locator('[data-skill-tree=Focus] .skill-count').textContent());
-  ok(/Sessions · step 3 of 5/.test(await t.locator('[data-skill-tree=Focus] .skill-detail').textContent()), 'it opens on the step you are working on');
-  await t.locator('[data-skill-tree=Focus] .skill-node[data-branch="Deep work"][data-step="2"]').dispatchEvent('click');
-  ok(/Finish the step before it first|Opens after/.test(await t.locator('[data-skill-tree=Focus] .skill-detail').textContent()), 'tapping a locked step says what opens it');
-  await t.goto(BASE + 'focus.html#study', { waitUntil: 'networkidle' }); await t.waitForTimeout(400);
-  ok(await t.locator('#study-skills [data-skill-tree=Physics]').count() === 1, 'Study shows a skill tree, opened on the class with progress');
-  ok(/^Physics · \d+ of \d+ steps/.test(await t.locator('#study-skills .skill-summary-line').textContent()), 'the folded bar shows that class’s progress', await t.locator('#study-skills .skill-summary-line').textContent());
-  await t.locator('#study-skills > summary').click();
-  await t.locator('#study-skills .chip[data-class=General]').click();
-  ok(/^General/.test(await t.locator('#study-skills .skill-summary-line').textContent()), 'switching class updates the bar');
-  ok(await t.locator('#study-skills [data-skill-tree=General]').count() === 1, 'and you can switch classes');
+  ok((await tree('Focus').locator('.skill-count').textContent()).startsWith('5 of 16'), 'its count comes from your sessions', await tree('Focus').locator('.skill-count').textContent());
+  ok(/Sessions · step 3 of 5/.test(await tree('Focus').locator('.skill-detail').textContent()), 'it opens on the step you are working on');
+  await tree('Focus').locator('.skill-node[data-branch="Deep work"][data-step="2"]').dispatchEvent('click');
+  ok(/Finish the step before it first|Opens after/.test(await tree('Focus').locator('.skill-detail').textContent()), 'tapping a locked step says what opens it');
+  ok(/^Physics\s*\d+ of \d+/.test(await treeTab('Physics').textContent()), 'each class has a tab that shows how far along it is', await treeTab('Physics').textContent());
+  await treeTab('Physics').click();
+  ok(await tree('Physics').count() === 1 && !(await tree('Focus').count()), 'and you can switch between them');
   await tctx.close();
 
   // Habit Yes draws a check.

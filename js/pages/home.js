@@ -1,7 +1,8 @@
 import { clearHabitLog, completeChallenge, exportData, getDayKey, getState, logHabit, markDevotionalRead, personalHour, recordWorkout, subscribe } from '../store.js';
 import { isScheduled, parseHabitDate } from '../habit-utils.js';
 import { EQUIPMENT_LABELS } from '../fitness.js';
-import { $, $$, activeDayCount, h, saved, toast } from '../ui.js';
+import { $, $$, h, saved, toast } from '../ui.js';
+import { activeDays, isRestDay } from '../streak.js';
 import { plusMenu } from '../interactions.js';
 import { mountNadir } from '../nadir.js';
 import { announceWorkout } from '../workout-habit.js';
@@ -68,7 +69,7 @@ function renderBackupNudge() {
 }
 const todayPick = values => values[Math.floor(Date.now() / 864e5) % values.length];
 
-// A first-week path: the next small step, then the next milestone, so day 2 has something to aim at.
+// A first-week path: the next small step, so day 2 has something to aim at.
 const FIRST_WEEK = [
   ['devotionalRead', 'Read today’s devotional', '#devotional'],
   ['habitAdded', 'Add a habit of your own', 'habits.html'],
@@ -77,16 +78,12 @@ const FIRST_WEEK = [
   ['journalWritten', 'Write a short reflection', 'progress.html'],
   ['calendarEvent', 'Add one thing to your calendar', 'calendar.html']
 ];
-const MILESTONES = [3, 7, 14, 30, 60, 100];
-function renderFirstWeek(profile, fresh) {
+function renderFirstWeek(profile) {
   const line = $('#first-day');
   const done = FIRST_WEEK.filter(([key]) => profile.firstWeek[key]).length;
   const next = FIRST_WEEK.find(([key]) => !profile.firstWeek[key]);
-  const active = activeDayCount(profile);
-  const milestone = MILESTONES.find(target => target > active);
   const parts = [];
   if (next) parts.push(h('span', {}, `First week: ${done} of ${FIRST_WEEK.length} done. Next: `), h('a', { href: next[2] }, next[1]), '. ');
-  if (milestone && (fresh || next || active < 30)) parts.push(h('span', { class: 'first-week-milestone' }, `${active ? `${active} active ${active === 1 ? 'day' : 'days'}. ` : ''}Next milestone: ${milestone} active days.`));
   line.replaceChildren(...parts);
   line.hidden = !parts.length;
 }
@@ -115,11 +112,8 @@ export function initHome() {
     const hour = personalHour(profile);
     const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
     $('#greet').textContent = profile.name ? `${hello}, ${profile.name}` : hello;
-    // A row of zeros on day one reads as failure; show one friendly next step until there's progress to show.
-    const fresh = !profile.xp;
-    $('.home-habits .stats').hidden = fresh;
-    renderFirstWeek(profile, fresh);
-    $('#comeback').hidden = fresh || !missedYesterday(profile);
+    renderFirstWeek(profile);
+    $('#comeback').hidden = !emptyYesterday(profile);
     if ($('#dashboard-priorities')) $('#dashboard-priorities').textContent = profile.profileGoals.length ? `Your priorities: ${profile.profileGoals.map(goal => goalLabels[goal] || goal).join(' · ')}` : 'Choose a small action and build from there.';
     $('#workoutPersonalization').textContent = `${profile.workoutExperience} level · ${profile.workoutDays} training days per week · ${EQUIPMENT_LABELS[profile.workoutPrefs.equipment].toLowerCase()}`;
   };
@@ -187,12 +181,12 @@ export function initHome() {
   const renderChallenge = () => {
     const done = Boolean(getState().chal[getDayKey()]);
     challengeButton.disabled = done;
-    challengeButton.textContent = done ? 'Completed' : getState().appPrefs.hideXP ? 'Mark complete' : 'Mark complete (+20 XP)';
+    challengeButton.textContent = done ? 'Completed' : 'Mark complete';
     $('#chalStatus').textContent = done ? 'Nice work. Come back tomorrow for a new one.' : '';
   };
   renderChallenge();
   challengeButton.addEventListener('click', () => {
-    if (completeChallenge()) toast(getState().appPrefs.hideXP ? 'Challenge completed.' : 'Challenge completed. +20 XP');
+    if (completeChallenge()) toast('Challenge completed.');
     renderChallenge();
   });
 
@@ -217,16 +211,13 @@ function todaysHabits(state) {
     .sort((a, b) => a.order - b.order).map(habit => ({ habit, done: logs[habit.id]?.status === 'yes' }));
 }
 
-// One tap per habit, plus "Mark all done", right under the progress ring.
-// True when a daily or weekday habit was due yesterday, wasn't done or skipped, and nothing is done yet today.
-function missedYesterday(state) {
-  const today = getDayKey();
+// True when yesterday had nothing at all in it (and wasn't your rest day), after an earlier start, and today
+// hasn't begun either. One thing done is a day that counts, so it never says this after a partly done day.
+function emptyYesterday(state) {
+  const days = activeDays(state);
   const date = new Date(); date.setDate(date.getDate() - 1);
   const yesterday = getDayKey(date);
-  const habits = state.habitDefinitions.filter(habit => !habit.archived && habit.schedule?.type !== 'weekly');
-  const doneToday = habits.some(habit => state.habitLogs[today]?.[habit.id]?.status === 'yes');
-  const started = Object.keys(state.habitLogs).some(key => key < yesterday);
-  return started && !doneToday && habits.some(habit => isScheduled(habit, parseHabitDate(yesterday), state.habitLogs) && !['yes', 'skip'].includes(state.habitLogs[yesterday]?.[habit.id]?.status));
+  return !days.has(yesterday) && !days.has(getDayKey()) && !isRestDay(state, date) && [...days].some(day => day < yesterday);
 }
 
 function renderQuickHabits(items) {

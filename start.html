@@ -37,7 +37,7 @@
 <div class="marquee" aria-hidden="true"><div class="marquee-track"><span>Read today’s verse</span><span>25-minute focus</span><span>Log a workout</span><span>Review 10 flashcards</span><span>Pray for a friend</span><span>Drink water</span><span>Plan tomorrow</span><span>Walk 15 minutes</span><span>Write one line of gratitude</span><span>Stretch</span><span>Study for your test</span></div></div></section>
 <div class="grid"><section class="card" data-tour="first-week"><h2>Your first week</h2><div class="today-ring first-week-ring" id="week-progress-wrap" role="progressbar" aria-label="First-week checklist progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div><strong id="week-percent">0%</strong><span>steps complete</span></div></div><p id="week-count" aria-live="polite"></p><ul class="list" id="steps"></ul></section>
 <section class="card" data-tour="calendar"><h2>Add a calendar event</h2><form id="calendarEventForm"><label for="event-title">Event name</label><input id="event-title" type="text" maxlength="80" required><label for="event-date">Date</label><input id="event-date" type="date" required><label for="event-type">Type</label><select id="event-type"><option value="custom" selected>Other</option><option value="workout">Workout</option><option value="faith">Prayer or faith</option><option value="focus">Focus block</option></select><button>Save event</button></form><ul class="list" id="start-events" aria-live="polite"></ul></section>
-<section class="card"><h2>How it works</h2><p>Habits earn 5 XP once per day, focus sessions earn up to 45 XP once per day, and each 100 XP is a level. Your streak counts days in a row with at least one habit checked.</p><p>You can use Alterity two ways. In <strong>guest mode</strong> there is no account: everything is saved only in this browser, so clearing site data erases it; use Export in Settings to back it up. If you <strong>create an account</strong>, your data is also synced to the cloud so you can use it on other devices, and the app asks before uploading anything from guest mode.</p></section></div>
+<section class="card"><h2>How it works</h2><p>Pick three areas, do one thing in each, and that’s a full day. Your streak counts full days in a row, and it’s the only score you need to watch.</p><p>You can use Alterity two ways. In <strong>guest mode</strong> there is no account: everything is saved only in this browser, so clearing site data erases it; use Export in Settings to back it up. If you <strong>create an account</strong>, your data is also synced to the cloud so you can use it on other devices, and the app asks before uploading anything from guest mode.</p></section></div>
 <section class="card guide" id="guide" aria-labelledby="guide-title">
 <p class="eyebrow">How to use Alterity</p>
 <h2 id="guide-title">The guide</h2>
@@ -65,7 +65,7 @@
 <div data-pin-step data-icon="🌅"><h4>Morning</h4><p>Open <a href="index.html">Today</a>. Read the verse or your reading plan on <a href="faith.html">Faith</a>, then check what’s on your <a href="calendar.html">Calendar</a>.</p></div>
 <div data-pin-step data-icon="⏱️"><h4>During the day</h4><p>Start a <a href="focus.html#timer">focus timer</a> for homework, review the flashcards that are due, and tap <strong>Yes</strong> on habits as you finish them.</p></div>
 <div data-pin-step data-icon="🏋️"><h4>Training</h4><p>On <a href="workouts.html">Workouts</a>, tap <strong>Start today’s workout</strong>. Log each set; rest timers start by themselves (1 min 30 between sets, 2 min between exercises).</p></div>
-<div data-pin-step data-icon="🌙"><h4>Evening</h4><p>Finish your Daily Three, write one line of gratitude or prayer, and plan tomorrow on Today. Missed a day? Momentum drops a little, it doesn’t reset.</p></div>
+<div data-pin-step data-icon="🌙"><h4>Evening</h4><p>Finish your Daily Three, write one line of gratitude or prayer, and plan tomorrow on Today. Missed a day? One a month is covered for you.</p></div>
 </div>
 </div>
 </section>
@@ -77,7 +77,7 @@
 <div><dt><a href="focus.html">Focus</a></dt><dd>Pomodoro timer with a growing plant, focus tasks, and a parking lot for stray thoughts.</dd></div>
 <div><dt><a href="focus.html#study">Study</a></dt><dd>Classes, notes, flashcards, practice tests, a tutor, grade calculator and test countdowns.</dd></div>
 <div><dt><a href="workouts.html">Workouts</a></dt><dd>Your weekly plan, guided sessions with rest timers, a coach, programs and an exercise library.</dd></div>
-<div><dt><a href="habits.html">Habits</a></dt><dd>Yes, No or Skip for each habit, momentum instead of fragile streaks, and floor reps for hard days.</dd></div>
+<div><dt><a href="habits.html">Habits</a></dt><dd>Yes, No or Skip for each habit, your last 7 days at a glance, and floor reps for hard days.</dd></div>
 <div><dt><a href="faith.html">Faith</a></dt><dd>Bible reading plans, devotionals, prayer journal, prayer requests with partners, scripture cards and gratitude.</dd></div>
 <div><dt><a href="calendar.html">Calendar</a></dt><dd>Events and test dates. Type “Chem test Friday 3pm” and it fills in the details.</dd></div>
 <div><dt><a href="progress.html">Progress</a></dt><dd>Habit and lift charts, badges, and your year in review.</dd></div>
@@ -143,7 +143,7 @@
 <section class="guide-part" id="guide-faq" aria-labelledby="guide-faq-title">
 <h3 id="guide-faq-title">Questions</h3>
 <details><summary>My phone and laptop show different things.</summary><p>Make sure both are signed in to the same account and the dot on your name is green. On iPhone, sign in inside the home-screen app, not only in Safari. Then tap <strong>Sync now</strong> on <a href="account.html">Account</a> on each device.</p></details>
-<details><summary>I missed a day. Did I lose my streak?</summary><p>Habits use momentum: a missed day lowers it a little instead of wiping it out. A rest day you pick in Settings doesn’t count against you, and one streak saver a month covers a bad day.</p></details>
+<details><summary>I missed a day. Did I lose my streak?</summary><p>Probably not. Once a month a missed day is covered for you, and a rest day you pick in Settings never counts against you. Two missed days in a row start a new streak.</p></details>
 <details><summary>How do I change my workout weights?</summary><p>Type the new weight when you log a set. That exercise remembers it until you change it again.</p></details>
 <details><summary>Can I hide pages I don’t use?</summary><p>Yes. In <a href="settings.html#profile">Settings → Sections</a>, switch off what you don’t need. It leaves the menu, and you can turn it back on anytime.</p></details>
 <details><summary>Something isn’t working.</summary><p>Use <strong>Report a problem</strong> at the bottom of any page. Reports are anonymous, so add a way to reach you if you want a reply.</p></details>

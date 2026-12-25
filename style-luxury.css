@@ -232,7 +232,8 @@ fieldset.wizard-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr
 	.post-fields{grid-template-columns:minmax(0,1fr)}
 }
 .habit-layout{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(260px,.8fr);gap:1.5rem;align-items:start}
-.habit-aside{display:grid;gap:1rem;position:sticky;top:6rem}
+.habit-aside{display:grid;gap:1rem;position:sticky;top:6rem;grid-column:2;grid-row:1}
+.habit-main{grid-column:1;grid-row:1}
 .habit-list{list-style:none;padding:0;display:grid;gap:.75rem}
 .habit-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.65rem;align-items:center;padding:1rem;border:1px solid var(--line);border-radius:12px;background:var(--card)}
 .habit-title-row h3{color:var(--gold2);font-size:1.05rem}
@@ -265,12 +266,11 @@ fieldset.wizard-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr
 #focus-task-form label{flex:1}
 @media(max-width:780px){
 	.habit-layout{grid-template-columns:minmax(0,1fr)}
-	.habit-aside{position:static;grid-template-columns:repeat(2,minmax(0,1fr))}
+	.habit-aside,.habit-main{position:static;grid-column:auto;grid-row:auto}
 	.focus-layout{grid-template-columns:minmax(0,1fr)}
 	.focus-timer-card{grid-row:auto}
 }
 @media(max-width:520px){
-	.habit-aside{grid-template-columns:minmax(0,1fr)}
 	.habit-item{grid-template-columns:minmax(0,1fr)}
 	.habit-status-controls{grid-column:1/-1}
 	.habit-note-form{flex-wrap:wrap}
@@ -1408,10 +1408,6 @@ section[data-folded]{padding-bottom:.4rem}
 .planner-day small{display:block;color:var(--muted)}
 .planner-notes{color:var(--muted);font-size:.92rem}
 /* Momentum over streaks */
-.momentum{grid-column:1/-1;display:grid;gap:.3rem}
-.momentum-track{display:block;height:8px;border-radius:999px;background:var(--line);overflow:hidden}
-.momentum-fill{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--gold),var(--gold2));transition:width .5s ease}
-.momentum-label{font-size:.8rem;color:var(--muted)}
 .habit-goal-link,.habit-item>.field-note{grid-column:1/-1;margin:0}
 .habit-floor{border-style:dashed}
 .habit-audit-card{margin:0 0 1rem;border-color:var(--gold)}
@@ -1426,7 +1422,6 @@ section[data-folded]{padding-bottom:.4rem}
 .momentum-3{background:color-mix(in srgb,var(--gold) 75%,var(--bg1))}
 .momentum-4{background:var(--gold);border-color:var(--gold)}
 .goal-habits{display:block;margin:.2rem 0 0 1.8rem;flex-basis:100%}
-@media (prefers-reduced-motion:reduce){.momentum-fill{transition:none}}
 #momentum-grid,#momentum-grid-days{max-width:300px;gap:.2rem}
 /* Study-first calendar */
 .quick-add-bar{display:flex;gap:.5rem;margin:.75rem 0 .25rem}
@@ -1569,7 +1564,6 @@ main:focus{outline:none}
 .tool-sum{margin-left:auto;font-size:.82rem;font-weight:500;color:var(--muted);text-align:right}
 .tool-fold[open]{padding-bottom:.9rem}
 .tool-fold h3{font-size:.95rem;margin:.8rem 0 .3rem}
-.study-streak{font-weight:600;margin:.2rem 0 .5rem}
 .plan-list,.unit-list,.weak-list{list-style:none;padding:0;margin:.3rem 0;display:grid;gap:.4rem}
 .plan-list li{padding:.45rem .7rem;border:1px solid var(--line);border-radius:10px}
 .unit-row,.weak-list li{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.45rem .7rem;border:1px solid var(--line);border-radius:10px}
@@ -2175,17 +2169,14 @@ html.private-mode #site-header::after{content:'◐ Private';position:absolute;ri
 .memory-card{margin-bottom:1rem}
 .hero-copy:has(#greet-line:not([hidden])) [data-three-line]{display:none}
 /* Study skill tree folds; the closed bar shows progress for the current class. */
-.study-skills{position:relative}
-.study-skills>summary{display:grid;gap:.15rem;cursor:pointer;list-style:none;padding-right:2rem}
-.study-skills>summary::-webkit-details-marker{display:none}
-.study-skills>summary h2{margin:0}
-.study-skills>summary::after{content:'›';position:absolute;right:1.1rem;top:1.2rem;font-size:1.4rem;color:var(--muted);transition:transform var(--t-med,.25s)}
-.study-skills[open]>summary::after{transform:rotate(90deg)}
-.study-skills>summary h2{font-size:1.15rem}
-.skill-summary-line{display:block;color:var(--muted);font-size:.85rem;font-weight:500;letter-spacing:0;margin-top:.1rem}
-.skill-bar{display:block;height:6px;margin-top:.35rem;border-radius:99px;background:color-mix(in srgb,var(--text) 10%,transparent);overflow:hidden}
-.skill-bar>span{display:block;height:100%;border-radius:inherit;background:var(--gold);transition:width var(--t-slow,.5s) var(--spring,ease)}
-@media (max-width:700px){.study-skills .skill-classes{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:.2rem}.study-skills .skill-classes .chip{flex:none}}
+.fold-card{position:relative}
+.fold-card>summary{display:grid;gap:.15rem;cursor:pointer;list-style:none;padding-right:2rem}
+.fold-card>summary::-webkit-details-marker{display:none}
+.fold-card>summary h2{margin:0}
+.fold-card>summary::after{content:'›';position:absolute;right:1.1rem;top:1.2rem;font-size:1.4rem;color:var(--muted);transition:transform var(--t-med,.25s)}
+.fold-card[open]>summary::after{transform:rotate(90deg)}
+.fold-card>summary h2{font-size:1.15rem}
+@media (max-width:700px){.levels .skill-classes{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:.2rem}.levels .skill-classes .chip{flex:none}}
 /* User feedback pass: compact page intros on phones so the real content starts on the first screen. */
 @media (max-width:700px){
   main>.hero:not(.hero-dashboard){padding:.9rem 1.1rem;margin-bottom:.75rem;min-height:0}
@@ -2200,7 +2191,7 @@ html.private-mode #site-header::after{content:'◐ Private';position:absolute;ri
 .study-jump{display:flex;gap:.4rem;overflow-x:auto;scrollbar-width:none;padding:.15rem 0 .1rem;margin:0 0 .9rem}
 .study-jump::-webkit-scrollbar{display:none}
 .study-jump .chip{flex:none}
-#study-skills,#glossary,#tutor,#study-tools{scroll-margin-top:calc(var(--header-h,4rem) + .75rem)}
+#levels,#glossary,#tutor,#study-tools{scroll-margin-top:calc(var(--header-h,4rem) + .75rem)}
 .search-hints p{margin:.15rem 0}.search-scope{font-size:.78rem}
 [data-text=larger]{font-size:125%}
 /* "Hide XP and levels" for people who'd rather not see points. */
@@ -2361,3 +2352,12 @@ html.reveal-on .reveal.reveal-scale.is-in{transform:none}
 body.focus-mode-on .run-pills,html.touring .run-pills,html.drawer-open .run-pills,.first-visit .run-pills{display:none}
 .unfinished-workout{margin-bottom:1.5rem;border-color:var(--gold)}
 #active-workout{margin-top:1.25rem}
+/* ---- A habit's last 7 days: one letter a day, today on the right ---- */
+.habit-week{grid-column:1/-1;display:flex;gap:.3rem;margin-top:.15rem}
+.habit-week span{display:grid;place-items:center;width:1.75rem;height:1.75rem;border:1px solid var(--line);border-radius:50%;color:var(--muted);font-size:.75rem;font-weight:600}
+.habit-week [data-status=yes]{background:var(--gold);border-color:var(--gold);color:var(--ink)}
+.habit-week [data-status=skip]{border-style:dashed;border-color:var(--muted)}
+.habit-week [data-status=open]{border-color:var(--gold);color:var(--gold2)}
+.habit-week :is([data-status=off],[data-status=before]){border-color:transparent}
+.habit-add>summary h2{color:var(--gold)}
+.fold-card>summary .field-note{margin:0}

@@ -1,6 +1,7 @@
 import { mayHaveSession, SUPABASE_ANON_KEY, SUPABASE_URL, supabaseConfigured } from './config.js';
 import { aiLocked, getDayKey, getState, markDevotionalRead, setWater, update } from './store.js';
-import { habitChain, isScheduled, parseHabitDate } from './habit-utils.js';
+import { isScheduled, parseHabitDate } from './habit-utils.js';
+import { threeStreak } from './streak.js';
 import { $, h, toast } from './ui.js';
 import { richText } from './rich-text.js';
 import { evaluate, resolveCalc } from './calc.js';
@@ -77,7 +78,6 @@ export function buildContext(state = getState(), now = new Date()) {
   const habits = state.habitDefinitions.filter(habit => !habit.archived);
   const dueToday = habits.filter(habit => isScheduled(habit, parseHabitDate(today), state.habitLogs) || state.habitLogs[today]?.[habit.id]);
   const isDone = habit => state.habitLogs[today]?.[habit.id]?.status === 'yes' || Boolean(state.habits[today]?.[habit.id]);
-  const streaks = habits.map(habit => ({ title: habit.title, days: habitChain(habit, state.habitLogs, now) })).sort((a, b) => b.days - a.days);
   // Guided sessions are also written to workoutLogs with the same id, so count each id once.
   const loggedIds = new Set(state.workoutLogs.map(log => log.id));
   const workouts = [
@@ -96,7 +96,7 @@ export function buildContext(state = getState(), now = new Date()) {
     plannedWorkoutDays: state.workoutDays,
     habitsDone: dueToday.filter(isDone).map(habit => habit.title),
     habitsLeft: dueToday.filter(habit => !isDone(habit)).map(habit => habit.title),
-    bestStreak: streaks[0] && streaks[0].days > 0 ? streaks[0] : null,
+    fullDays: threeStreak(state, now),
     workoutsThisWeek: weekWorkouts.length,
     workoutMinutesThisWeek: weekWorkouts.reduce((sum, workout) => sum + workout.minutes, 0),
     daysSinceWorkout: lastWorkout ? Math.round((parseHabitDate(today) - parseHabitDate(lastWorkout.date)) / 864e5) : null,
@@ -175,7 +175,7 @@ export function describeContext(context) {
     `Fitness level: ${context.level}, plans ${context.plannedWorkoutDays} workout days a week`,
     `Habits done today: ${context.habitsDone.join(', ') || 'none yet'}`,
     `Habits still open today: ${context.habitsLeft.join(', ') || 'none'}`,
-    context.bestStreak && `Best current streak: ${context.bestStreak.title}, ${context.bestStreak.days} days`,
+    context.fullDays && `Daily Three streak: ${plural(context.fullDays, 'full day')} in a row`,
     `Workouts in the last 7 days: ${context.workoutsThisWeek} (${context.workoutMinutesThisWeek} minutes)`,
     context.daysSinceWorkout !== null && `Days since last workout: ${context.daysSinceWorkout}`,
     `Focus minutes today: ${context.focusMinutesToday}`,
@@ -295,7 +295,7 @@ const reply = {
   },
   progress(context) {
     const habits = context.habitsDone.length + context.habitsLeft.length;
-    const streak = context.bestStreak ? ` Best streak: ${context.bestStreak.title}, ${plural(context.bestStreak.days, 'day')}.` : '';
+    const streak = context.fullDays ? ` That’s ${plural(context.fullDays, 'full day')}${context.fullDays > 1 ? ' in a row' : ''} of your Daily Three.` : '';
     const pace = context.workoutsThisWeek >= context.plannedWorkoutDays ? 'You’re on target for workouts.' : `That’s ${context.workoutsThisWeek} of your ${context.plannedWorkoutDays} planned workouts.`;
     return { text: `Today: ${context.habitsDone.length} of ${habits} habits, ${context.focusMinutesToday} focus minutes, devotional ${context.devotionalToday ? 'done' : 'not yet'}.\nLast 7 days: ${plural(context.workoutsThisWeek, 'workout')} (${context.workoutMinutesThisWeek} min), ${plural(context.focusSessionsThisWeek, 'focus session')}. ${pace}${streak}`, actions: [actions.progress] };
   },

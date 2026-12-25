@@ -73,33 +73,6 @@ export function icon(name) {
   return svg;
 }
 
-/** Days with at least one habit done: a number that only ever grows. */
-export function activeDayCount(state = getState()) {
-  const completed = key => Object.values(state.habits[key] || {}).some(Boolean);
-  return new Set([
-    ...Object.keys(state.habits).filter(completed),
-    ...Object.keys(state.habitLogs).filter(key => Object.values(state.habitLogs[key] || {}).some(entry => entry?.status === 'yes'))
-  ]).size;
-}
-
-function renderStats() {
-  const state = getState();
-  const level = Math.floor(state.xp / 100) + 1;
-  let streak = 0;
-  const date = new Date();
-  const completed = key => Object.values(state.habits[key] || {}).some(Boolean);
-  if (!completed(getDayKey(date))) date.setDate(date.getDate() - 1);
-  while (completed(getDayKey(date))) {
-    streak += 1;
-    date.setDate(date.getDate() - 1);
-  }
-  const active = activeDayCount(state);
-  $$('[data-stat]').forEach(element => {
-    const key = element.dataset.stat;
-    element.textContent = key === 'xp' ? String(state.xp) : key === 'level' ? String(level) : key === 'active' ? String(active) : String(streak);
-  });
-}
-
 // Fold-away sections. <details data-fold="key"> and <section data-fold="key"> remember open/closed per key.
 // Sections get a Hide/Show button in their heading; links to anything inside a folded section unfold it.
 const FOLD_KEY = 'alterity-folds';
@@ -256,8 +229,6 @@ export function mountShell() {
   initPageTransitions();
   requestAnimationFrame(initReveal);
   initScenes();
-  renderStats();
-  subscribe(renderStats);
 }
 
 /** Grey placeholder rows that shimmer while something loads, shaped like the content that is coming. */

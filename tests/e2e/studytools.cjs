@@ -118,7 +118,7 @@ const fold = async (page, id) => { await page.locator(`#${id} > summary`).click(
   ok(/1 due/.test(await page.locator('[data-review-missed]').innerText()) && /after 1, 3 and 7 days/.test(await page.locator('[data-review-when]').innerText()), 'missed questions show what’s due and the 1/3/7 schedule');
   ok(/Chem · \d+ min/.test(await page.locator('#today-plan .tool-sum').innerText()), 'today’s plan shows the class with a test tomorrow without opening it', await page.locator('#today-plan .tool-sum').innerText());
   await fold(page, 'today-plan');
-  ok(/1 day in a row/.test(await page.locator('[data-study-streak]').innerText()) && /Study level 1/.test(await page.locator('[data-study-streak]').innerText()), 'study streak and level');
+  ok(/Studied 1 of the last 7 days/.test(await page.locator('[data-study-week]').innerText()), 'how much you studied this week, in plain words', await page.locator('[data-study-week]').innerText());
   ok(/1 missed question/.test(await page.locator('#today-plan').innerText()), 'plan lists missed questions due');
   await fold(page, 'weak-topics');
   ok(/Moles/.test(await page.locator('#weak-topics').innerText()) && /missed 3×/.test(await page.locator('#weak-topics').innerText()), 'weak topics list what you miss');

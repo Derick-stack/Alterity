@@ -25,14 +25,14 @@ const ok = (l, c, e = '') => console.log(`${c ? 'PASS' : 'FAIL'} ${l}${e ? ' —
   ok('Wizard: finishes', !(await p.$('dialog[open]')));
   const st = await p.evaluate(() => JSON.parse(localStorage.getItem('lassitude')));
   ok('Setup: chosen habits saved', st.habitDefinitions.map(h => h.id).join() === 'workout,focus,walk', st.habitDefinitions.map(h => h.id).join());
-  ok('Home: Day 1 line instead of zeros', await p.isVisible('#first-day') && !(await p.isVisible('.home-habits .stats')));
+  ok('Home: Day 1 line instead of zeros', await p.isVisible('#first-day') && !(await p.locator('main [data-stat]').count()));
   ok('Home: greeting is time-of-day', /^Good (morning|afternoon|evening)$/.test(await p.textContent('#greet')), await p.textContent('#greet'));
   const order = await p.$$eval('.grid > section h2', els => els.slice(0, 3).map(e => e.textContent));
   ok('Home: Meridian then devotional then workout', order.join('|') === 'Meridian coach|Today’s devotional|Workout idea', order.join('|'));
   const qTop = await p.$eval('#today', e => e.getBoundingClientRect().top);
   ok('Home: Today card in first screen', qTop < 400, qTop);
   await p.click('.quick-habit >> nth=0'); await p.waitForTimeout(250);
-  ok('Home: stats appear after first check-off, first-week path stays', await p.isVisible('.home-habits .stats') && /Next milestone/.test(await p.textContent('#first-day')));
+  ok('Home: first-week path stays after the first check-off, still without a scoreboard', /First week: \d of 6/.test(await p.textContent('#first-day')) && !(await p.locator('main [data-stat]').count()));
   
   await ctx.close();
   // B: just look around

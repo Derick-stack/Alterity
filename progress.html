@@ -33,17 +33,18 @@
 <body data-page="progressPage">
 <header id="site-header"></header>
 <main class="wrap">
-<section class="hero"><h1>Progress</h1><p>Check off habits, log water and reflect. XP is earned once per habit per day.</p><div class="stats"><span>XP <b data-stat="xp">0</b></span><span>Level <b data-stat="level">1</b></span><span data-grace-hide>Streak <b data-stat="streak">0</b> days</span></div></section>
+<section class="hero"><h1>Progress</h1><p>How your days are adding up.</p><div class="stats"><span data-grace-hide data-streak-tile hidden><b data-stat="streak">0</b> <span data-streak-label>full days in a row</span></span><span><b data-stat="active">0</b> <span data-active-label>active days</span></span></div></section>
 <section class="card trends" aria-labelledby="trends-title"><div class="section-heading"><div><p class="eyebrow">Last 8 weeks</p><h2 id="trends-title">Your trends</h2></div></div><p class="empty trends-empty" data-trends-empty hidden>Nothing to chart yet, and that’s fine. Check off one habit on <a href="index.html">Today</a>; these fill in after a few days.</p><div class="trend-grid"><figure class="trend"><figcaption><strong>Full Daily Three days</strong><span>Days per week with all three done</span></figcaption><div data-chart="three"></div></figure><figure class="trend" data-grace-hide><figcaption><strong>Habit consistency</strong><span>Share of scheduled habits done each week</span></figcaption><div data-chart="habits"></div></figure><figure class="trend trend-lift"><figcaption><strong>Lift progress</strong><span data-lift-sub>Best set per workout</span></figcaption><label for="lift-pick" class="sr">Exercise</label><select id="lift-pick" hidden></select><div data-chart="lift"></div></figure></div></section>
 <section class="card year-review" id="year-review" aria-labelledby="year-review-title"><div class="section-heading"><div><p class="eyebrow">Looking back</p><h2 id="year-review-title">Year in review</h2></div><label class="year-pick"><span class="sr">Year</span><select id="review-year"></select></label></div><div id="review-body" aria-live="polite"></div></section>
 <div class="grid">
-<section class="card"><h2>Habit tracking</h2><p>Review flexible schedules, log yes/no/skip, add notes, and use your weekly freeze.</p><a class="btn" href="habits.html">Open Habits</a></section>
+<section class="card"><h2>Habit tracking</h2><p>Log Yes, No or Skip, add a note, and see how each habit’s last 7 days went.</p><a class="btn" href="habits.html">Open Habits</a></section>
 <section class="card"><h2>Last 7 days</h2><ul class="list" id="chart"></ul></section>
 <section class="card"><h2>Badges</h2><ul class="list" id="badges"></ul></section>
 <section class="card"><h2>Water</h2><div class="meter" id="waterBarWrap" role="progressbar" aria-label="Water today" aria-valuemin="0" aria-valuemax="8"><div id="waterBar"></div></div><p id="waterCount"></p><button id="wPlus">+1 glass</button><button id="wMinus" class="ghost">−1</button></section>
 <section class="card"><h2>Daily reflection</h2><p id="prompt"></p><form id="journalForm"><label for="journalIn">Your entry</label><textarea id="journalIn" rows="3"></textarea><button>Save entry</button><button type="button" id="newPrompt" class="ghost">New prompt</button></form><ul class="list" id="journalList"></ul></section>
 <section class="card"><h2>Prayer time</h2><form id="prayerForm" class="row"><label for="prayerIn">Minutes today</label><input type="number" id="prayerIn" min="1"><button>Log</button></form><small id="prayerNote"></small></section>
 </div>
+<details class="card fold-card levels" id="levels" data-fold="pg-levels"><summary><h2>Levels and skill trees</h2><span class="field-note">Extras for fun. Nothing here is needed.</span></summary><div class="stats"><span>Level <b data-stat="level">1</b></span><span>XP <b data-stat="xp">0</b></span></div><p class="field-note" data-xp>Each habit gives 5 XP a day, a focus session up to 45, and a full day 30. Every 100 XP is a level.</p><div class="skill-classes" role="tablist" aria-label="Skill trees" data-level-trees></div><div class="skill-slot" data-level-tree></div></details>
 </main>
 </body>
 </html>

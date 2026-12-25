@@ -1,12 +1,16 @@
 import { getDayKey, getState, setWater, subscribe, update } from '../store.js';
 import { isScheduled, mondayOf } from '../habit-utils.js';
 import { columnChart, lineChart } from '../charts.js';
-import { doneCount } from '../daily-three.js';
-import { $, activeDayCount, emptyState, h, saved, toast } from '../ui.js';
+import { mountLevels } from '../levels.js';
+import { activeDayCount, doneCount, threeStreak } from '../streak.js';
+import { $, emptyState, h, saved, toast } from '../ui.js';
 import { MONTHS, reviewYears, yearReview } from '../year-review.js';
 
 export function initProgress() {
   mountYearReview();
+  mountLevels($('#levels'));
+  renderDays();
+  subscribe(renderDays);
   $('#wPlus').addEventListener('click', () => {
     const next = Math.min(99, (getState().water[getDayKey()] || 0) + 1);
     setWater(next);
@@ -57,6 +61,17 @@ export function initProgress() {
   renderPrayer();
   subscribe(renderChart);
 
+  // The same streak as Today. A zero reads as failure, so it only shows once there's a run to show.
+  function renderDays() {
+    const state = getState();
+    const streak = threeStreak(state);
+    const active = activeDayCount(state);
+    $('[data-streak-tile]').hidden = !streak;
+    $('[data-stat="streak"]').textContent = String(streak);
+    $('[data-streak-label]').textContent = streak === 1 ? 'full day' : 'full days in a row';
+    $('[data-stat="active"]').textContent = String(active);
+    $('[data-active-label]').textContent = active === 1 ? 'active day' : 'active days';
+  }
   function renderChart() {
     const chart = $('#chart');
     chart.replaceChildren();
@@ -74,8 +89,9 @@ export function initProgress() {
         h('div', { class: 'meter', role: 'img', 'aria-label': `${count} of ${total} habits completed` }, h('div', { style: `width:${Math.min(100, count / total * 100)}%` })),
         h('span', {}, `${count}/${total}`)));
     }
-    const streak = Number($('[data-stat="streak"]')?.textContent || 0);
-    const badges = [['First habit', Object.values(state.habits).some(day => Object.values(day).some(Boolean))], ['3-day streak', streak >= 3], ['7-day streak', streak >= 7], ['100 XP', state.xp >= 100]];
+    const streak = threeStreak(state);
+    const active = activeDayCount(state);
+    const badges = [['First active day', active >= 1], ['3 full days in a row', streak >= 3], ['7 full days in a row', streak >= 7], ['30 active days', active >= 30]];
     $('#badges').replaceChildren(...badges.map(([label, earned]) => h('li', {}, h('span', { class: earned ? 'badge-earned' : 'badge-locked' }, earned ? 'Earned' : 'Not yet'), h('span', {}, label))));
   }
   function weeks(count = 8) {

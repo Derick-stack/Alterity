@@ -1,5 +1,5 @@
 // Living vision board on Future: commit check, plan backward, one-tap habit, cards that fill with
-// momentum, stale dreams that ask, the weekly review and the sealed letter.
+// how its habit is going, stale dreams that ask, the weekly review and the sealed letter.
 const { chromium } = require('playwright');
 let fails = 0; const ok = (c, m, x = '') => { console.log((c ? 'PASS ' : 'FAIL ') + m + (c ? '' : ' — ' + x)); if (!c) fails++; };
 const BASE = 'http://localhost:8765/';
@@ -57,8 +57,8 @@ const key = offset => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate
   await page.evaluate(({ id, keys }) => { const s = JSON.parse(localStorage.getItem('lassitude')); keys.forEach(k => { s.habitLogs[k] = { ...(s.habitLogs[k] || {}), [id]: { status: 'yes', note: '', updatedAt: 1 } }; }); localStorage.setItem('lassitude', JSON.stringify(s)); }, { id: habit.id, keys: [...Array(10)].map((_, i) => key(i + 1)) });
   await page.reload({ waitUntil: 'networkidle' });
   const lifeAfter = Number(await card.evaluate(node => getComputedStyle(node).getPropertyValue('--life')));
-  ok(lifeAfter > lifeBefore + 0.4, 'card fills with colour as momentum builds', `${lifeBefore} → ${lifeAfter}`);
-  ok(/Momentum \d+/.test(await card.locator('.vision-life').innerText()), 'card shows the habit’s momentum');
+  ok(lifeAfter > lifeBefore + 0.4, 'card fills with colour as you do the habit', `${lifeBefore} → ${lifeAfter}`);
+  ok(/\d of the last \d days/.test(await card.locator('.vision-life').innerText()), 'card says how the habit’s week went', await card.locator('.vision-life').innerText());
 
   // Habits shows the link.
   // Weekly review.

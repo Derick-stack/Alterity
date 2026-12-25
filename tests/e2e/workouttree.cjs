@@ -1,4 +1,4 @@
-// The fitness skill tree on Workouts: counts come from saved workouts, sessions and cardio, it
+// The fitness skill tree on Progress: counts come from saved workouts, sessions and cardio, it
 // updates when you log something, and it fits a phone screen.
 const { chromium } = require('playwright');
 let fails = 0; const ok = (c, m, x = '') => { console.log((c ? 'PASS ' : 'FAIL ') + m + (c ? '' : ' — ' + x)); if (!c) fails++; };
@@ -11,10 +11,10 @@ const day = offset => { const d = new Date(); d.setDate(d.getDate() - offset); r
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => { if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 } })); });
-  await page.goto(BASE + 'workouts.html', { waitUntil: 'networkidle' });
-  const tree = page.locator('#workout-tree [data-skill-tree=Fitness]');
-  ok(await tree.count() === 1, 'Workouts shows a fitness skill tree');
-  ok(await page.locator('#workout-tree .empty-action').count() === 1, 'new users get a way to start');
+  await page.goto(BASE + 'progress.html#levels', { waitUntil: 'networkidle' });
+  const tree = page.locator('#levels [data-skill-tree=Fitness]');
+  ok(await tree.count() === 1, 'Progress has the fitness skill tree');
+  ok(await page.locator('#levels .empty-action').count() === 1, 'new users get a way to start');
   ok((await tree.locator('.skill-count').textContent()).startsWith('0 of'), 'nothing unlocked yet');
   const seed = { onboarding: { completed: true, skipped: true, startedAt: 1 },
     workoutLogs: Array.from({ length: 6 }, (_, i) => ({ id: `w${i}`, title: 'Lift', minutes: 45, date: day(i * 2) })),
@@ -30,9 +30,9 @@ const day = offset => { const d = new Date(); d.setDate(d.getDate() - offset); r
   ok(/Cardio/.test(await tree.locator('.skill-detail').textContent()), 'tapping a step explains it', await tree.locator('.skill-detail').textContent());
   const before = await tree.locator('.skill-node.is-done').count();
   await page.evaluate(() => import('./js/store.js').then(store => store.recordWorkout('Walk', 600)));
-  await page.waitForFunction(n => document.querySelectorAll('#workout-tree .skill-node.is-done').length > n, before);
+  await page.waitForFunction(n => document.querySelectorAll('#levels .skill-node.is-done').length > n, before);
   ok(true, 'logging a workout updates the tree right away');
-  const box = await page.locator('#workout-tree svg').boundingBox();
+  const box = await page.locator('#levels svg.skill-map').boundingBox();
   ok(box && box.width <= 390 && box.width > 250, 'fits a phone screen', JSON.stringify(box));
   ok(errors.length === 0, 'no page errors', errors.join(' | '));
   await browser.close();

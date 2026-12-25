@@ -1,5 +1,5 @@
 // Study tools on the Study tab, each in a fold so the page stays short:
-//   Today's plan (from test dates) · streak and study level · units and cheat sheets · weak topics ·
+//   Today's plan (from test dates) · units and cheat sheets · weak topics ·
 //   grade calculator · speaking practice · shared quizzes.
 import { supabaseConfigured } from './config.js';
 import { fromKey, occursOn } from './calendar-utils.js';
@@ -17,20 +17,10 @@ const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? wor
 const fold = (id, title, summary, body, open = false) => h('details', { class: 'tool-fold', id, ...(open ? { open: '' } : {}) },
   h('summary', {}, h('span', { class: 'tool-title' }, title), summary ? h('span', { class: 'tool-sum' }, summary) : null), ...[body].flat().filter(Boolean));
 
-// ---------- Streak and study level ----------
-/** Days in a row with at least one study review, counting today if you've studied, else up to yesterday. */
-export function studyStreak(days = getState().studyDays, today = new Date()) {
-  const date = new Date(today);
-  if (!(Number(days[getDayKey(date)]) > 0)) date.setDate(date.getDate() - 1);
-  let streak = 0;
-  while (Number(days[getDayKey(date)]) > 0) { streak += 1; date.setDate(date.getDate() - 1); }
-  return streak;
-}
-export const STUDY_LEVEL_EVERY = 50;
-/** Study level: one level per 50 questions or cards reviewed. */
-export function studyLevel(days = getState().studyDays) {
-  const total = Object.values(days).reduce((sum, count) => sum + (Number(count) || 0), 0);
-  return { level: Math.floor(total / STUDY_LEVEL_EVERY) + 1, total, toNext: STUDY_LEVEL_EVERY - (total % STUDY_LEVEL_EVERY) };
+// ---------- This week ----------
+/** How many of the last 7 days (counting today) had at least one study review. */
+export function studiedThisWeek(days = getState().studyDays, today = new Date()) {
+  return Array.from({ length: 7 }, (_, back) => { const date = new Date(today); date.setDate(date.getDate() - back); return getDayKey(date); }).filter(key => Number(days[key]) > 0).length;
 }
 
 // ---------- Today's plan ----------
@@ -303,8 +293,7 @@ function memoryFold(state, back) {
 
 function planFold(state, dueCards) {
   const plan = todayPlan(state, { dueCards });
-  const streak = studyStreak(state.studyDays);
-  const { level, toNext } = studyLevel(state.studyDays);
+  const studied = studiedThisWeek(state.studyDays);
   const items = [
     ...plan.blocks.map(block => h('li', {}, h('strong', {}, `${block.name}: ${block.kind.toLowerCase()}`), ` · ${block.minutes} min at ${clock(block.time)} · test in ${plural(daysTo(block.examDate), 'day')}`)),
     plan.dueCards ? h('li', {}, h('strong', {}, plural(plan.dueCards, 'flashcard')), ' due') : null,
@@ -312,14 +301,14 @@ function planFold(state, dueCards) {
   ].filter(Boolean);
   const count = plan.blocks.length + (plan.dueCards ? 1 : 0) + (plan.missedDue ? 1 : 0);
   const body = [
-    h('p', { class: 'study-streak', 'data-study-streak': '' }, streak ? `🔥 ${plural(streak, 'day')} in a row` : 'Study today to start a streak', ` · Study level ${level} (${toNext} more reviews to level ${level + 1})`),
+    h('p', { class: 'field-note', 'data-study-week': '' }, studied ? `Studied ${studied} of the last 7 days.` : 'No reviews yet this week. Ten cards is a good start.'),
     items.length ? h('ul', { class: 'plan-list' }, ...items) : h('p', {}, 'Nothing planned today.'),
     // Say which classes aren't in today's plan, so nothing seems forgotten.
     (() => { const today = getDayKey(); const planned = new Set(plan.blocks.map(block => block.name)); const later = Object.entries(state.studyExams || {}).filter(([name, date]) => date >= today && !planned.has(name)).map(([name]) => name); return later.length ? h('p', { class: 'field-note', 'data-plan-later': '' }, `Not today: ${later.join(', ')}. Their sessions are on other days before each test, so no day gets overloaded.`) : null; })(),
     plan.nextTest ? h('p', { class: 'field-note' }, `Next test: ${plan.nextTest.name} in ${plural(daysTo(plan.nextTest.date), 'day')}. Sessions are spread out before it and fit around your calendar. `, h('a', { href: 'calendar.html' }, 'See the plan')) : h('p', { class: 'field-note' }, 'Add a test date to a class (in its row below) and a daily plan builds itself, working back from the test.')
   ];
   const first = plan.blocks[0];
-  const summary = first ? `${first.name} · ${first.minutes} min${count > 1 ? ` +${count - 1}` : ''}` : count ? plural(count, 'thing') : streak ? `🔥 ${streak}` : '';
+  const summary = first ? `${first.name} · ${first.minutes} min${count > 1 ? ` +${count - 1}` : ''}` : count ? plural(count, 'thing') : '';
   return fold('today-plan', 'Today’s plan', summary, body);
 }
 

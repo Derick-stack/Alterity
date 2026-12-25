@@ -4,7 +4,6 @@ import { $, $$, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
 import { addToParkingLot, dueCount, initNotes, initStudy } from '../study.js';
 import { mountMusic } from '../music.js';
 import { glide, replay } from '../interactions.js';
-import { focusTree, renderSkillTree } from '../skill-tree.js';
 
 const RING = 2 * Math.PI * 100;
 const PRESETS = [
@@ -406,12 +405,8 @@ export function initFocus() {
   function renderGarden() {
     const state = getState();
     const withered = state.gardenHistory.filter(item => item.outcome === 'withered').length;
-    $('#plantNote').textContent = state.plant ? `${state.plant} tree${state.plant === 1 ? '' : 's'} grown${withered ? ` · ${withered} withered` : ''}` : '';
+    $('#plantNote').textContent = state.plant ? `${state.plant} tree${state.plant === 1 ? '' : 's'} grown${withered ? ` · ${withered} withered` : ''}` : 'No trees yet. Finish a focus session to grow the first one.';
     if (!sessionWithered) $('#garden-status').textContent = prefs.witherOnLeave ? `Leave this tab for more than ${prefs.witherAfterSeconds} seconds during focus and your tree withers.` : 'Each completed focus session grows a tree.';
-    // The garden is now a skill tree: sessions, hours, deep work and consistency branches light up as you go.
-    const row = $('#garden-history');
-    row.replaceChildren(renderSkillTree(focusTree(state), { id: 'focus-tree' }));
-    if (!state.gardenHistory.length) row.append(emptyState('p', 'Finish your first focus session to light up the first skill.', 'Start a session', '#start'));
   }
   function renderStats() {
     const sessions = getState().focusSessions.filter(session => session.type === 'focus');
@@ -419,13 +414,9 @@ export function initFocus() {
     const todaySessions = sessions.filter(session => session.date === today);
     const todayMinutes = todaySessions.reduce((sum, session) => sum + (session.focusMinutes || 0), 0);
     const days = Array.from({ length: 7 }, (_, index) => { const date = new Date(); date.setDate(date.getDate() - (6 - index)); const key = getDayKey(date); return { date, key, minutes: sessions.filter(session => session.date === key).reduce((sum, session) => sum + (session.focusMinutes || 0), 0) }; });
-    const dates = new Set(sessions.map(session => session.date));
-    let streak = 0;
-    const cursor = new Date();
-    if (!dates.has(getDayKey(cursor))) cursor.setDate(cursor.getDate() - 1);
-    while (dates.has(getDayKey(cursor))) { streak += 1; cursor.setDate(cursor.getDate() - 1); }
+    const weekMinutes = days.reduce((sum, day) => sum + day.minutes, 0);
     const stat = (value, label) => h('div', { class: 'focus-stat' }, h('strong', {}, value), h('span', {}, label));
-    $('#focus-stats').replaceChildren(stat(String(todaySessions.length), todaySessions.length === 1 ? 'session' : 'sessions'), stat(`${todayMinutes}`, 'minutes'), stat(`${streak}`, streak === 1 ? 'day streak' : 'day streak'));
+    $('#focus-stats').replaceChildren(stat(String(todaySessions.length), todaySessions.length === 1 ? 'session' : 'sessions'), stat(`${todayMinutes}`, 'minutes'), stat(`${weekMinutes}`, 'min in 7 days'));
     const max = Math.max(25, ...days.map(day => day.minutes));
     $('#focus-chart').replaceChildren(...days.map(day => h('li', { class: day.key === today ? 'is-today' : '' },
       h('span', { class: 'bar-value' }, day.minutes ? `${day.minutes}` : ''),

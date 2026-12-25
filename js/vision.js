@@ -6,8 +6,8 @@
 // - A letter to your future self that stays sealed until the date you pick.
 // - A three-minute weekly review: did this week move each one?
 import { aiLocked, getDayKey, getState, update } from './store.js';
+import { habitWeek, weekKey } from './habit-utils.js';
 import { habitMomentum } from './momentum.js';
-import { weekKey } from './habit-utils.js';
 import { $, confirmDialog, h, saved, toast } from './ui.js';
 import { supabaseConfigured } from './config.js';
 
@@ -102,7 +102,7 @@ export function mountVision() {
     const path = item.committed && item.steps?.length ? h('ol', { class: 'vision-path', 'aria-label': `Plan for ${item.title}` }, item.steps.map(step => h('li', {}, h('strong', {}, step.when), ` ${step.text}`))) : null;
     let habitLine = null;
     if (item.committed && !item.done) {
-      if (habit) habitLine = h('p', { class: 'vision-habit' }, h('span', {}, `Daily: ${habit.title}`), h('span', { class: 'vision-life', 'aria-label': `Momentum ${charge} of 100` }, `Momentum ${charge}`));
+      if (habit) habitLine = h('p', { class: 'vision-habit' }, h('span', {}, `Daily: ${habit.title}`), h('span', { class: 'vision-life' }, habitWeek(habit, state.habitLogs).text));
       else if (item.habit?.title) habitLine = h('p', { class: 'vision-habit' }, button(`+ Add habit: ${item.habit.title}`, () => addHabit(item.id)));
     }
     const staleBox = stale ? h('div', { class: 'vision-stale', role: 'group', 'aria-label': `Still want ${item.title}?` }, h('span', {}, 'Still want this?'), button('Yes, keep it', () => change(item.id, () => {})), button('Let it go', () => remove(item))) : null;
@@ -174,7 +174,7 @@ export function mountVision() {
       state.firstWeek.habitAdded = true;
     });
     render();
-    saved('Habit added. Log it on Habits, and this card fills in as momentum builds.', { actionLabel: 'Open Habits', duration: 6000, onAction: () => { location.href = 'habits.html'; } });
+    saved('Habit added. Log it on Habits, and this card fills with colour as you go.', { actionLabel: 'Open Habits', duration: 6000, onAction: () => { location.href = 'habits.html'; } });
   }
 
   function achieve(id) {

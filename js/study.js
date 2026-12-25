@@ -1,4 +1,4 @@
-import { renderSkillTree, studyClasses, studyTree, skillSummary } from './skill-tree.js';
+import { studyClasses } from './skill-tree.js';
 import { supabaseConfigured } from './config.js';
 import { extractCards } from './card-maker.js';
 import { aiLocked, getState, logStudyReview, update } from './store.js';
@@ -773,7 +773,6 @@ export function initStudy(onChange = () => {}) {
       studyJumpRow(),
       tutorSection({ root, back: renderOverview }),
       studyToolsSection({ root, back: renderOverview, decks: deckList, dueCards: due, glossary: glossarySection() }),
-      skillTreeSection(cards),
       masterySection({ root, back: renderOverview, cards: () => allCards() }),
       cards.length ? null : h('section', { class: 'card study-how' },
         h('h3', {}, 'Make cards from your notes'),
@@ -1029,48 +1028,6 @@ export function initStudy(onChange = () => {}) {
   }
 }
 
-// Your progress in each class as a skill tree (notes, flashcards, memory, tests). Pick a class to see its tree.
-let treeClass = '';
-function skillTreeSection(cards) {
-  const state = getState();
-  const classes = studyClasses(state, cards);
-  if (!classes.length) return null;
-  // Open on the class you've done the most in.
-  const doneIn = name => Number(skillSummary(studyTree(state, cards, name)).split(' ')[0]);
-  if (!classes.includes(treeClass)) treeClass = [...classes].sort((a, b) => doneIn(b) - doneIn(a))[0];
-  const slot = h('div', { class: 'skill-slot' });
-  const chips = h('div', { class: 'skill-classes', role: 'tablist', 'aria-label': 'Classes' });
-  const draw = () => {
-    chips.querySelectorAll('button').forEach(button => button.setAttribute('aria-selected', String(button.dataset.class === treeClass)));
-    slot.replaceChildren(renderSkillTree(studyTree(state, cards, treeClass), { id: 'study-tree' }));
-  };
-  classes.forEach(name => {
-    const button = h('button', { type: 'button', role: 'tab', class: 'chip', 'data-class': name }, name, h('small', {}, ` ${skillSummary(studyTree(state, cards, name))}`));
-    button.addEventListener('click', () => { treeClass = name; draw(); });
-    chips.append(button);
-  });
-  // Folded by default so the Study tab stays short, but the closed bar still shows your progress.
-  // It stays open once you open it.
-  const summaryText = h('small', { class: 'skill-summary-line' });
-  const bar = h('span', { class: 'skill-bar', 'aria-hidden': 'true' }, h('span'));
-  const drawSummary = () => {
-    const tree = studyTree(state, cards, treeClass);
-    const [done, , total] = skillSummary(tree).split(' ').map(Number);
-    summaryText.textContent = `${treeClass} · ${done} of ${total} steps${classes.length > 1 ? ` · ${classes.length} classes` : ''}`;
-    bar.firstChild.style.width = `${total ? Math.round(done / total * 100) : 0}%`;
-  };
-  const baseDraw = draw;
-  const redraw = () => { baseDraw(); drawSummary(); };
-  chips.querySelectorAll('button').forEach(button => button.addEventListener('click', drawSummary));
-  redraw();
-  const fold = h('details', { class: 'card study-skills', id: 'study-skills', open: localStorage.getItem('alterity-skills-open') === '1' || location.hash === '#study-skills' },
-    h('summary', {}, h('h2', { id: 'skills-title' }, 'Skill tree ', summaryText), bar),
-    h('p', { class: 'field-note' }, 'Each class grows its own tree. Notes and flashcards open the first branches; memory and tests open as you go.'),
-    chips, slot);
-  fold.addEventListener('toggle', () => { try { localStorage.setItem('alterity-skills-open', fold.open ? '1' : '0'); } catch { /* full */ } });
-  return fold;
-}
-
 // Your own glossary: the words you're learning, with your definitions, by class. Searchable from the
 // search bar, and any term can become a flashcard.
 let glossaryFilter = '';
@@ -1127,14 +1084,14 @@ function glossarySection() {
 }
 let glossaryOpen = false;
 
-// A row of shortcuts at the top of Study, so folded parts (skill tree, glossary, tools) are easy to find.
+// A row of shortcuts at the top of Study, so folded parts (glossary, tools) are easy to find.
 function studyJumpRow() {
-  const targets = [['Tutor', 'tutor'], ['Today’s plan', 'study-tools'], ['Skill tree', 'study-skills'], ['Glossary', 'glossary'], ['My classes', 'study-classes']];
+  const targets = [['Tutor', 'tutor'], ['Today’s plan', 'study-tools'], ['Glossary', 'glossary'], ['My classes', 'study-classes']];
   return h('nav', { class: 'study-jump', 'aria-label': 'Jump to a part of Study' }, ...targets.map(([label, id]) => {
     const button = h('button', { type: 'button', class: 'chip', 'data-jump': id }, label);
     button.addEventListener('click', () => {
       const target = document.getElementById(id) || (id === 'study-classes' ? document.querySelector('.deck-grid') : null);
-      if (!target) { toast(id === 'study-skills' ? 'Add a note or flashcards first, and your skill tree appears.' : 'Nothing here yet.'); return; }
+      if (!target) { toast('Nothing here yet.'); return; }
       const fold = target.matches('details') ? target : target.querySelector('details');
       if (fold && id !== 'study-tools') fold.open = true;
       target.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });

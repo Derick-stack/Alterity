@@ -94,6 +94,37 @@ test('Daily Three: activity counts automatically, checks count by hand, streak n
   assert.equal(three.threeStreak(store.getState()), 1, "today unfinished: yesterday's run still shows");
 });
 
+test('active days: anything you do in the app counts, not only habits', async () => {
+  const { activeDayCount, anythingDone } = await import(new URL('js/streak.js', root));
+  store.clearData();
+  assert.equal(activeDayCount(store.getState()), 0);
+  store.update(draft => { draft.devotionalRead[dayKey(4)] = true; draft.workoutLogs.push({ id: 'a', title: 'Run', minutes: 20, date: dayKey(3) }); draft.journal.push({ id: 'j', date: dayKey(2), text: 'Good day' }); });
+  store.toggleDailyCheck('study', true, dayKey(1));
+  store.logHabit('water', 'yes');
+  assert.equal(activeDayCount(store.getState()), 5, 'devotional, workout, reflection, check-off and habit');
+  assert.equal(anythingDone(store.getState(), dayKey(3)), true);
+  assert.equal(anythingDone(store.getState(), dayKey(9)), false);
+  store.logHabit('water', 'no', '', dayKey(8));
+  assert.equal(anythingDone(store.getState(), dayKey(8)), false, 'a No is a record, not something done');
+});
+
+test('habits: the last 7 days in plain words', async () => {
+  const { habitWeek } = await import(new URL('js/habit-utils.js', root));
+  const today = new Date(2026, 5, 30, 12); // a Tuesday
+  const key = back => { const date = new Date(2026, 5, 30 - back, 12); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; };
+  const logs = entries => Object.fromEntries(Object.entries(entries).map(([back, status]) => [key(back), { run: { status } }]));
+  const daily = { id: 'run', schedule: { type: 'daily', days: [], target: 3 } };
+  const week = habitWeek(daily, logs({ 8: 'yes', 6: 'yes', 5: 'yes', 4: 'no', 3: 'skip', 1: 'yes' }), today);
+  assert.deepEqual(week.days.map(day => day.status), ['yes', 'yes', 'no', 'skip', 'missed', 'yes', 'open'], 'oldest first, today last');
+  assert.equal(week.text, '3 of the last 5 days', 'skipped days and an unfinished today don’t count');
+  assert.equal(habitWeek(daily, logs({ 1: 'yes', 0: 'yes' }), today).text, '2 of the last 2 days', 'days before you started don’t count');
+  assert.equal(habitWeek(daily, {}, today).text, '', 'nothing logged yet');
+  const weekdays = { id: 'run', schedule: { type: 'weekdays', days: [1, 3], target: 3 } }; // Mon, Wed
+  assert.equal(habitWeek(weekdays, logs({ 20: 'yes', 6: 'yes', 1: 'no' }), today).text, '1 of the last 2 planned days');
+  const weekly = { id: 'run', schedule: { type: 'weekly', days: [], target: 3 } };
+  assert.equal(habitWeek(weekly, logs({ 3: 'yes', 1: 'yes', 0: 'yes' }), today).text, '2 of 3 this week', 'weeks start on Monday');
+});
+
 const bible = await import(new URL('js/bible-plans.js', root));
 const weekly = await import(new URL('js/weekly-note.js', root));
 
@@ -428,12 +459,11 @@ test('grade calculator: weighted grade and the score needed on the next test', a
   assert.equal(tools.neededOnNextTest({ ...entry, weights: { tests: 0, quizzes: 50, homework: 50 } }), null);
 });
 
-test('study streak, level, weak topics and speaking match', async () => {
+test('study this week, weak topics and speaking match', async () => {
   const tools = await import(new URL('js/study-tools.js', root));
   const today = new Date('2026-12-21T12:00:00');
-  assert.equal(tools.studyStreak({ '2026-12-21': 3, '2026-12-20': 1, '2026-12-19': 2, '2026-12-17': 5 }, today), 3);
-  assert.equal(tools.studyStreak({ '2026-12-20': 1, '2026-12-19': 2 }, today), 2, 'not studied yet today: the streak still counts to yesterday');
-  assert.deepEqual(tools.studyLevel({ a: 30, b: 45 }), { level: 2, total: 75, toNext: 25 });
+  assert.equal(tools.studiedThisWeek({ '2026-12-21': 3, '2026-12-20': 1, '2026-12-17': 5, '2026-12-14': 9 }, today), 3, 'days with a review in the last 7, today included');
+  assert.equal(tools.studiedThisWeek({}, today), 0);
   const state = normalized({ studyMissed: [{ deck: 'Chem', topic: 'Moles', question: 'Q1', choices: ['a', 'b', 'c', 'd'], answer: 0, misses: 3 }],
     studyTests: [{ id: 't1', deck: 'Chem', weak: { moles: 2, Bonds: 1 }, questions: [{ q: 'x', choices: ['a', 'b', 'c', 'd'], answer: 0 }] }] });
   const weak = tools.weakTopics(state);
