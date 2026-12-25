@@ -685,10 +685,14 @@ export function completeChallenge() {
   return true;
 }
 
+// A focus timer or workout in progress (js/in-progress.js) is saved apart from the rest, but erased with it.
+export const RUN_KEYS = { focus: 'alterity-focus-run', workout: 'alterity-workout-run' };
+
 export function clearData() {
   const previous = clone(state);
   state = defaults();
   persist();
+  Object.values(RUN_KEYS).forEach(key => { try { localStorage.removeItem(key); } catch { /* storage blocked */ } });
   listeners.forEach(listener => listener(state));
   return previous;
 }

@@ -9,10 +9,12 @@ import { mountShell } from './ui.js';
 import { initHelp } from './pages/help.js';
 import { showOnboardingIfNeeded, startReminderScheduler } from './pages/onboarding.js';
 import { initAuthHeader } from './auth-ui.js';
+import { mountRunPill } from './run-pill.js';
 
 captureErrors();
 mountLock();
 mountShell();
+if (!['loginPage', 'accountPage'].includes(document.body.dataset.page)) mountRunPill();
 void import('./extras.js').then(module => module.mountExtras());
 initHelp();
 void initAuthHeader();

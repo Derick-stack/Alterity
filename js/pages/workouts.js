@@ -1,7 +1,8 @@
-import { getDayKey, getState, subscribe, update } from '../store.js';
+import { clearHabitLog, completeWorkoutHabit, getDayKey, getState, subscribe, update } from '../store.js';
 import { renderSkillTree, workoutTree } from '../skill-tree.js';
 import { $, $$, confirmDialog, h, saved, toast, unfold, emptyState } from '../ui.js';
 import { glide, growInto, holdToConfirm } from '../interactions.js';
+import { clearWorkoutRun, isStaleWorkout, readWorkoutRun, resumedWorkout, saveWorkoutRun, setsLabel, setsLogged, trainingSeconds } from '../in-progress.js';
 import { initWorship } from '../worship.js';
 import { mountMusic, stopMusic } from '../music.js';
 import { initWorkoutCoach } from '../workout-coach.js';
@@ -104,6 +105,15 @@ export function initWorkouts() {
     renderBuilder();
   } else newRoutine();
   bindFilters();
+  const unfinished = readWorkoutRun();
+  if (unfinished) { if (isStaleWorkout(unfinished)) askAboutUnfinished(unfinished); else resumeWorkout(unfinished); }
+  window.addEventListener('pagehide', keepRun);
+  document.addEventListener('visibilitychange', () => {
+    if (!activeRun) return;
+    // Hours in a pocket aren't training time either, even when the page was never closed.
+    if (!document.hidden) { const last = readWorkoutRun(); if (last) activeRun.awayMs = resumedWorkout({ ...activeRun, activeAt: last.activeAt }).awayMs; }
+    keepRun();
+  });
 
   $('#new-routine').addEventListener('click', newRoutine);
   routineSelect.addEventListener('change', () => {
@@ -116,7 +126,7 @@ export function initWorkouts() {
   $('#delete-routine').addEventListener('click', deleteRoutine);
   $('#start-workout').addEventListener('click', startWorkout);
   // Hold to end: no pop-up, and a stray tap mid-set can't end the workout.
-  holdToConfirm($('#cancel-workout'), () => cancelWorkout(true), { label: 'Hold to end the workout' });
+  holdToConfirm($('#cancel-workout'), endWorkout, { label: 'Hold to end the workout' });
   $('#post-form').addEventListener('submit', savePost);
   $('#post-photo').addEventListener('change', loadPhoto);
 
@@ -130,6 +140,8 @@ export function initWorkouts() {
       coach.renderWeek();
       renderPrograms();
       renderRoutineExercises();
+      // A workout picked up from before was drawn without its instructions; fill them in now.
+      if (activeRun && !activeRun.warmUp && !restTimer) renderSessionStage();
     } catch {
       $('#exercise-count').textContent = 'The exercise catalog could not be loaded.';
       libraryList.replaceChildren(h('li', { class: 'empty' }, 'Check that data/exercises.json is available from this site.'));
@@ -385,26 +397,76 @@ export function initWorkouts() {
     newRoutine();
   }
 
-  function startWorkout() {
+  // The workout is saved as it goes (js/in-progress.js), so another page, a reload or a locked phone never loses a set.
+  function keepRun() { if (activeRun) saveWorkoutRun(activeRun); }
+
+  async function startWorkout() {
     if (!draft?.id || !draft.exercises.length) {
       $('#routine-status').textContent = 'Save a routine with at least one exercise before starting.';
       return;
     }
-    activeRun = { id: `session-${crypto.randomUUID()}`, routineId: draft.id, title: draft.title, startedAt: Date.now(), index: 0, warmUp: getState().workoutPrefs.warmUp, exercises: draft.exercises.map(item => ({ ...item, plannedSets: item.sets, sets: [] })) };
-    // Grows to screen: the Start button morphs into the guided session.
+    // One workout at a time: sets already logged in another one are saved, never dropped.
+    const before = activeRun || readWorkoutRun();
+    if (before && setsLogged(before)) {
+      if (!(await confirmDialog({ title: 'Start a new workout?', message: `“${before.title}” isn’t finished, with ${setsLabel(before)} logged. It’s saved first.`, confirmLabel: 'Save it and start' }))) return;
+      const waiting = !activeRun;
+      activeRun = before;
+      finishWorkout({ finishedAt: waiting ? before.activeAt : Date.now() });
+    }
+    window.clearInterval(restTimer);
+    restTimer = null;
+    activeRun = { id: `session-${crypto.randomUUID()}`, routineId: draft.id, title: draft.title, startedAt: Date.now(), index: 0, warmUp: getState().workoutPrefs.warmUp, exercises: draft.exercises.map(item => ({ ...item, plannedSets: item.sets, sets: [] })), rest: null, awayMs: 0 };
+    keepRun();
+    // Grows to screen: the Start button morphs into the guided session. The scroll belongs in here: the
+    // section is hidden until this runs, and a hidden section can't be scrolled to.
     growInto($('#start-workout'), $('#active-workout'), () => {
-      $('#active-workout').hidden = false;
-      $('#session-summary').hidden = true;
-      $('#session-title').textContent = draft.title;
-      renderSessionStage();
+      openSession();
+      $('#active-workout').scrollIntoView({ behavior: 'instant', block: 'start' });
     });
-    $('#active-workout').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function openSession() {
+    $('#active-workout').hidden = false;
+    $('#session-summary').hidden = true;
+    $('#unfinished-workout').hidden = true;
+    $('#session-title').textContent = activeRun.title;
+    renderSessionStage();
+  }
+
+  /** Puts a saved workout back on the page where you left it, mid-rest if you were resting. */
+  function resumeWorkout(run) {
+    activeRun = resumedWorkout(run);
+    const { rest } = activeRun;
+    openSession();
+    if (!rest) { keepRun(); return; }
+    const next = rest.next ? activeRun.exercises[activeRun.index + 1] || null : null;
+    const left = Math.ceil((rest.endsAt - Date.now()) / 1000);
+    if (left > 0) { startRest(left, { next }); return; }
+    if (next) activeRun.index += 1;
+    activeRun.rest = null;
+    keepRun();
+    renderSessionStage();
+  }
+
+  /** Left hours ago (or yesterday): ask, instead of carrying on as if you never stopped. */
+  function askAboutUnfinished(run) {
+    if (!setsLogged(run)) { clearWorkoutRun(); return; }
+    const box = $('#unfinished-workout');
+    const day = new Date(run.startedAt).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+    const button = (label, action, style = '') => { const element = h('button', { type: 'button', class: style }, label); element.addEventListener('click', () => { box.hidden = true; action(); }); return element; };
+    box.replaceChildren(h('h2', { id: 'unfinished-title' }, 'You have an unfinished workout'),
+      h('p', {}, `“${run.title}” from ${day}, with ${setsLabel(run)} logged.`),
+      h('div', { class: 'coach-actions' },
+        button('Save what I did', () => { activeRun = run; finishWorkout({ finishedAt: run.activeAt }); }),
+        button('Keep going', () => resumeWorkout(run), 'ghost'),
+        button('Delete it', () => { clearWorkoutRun(); toast('Unfinished workout deleted.', { actionLabel: 'Undo', duration: 6000, onAction: () => { saveWorkoutRun(run, run.activeAt); askAboutUnfinished(run); } }); }, 'ghost')));
+    box.hidden = false;
   }
 
   function renderWarmUp(stage) {
     const begin = h('button', { type: 'button' }, 'Start 2-minute timer');
     const skip = h('button', { type: 'button', class: 'ghost' }, 'Skip warm-up');
-    const done = () => { window.clearInterval(restTimer); restTimer = null; activeRun.warmUp = false; renderSessionStage(); };
+    const done = () => { window.clearInterval(restTimer); restTimer = null; activeRun.warmUp = false; keepRun(); renderSessionStage(); };
     skip.addEventListener('click', done);
     begin.addEventListener('click', () => {
       const time = h('div', { class: 'time', role: 'timer', 'aria-live': 'off' }, '02:00');
@@ -467,6 +529,7 @@ export function initWorkouts() {
         const weightValue = fromDisplayWeight(weight.value);
         if (repsValue < 1 || !Number.isFinite(weightValue) || weightValue < 0) return;
         entry.sets.push({ reps: repsValue, weight: weightValue, unit: entry.unit || 'reps', completedAt: Date.now() });
+        keepRun();
         // Remember it on the routine too, so the next workout (and the routine editor) starts here.
         if (weightValue !== entry.weight) {
           entry.weight = weightValue;
@@ -485,7 +548,7 @@ export function initWorkouts() {
       const next = h('button', { type: 'button' }, activeRun.index === activeRun.exercises.length - 1 ? 'Finish workout' : 'Next exercise');
       next.addEventListener('click', () => {
         if (activeRun.index === activeRun.exercises.length - 1) finishWorkout();
-        else { activeRun.index += 1; renderSessionStage(); }
+        else { activeRun.index += 1; keepRun(); renderSessionStage(); }
       });
       stage.append(h('p', { class: 'field-note' }, 'All planned sets are logged for this exercise.'), next);
     }
@@ -494,15 +557,17 @@ export function initWorkouts() {
   function startRest(seconds, { next = null } = {}) {
     window.clearInterval(restTimer);
     const stage = $('#session-stage');
-    if (!seconds) { if (next) activeRun.index += 1; renderSessionStage(); return; }
+    if (!seconds) { if (next) activeRun.index += 1; keepRun(); renderSessionStage(); return; }
     let time = h('div', { class: 'time', role: 'timer', 'aria-live': 'polite' }, formatClock(seconds));
     const skip = h('button', { type: 'button', class: 'ghost', 'data-skip-rest': '' }, next ? 'Start next exercise' : 'Skip rest');
-    const stopRest = () => { window.clearInterval(restTimer); restTimer = null; playRestCue(); if (next) activeRun.index += 1; renderSessionStage(); };
+    const stopRest = () => { window.clearInterval(restTimer); restTimer = null; playRestCue(); if (next) activeRun.index += 1; activeRun.rest = null; keepRun(); renderSessionStage(); };
     skip.addEventListener('click', stopRest);
     const nextName = next ? next.name || library.find(item => item.id === next.id)?.name || next.id : '';
     stage.replaceChildren(h('h3', {}, next ? 'Rest before the next exercise' : 'Rest between sets'), time,
       h('p', { 'data-rest-next': '' }, next ? `Up next: ${nextName}.` : 'Take a comfortable recovery break.'), skip);
     restEndsAt = Date.now() + seconds * 1000;
+    activeRun.rest = { endsAt: restEndsAt, next: Boolean(next) };
+    keepRun();
     restTimer = window.setInterval(() => {
       const left = Math.max(0, Math.ceil((restEndsAt - Date.now()) / 1000));
       time.textContent = formatClock(left);
@@ -530,21 +595,23 @@ export function initWorkouts() {
     } catch { /* Sound is optional and may be blocked by the browser. */ }
   }
 
-  async function cancelWorkout(held = false) {
+  /** Ending early keeps what you did: any sets you logged are saved like a finished workout. */
+  function endWorkout() {
     if (!activeRun) return;
-    if (!held && !(await confirmDialog({ title: 'End this workout?', message: 'Unfinished session sets will not be saved.', confirmLabel: 'End workout', danger: true }))) return;
+    if (setsLogged(activeRun)) { finishWorkout(); return; }
     window.clearInterval(restTimer);
     restTimer = null;
     activeRun = null;
+    clearWorkoutRun();
     $('#active-workout').hidden = true;
     stopMusic($('#active-workout'));
     toast('Workout ended.');
   }
 
-  function finishWorkout() {
+  function finishWorkout({ finishedAt = Date.now() } = {}) {
     if (!activeRun) return;
     window.clearInterval(restTimer);
-    const finishedAt = Date.now();
+    restTimer = null;
     const exerciseEntries = activeRun.exercises.filter(item => item.sets.length).map(item => ({ id: item.id, name: item.name || library.find(exercise => exercise.id === item.id)?.name || item.id, muscle: library.find(exercise => exercise.id === item.id)?.muscle || 'Other', unit: item.unit || 'reps', sets: item.sets }));
     const volume = exerciseEntries.reduce((sum, exercise) => sum + exercise.sets.reduce((subtotal, set) => subtotal + set.reps * set.weight, 0), 0);
     const prs = exerciseEntries.filter(exercise => {
@@ -552,27 +619,51 @@ export function initWorkouts() {
       const current = bestSet(exercise.sets);
       return current && (!previous || compareScores(current.score, previous.score) > 0);
     }).map(exercise => `${exercise.name} (${describeBest(bestSet(exercise.sets).set)})`);
-    const session = { id: activeRun.id, routineId: activeRun.routineId, title: activeRun.title, date: getDayKey(new Date(activeRun.startedAt)), startedAt: activeRun.startedAt, finishedAt, durationSeconds: Math.max(1, Math.round((finishedAt - activeRun.startedAt) / 1000)), volume, prs, exercises: exerciseEntries };
+    const planned = activeRun.exercises.reduce((count, item) => count + Math.max(item.plannedSets, item.sets.length), 0);
+    const done = setsLogged(activeRun);
+    const session = { id: activeRun.id, routineId: activeRun.routineId, title: activeRun.title, date: getDayKey(new Date(activeRun.startedAt)), startedAt: activeRun.startedAt, finishedAt, durationSeconds: trainingSeconds(activeRun, finishedAt), volume, prs, exercises: exerciseEntries };
     update(state => {
       state.workoutSessions.unshift(session);
       state.workoutLogs.unshift({ id: session.id, title: session.title, minutes: Math.max(1, Math.round(session.durationSeconds / 60)), date: session.date });
       state.firstWeek.workoutLogged = true;
     });
     activeRun = null;
+    clearWorkoutRun();
     $('#active-workout').hidden = true;
     stopMusic($('#active-workout'));
-    renderSummary(session);
     renderHistory();
     renderPosts();
-    announceWorkout('Workout complete.', session.date);
+    const habit = announceWorkout(done < planned ? 'Workout saved.' : 'Workout complete.', session.date);
+    renderSummary(session, { done, planned, habit });
   }
 
-  function renderSummary(session) {
+  function deleteSession(session, habit) {
+    const { workoutSessions, workoutLogs } = getState();
+    const log = workoutLogs.find(item => item.id === session.id);
+    update(state => {
+      state.workoutSessions = workoutSessions.filter(item => item.id !== session.id);
+      state.workoutLogs = workoutLogs.filter(item => item.id !== session.id);
+    });
+    if (habit) clearHabitLog(habit.id, session.date);
+    $('#session-summary').hidden = true;
+    renderHistory();
+    renderPosts();
+    toast('Workout deleted.', { actionLabel: 'Undo', duration: 6000, onAction: () => {
+      update(state => { state.workoutSessions.unshift(session); if (log) state.workoutLogs.unshift(log); });
+      if (habit) completeWorkoutHabit(session.date);
+      renderHistory();
+      renderPosts();
+    } });
+  }
+
+  function renderSummary(session, { done, planned, habit }) {
     const summary = $('#session-summary');
     summary.hidden = false;
     summary.className = 'workout-section session-summary';
-    summary.replaceChildren(h('h2', {}, 'Workout complete'), h('p', { 'data-workout-time': '' }, `${exactTime(session.durationSeconds)} · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'} · ${session.volume ? `${formatVolume(session.volume)} total volume` : `${totalReps(session)} total reps (bodyweight)`}`), h('p', {}, session.prs.length ? `New personal best: ${session.prs.join(', ')}` : 'No new best set today. Consistency counts.'), h('button', { type: 'button', class: 'ghost' }, 'Dismiss'));
-    summary.querySelector('button').addEventListener('click', () => { summary.hidden = true; });
+    const early = done < planned;
+    summary.replaceChildren(h('h2', {}, early ? 'Workout saved' : 'Workout complete'), early ? h('p', {}, `You did ${done} of ${planned} sets.`) : '', h('p', { 'data-workout-time': '' }, `${exactTime(session.durationSeconds)} · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'} · ${session.volume ? `${formatVolume(session.volume)} total volume` : `${totalReps(session)} total reps (bodyweight)`}`), h('p', {}, session.prs.length ? `New personal best: ${session.prs.join(', ')}` : 'No new best set today. Consistency counts.'), h('div', { class: 'coach-actions' }, h('button', { type: 'button', class: 'ghost', 'data-close-summary': '' }, 'Dismiss'), h('button', { type: 'button', class: 'ghost', 'data-delete-session': '' }, 'Delete this workout')));
+    summary.querySelector('[data-close-summary]').addEventListener('click', () => { summary.hidden = true; });
+    summary.querySelector('[data-delete-session]').addEventListener('click', () => deleteSession(session, habit));
     summary.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 

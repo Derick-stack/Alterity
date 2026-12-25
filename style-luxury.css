@@ -2351,3 +2351,13 @@ html.reveal-on .reveal.reveal-scale.is-in{transform:none}
 .guide-day.is-pinned [data-pin-step].is-current{opacity:1;border-color:color-mix(in srgb,var(--gold2) 55%,var(--line))}
 [data-motion=reduce] .guide-day.is-pinned [data-pin-step]{opacity:1}
 @media(prefers-reduced-motion:reduce){.guide-day.is-pinned [data-pin-step]{opacity:1}}
+/* ---- Still going: the focus timer or a workout, shown above the bottom bar on other pages ---- */
+.run-pills{position:fixed;z-index:39;left:max(1rem,env(safe-area-inset-left,0px));bottom:calc(5.9rem + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:.4rem;max-width:calc(100vw - 6.5rem);pointer-events:none}
+@media(min-width:701px){.run-pills{bottom:1.5rem}}
+.run-pill{pointer-events:auto;display:inline-flex;align-items:center;gap:.45rem;min-height:44px;padding:.35rem .9rem .35rem .7rem;border:1px solid color-mix(in srgb,var(--gold) 55%,transparent);border-radius:999px;background:var(--bg1);color:var(--text);font-weight:600;font-size:.92rem;text-decoration:none;box-shadow:var(--shadow)}
+.run-pill svg{width:1.15rem;height:1.15rem;color:var(--gold2);flex:none}
+.run-pill b{color:var(--gold2);font-variant-numeric:tabular-nums}
+.run-pill span{color:var(--muted);font-weight:500}
+body.focus-mode-on .run-pills,html.touring .run-pills,html.drawer-open .run-pills,.first-visit .run-pills{display:none}
+.unfinished-workout{margin-bottom:1.5rem;border-color:var(--gold)}
+#active-workout{margin-top:1.25rem}
