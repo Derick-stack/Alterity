@@ -3,6 +3,7 @@
 // - Study tools (flashcards, practice tests, note clean-up): Gemini (GEMINI_API_KEY) if set,
 //   otherwise Groq, otherwise Claude.
 // - Workout plans (height, weight, age): Groq, otherwise Claude. Never Gemini.
+// - Photos sent from the coach chat (kind "photo"): a Groq vision model (GROQ_VISION_MODEL), otherwise Claude. Never Gemini.
 // Coach chats can hold prayers and health details, so they never go to Gemini's free tier, which
 // Google may use to improve its products. Optional GROQ_MODEL / GEMINI_MODEL override the models.
 import Anthropic from 'npm:@anthropic-ai/sdk';
@@ -533,6 +534,26 @@ const EXTRACT_TASKS: Record<string, string> = {
   notes: 'Transcribe the study material in this file (class notes, a study guide or a past test) into clean plain-text notes. Keep every fact, term, formula, question and answer choice. For a test, keep each question with its choices, and the correct answer only if the file marks it. Use simple Markdown: ## headings, - bullets, and "Term: meaning" lines for definitions. Never add facts that are not in the file. If part is unreadable, write [unreadable]. Give a short title.',
   work: 'Transcribe the student\'s handwritten work in this photo exactly as written, one step per line, top to bottom. Do NOT fix, finish or comment on mistakes: the student\'s own errors must stay exactly as they are. Write math simply, like x^2, sqrt(x), 3/4, ->. If a part is unreadable, write [unreadable]. Title: the problem, if it is written on the page, otherwise empty.'
 };
+// Everyday photos sent from the coach chat (a flyer, a schedule, a menu, a pill bottle): never Gemini, because coach
+// chats and health details stay off it. Groq's vision models read them first, then Claude.
+EXTRACT_TASKS.photo = 'Type up the words in this photo (a flyer, schedule, syllabus, assignment sheet, whiteboard, menu, label or screenshot) as plain text, keeping dates, times and names exactly. If it has few or no words, describe what it shows in one or two plain sentences. Never guess names, addresses or other private details that are not written in it. Put a short label for the photo in title.';
+// GROQ_VISION_MODEL first; Groq changes which models take images, so a few are tried in turn.
+const visionModels = () => [...new Set([Deno.env.get('GROQ_VISION_MODEL') || '', 'meta-llama/llama-4-scout-17b-16e-instruct', 'meta-llama/llama-4-maverick-17b-128e-instruct', 'qwen/qwen3.6-27b'].filter(Boolean))];
+async function readPhotoWithGroq(system: string, mime: string, data: string) {
+  let last: unknown = new ProviderError(404);
+  for (const model of visionModels()) {
+    const response = await fetch(GROQ_URL, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${Deno.env.get('GROQ_API_KEY')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, max_tokens: 2000, temperature: 0.1, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system + EXTRACT_SHAPE }, { role: 'user', content: [{ type: 'text', text: 'Read this photo.' }, { type: 'image_url', image_url: { url: `data:${mime};base64,${data}` } }] }] }),
+      signal: AbortSignal.timeout(30_000)
+    });
+    if (response.ok) return String((await response.json())?.choices?.[0]?.message?.content || '').trim();
+    last = new ProviderError(response.status);
+    if (!MODEL_GONE.includes(response.status)) throw last;
+  }
+  throw last;
+}
 const EXTRACT_SCHEMA = { type: 'object', properties: { title: { type: 'string' }, text: { type: 'string' } }, required: ['title', 'text'], additionalProperties: false };
 const EXTRACT_SHAPE = '\nReply with JSON only, exactly in this shape: {"title":"","text":""}';
 
@@ -567,9 +588,12 @@ async function extractFile(body: Record<string, unknown>, headers: Record<string
   if (!EXTRACT_TASKS[kind] || !EXTRACT_TYPES.includes(mime) || !data || !/^[A-Za-z0-9+/]+=*$/.test(data)) return Response.json({ error: 'A PDF or image file is required.' }, { status: 400, headers });
   if (data.length * 0.75 > EXTRACT_MAX_BYTES) return Response.json({ error: 'File too large.' }, { status: 413, headers });
   // HEIC photos (iPhone) are read by Gemini only.
-  const system = `You read study files for a high-school student. Output plain text only inside each field.\nTask: ${EXTRACT_TASKS[kind]}`;
+  const system = `${kind === 'photo' ? 'You read a photo someone shared in a chat.' : 'You read study files for a high-school student.'} Output plain text only inside each field.\nTask: ${EXTRACT_TASKS[kind]}`;
   const attempts: Array<() => Promise<string>> = [];
-  if (Deno.env.get('GEMINI_API_KEY')) attempts.push(() => readFileWithGemini(system + EXTRACT_SHAPE, mime, data));
+  if (kind === 'photo') {
+    if (!mime.startsWith('image/') || mime.startsWith('image/hei')) return Response.json({ error: 'Use a JPG, PNG or WebP photo.' }, { status: 400, headers });
+    if (Deno.env.get('GROQ_API_KEY')) attempts.push(() => readPhotoWithGroq(system, mime, data));
+  } else if (Deno.env.get('GEMINI_API_KEY')) attempts.push(() => readFileWithGemini(system + EXTRACT_SHAPE, mime, data));
   if (Deno.env.get('ANTHROPIC_API_KEY') && !mime.startsWith('image/hei')) attempts.push(() => readFileWithClaude(system, mime, data));
   if (!attempts.length) return failure(500, 'Reading files', headers);
   let status = 502;

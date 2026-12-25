@@ -113,6 +113,7 @@ Meridian's AI replies and "Improve with AI" flashcards both run in the `nadir-co
 | `GEMINI_API_KEY` | Flashcards only | Free at aistudio.google.com. Free-tier content may be used by Google to improve its products, so coach chats never go here, and the app asks before sending a note. |
 | `ANTHROPIC_API_KEY` | Optional paid fallback | Used for chat only when there's no Groq key. |
 | `GROQ_MODEL`, `GEMINI_MODEL` | Optional | Defaults `llama-3.3-70b-versatile` and `gemini-flash-latest`. If replies fail with a model error, set these to a current model from each service's models page. |
+| `GROQ_VISION_MODEL` | Optional | The Groq model that reads photos sent in the coach chat. If photos fail, set it to a model that Groq’s vision docs (console.groq.com/docs/vision) list as taking images. Without a working one, photos go to Claude if `ANTHROPIC_API_KEY` is set. Never Gemini. |
 
 After setting secrets, redeploy: `npx --yes supabase functions deploy nadir-coach`. When a daily free limit runs out, chat falls back to the built-in coach and flashcards to automatic cards, so nothing breaks.
 

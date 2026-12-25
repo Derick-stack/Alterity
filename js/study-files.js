@@ -21,8 +21,9 @@ function dataUrl(blob) {
 }
 
 // Big phone photos are shrunk (longest side 2000 px, JPEG) so they upload fast and fit the limit.
-async function shrink(file) {
-  if (!file.type.startsWith('image/') || file.size < 1_500_000 || /hei[cf]/.test(file.type)) return file;
+async function shrink(file, always = false) {
+  // always: chat photos are turned into a JPEG even when small (iPhone HEIC included, where the browser can open it).
+  if (!file.type.startsWith('image/') || (!always && (file.size < 1_500_000 || /hei[cf]/.test(file.type)))) return file;
   try {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
@@ -31,7 +32,7 @@ async function shrink(file) {
     canvas.height = Math.round(bitmap.height * scale);
     canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
-    return blob && blob.size < file.size ? new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }) : file;
+    return blob && (blob.size < file.size || (always && /hei[cf]/.test(file.type))) ? new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }) : file;
   } catch {
     return file;
   }
@@ -48,7 +49,7 @@ export async function readStudyFile(file, kind = 'notes') {
     const text = (await file.text()).replace(/\r\n?/g, '\n').trim().slice(0, 20000);
     return text ? { title: titleFrom(file.name), text } : { error: 'That file is empty.' };
   }
-  const ready = await shrink(file);
+  const ready = await shrink(file, kind === 'photo');
   if (!AI_TYPES.includes(ready.type)) return { error: 'Use a PDF, a photo (JPG, PNG, HEIC) or a text file.' };
   if (ready.size > MAX_FILE_BYTES) return { error: aiError('too-big') };
   const data = (await dataUrl(ready)).split(',')[1] || '';

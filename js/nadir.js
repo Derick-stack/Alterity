@@ -843,7 +843,8 @@ export function mountNadir(root) {
   const defaultPlaceholder = input.placeholder;
   const defaultLength = input.maxLength;
   const tutorToggle = $('[data-tutor-toggle]', root);
-  // Tutor mode: 📷 types up a photo of handwritten work (or a worksheet) into the message box.
+  // 📷 types up a photo into the message box for you to check before sending: in Tutor mode your handwritten work
+  // (or a worksheet); otherwise a flyer, schedule, menu or label (read by Groq or Claude, never Gemini).
   const photoInput = h('input', { type: 'file', accept: 'image/*,application/pdf', capture: 'environment', class: 'sr', tabindex: '-1', 'aria-hidden': 'true', 'aria-label': 'Choose a photo' });
   const photo = h('button', { type: 'button', class: 'ghost nadir-photo', 'data-chat-photo': '', 'aria-label': 'Type up a photo of my work', title: 'Photo of my work', hidden: '' }, '📷');
   photo.addEventListener('click', () => photoInput.click());
@@ -854,11 +855,13 @@ export function mountNadir(root) {
     photo.disabled = true;
     photo.textContent = '…';
     const { readStudyFile } = await import('./study-files.js');
-    const result = await readStudyFile(file, 'work');
+    const tutor = tutorChatOn();
+    const result = await readStudyFile(file, tutor ? 'work' : 'photo');
     photo.disabled = false;
     photo.textContent = '📷';
     if (result.error) { toast(result.error); return; }
-    input.value = `${input.value ? `${input.value}\n` : ''}${result.title ? `Problem: ${result.title}\n` : ''}My work:\n${result.text}`.slice(0, input.maxLength);
+    input.value = tutor ? `${input.value ? `${input.value}\n` : ''}${result.title ? `Problem: ${result.title}\n` : ''}My work:\n${result.text}`.slice(0, input.maxLength)
+      : `${input.value ? `${input.value}\n` : 'What should I do with this?\n'}From my photo${result.title ? ` (${result.title})` : ''}:\n${result.text}`.slice(0, input.maxLength);
     input.dispatchEvent(new Event('input'));
     input.focus();
     toast('Typed from your photo. Check it, then send.', { duration: 5000 });
@@ -897,7 +900,10 @@ export function mountNadir(root) {
     }));
     input.placeholder = tutor ? TUTOR_PLACEHOLDER : defaultPlaceholder;
     input.maxLength = defaultLength;
-    photo.hidden = !tutor;
+    photo.hidden = !tutor && aiLocked();
+    photo.setAttribute('aria-label', tutor ? 'Type up a photo of my work' : 'Type up a photo (a flyer, schedule or label)');
+    photo.title = tutor ? 'Photo of my work' : 'Photo: Meridian types up what it says';
+    photoInput.accept = tutor ? 'image/*,application/pdf' : 'image/*';
     tutorToggle?.setAttribute('aria-pressed', String(tutor));
     root.classList.toggle('nadir-tutor', tutor);
   };
