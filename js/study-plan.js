@@ -149,15 +149,31 @@ export function readWhen(text, now = new Date()) {
   let bare = false;
   let hourOnly = false;
   let until = '';
+  let interval = 1;
+  // "Every other Tuesday", "every 3 weeks"
+  const gap = rest.match(/\bevery\s+(?:(other|second)|(two|three|four|\d{1,2})(?=\s+(?:days|weeks|months|years)\b))/i);
+  if (gap) { interval = gap[1] ? 2 : { two: 2, three: 3, four: 4 }[gap[2].toLowerCase()] || Number(gap[2]) || 1; rest = rest.replace(gap[0], 'every').replace(/\bevery\s+(day|week|month|year)s\b/i, 'every $1'); }
 
-  let match = take(new RegExp(`\\bevery\\s+(${dayPattern}(?:\\s*(?:,|and|&)\\s*${dayPattern})*)(?:\\s+(?:morning|afternoon|evening|night)s?)?\\b`, 'i')) || take(pluralDays) || take(dayList);
+  let match = take(new RegExp(`\\bevery\\s+(${dayPattern}(?:\\s*(?:,|and|&)\\s*${dayPattern})*)(?:\\s+(?:morning|afternoon|evening|night)s?)?\\b`, 'i')) || take(pluralDays);
+  // "School Monday to Friday" is every weekday, not one week.
+  if (!match && take(/\b(?:on\s+)?mon(?:day)?s?\s*(?:-|–|to|through|thru)\s*fri(?:day)?s?\b/i)) { repeat = 'weekly'; days = ['MO', 'TU', 'WE', 'TH', 'FR']; }
+  else if (!match && (match = rest.match(dayList))) {
+    const named = [...match[1].matchAll(new RegExp(dayPattern, 'gi'))].map(item => dayIndex(item[0]));
+    // A trip or tournament on Friday and Saturday lasts two days; practice on those days is every week.
+    if (named.length === 2 && (named[1] - named[0] + 7) % 7 === 1 && /\b(?:trip|tournament|retreat|conference|convention|festival|camp|visit|vacation|meet)\b/i.test(rest)) { rest = rest.replace(match[0], ` ${match[1].replace(/\s*[,/&]\s*|\s+and\s+|\s+/i, ' to ')} `); match = null; }
+    else rest = rest.replace(match[0], ' ');
+  }
   if (match) {
     days = [...match[1].matchAll(new RegExp(dayPattern, 'gi'))].map(item => CODES[dayIndex(item[0])]);
     repeat = 'weekly';
-  } else if (take(/\b(?:every\s+(?:week|school)\s*days?|(?:on\s+)?(?:week|school)\s*days)\b/i)) { repeat = 'weekly'; days = ['MO', 'TU', 'WE', 'TH', 'FR']; }
+  } else if (repeat === 'none' && take(/\b(?:every\s+(?:week|school)\s*days?|(?:on\s+)?(?:week|school)\s*days)\b/i)) { repeat = 'weekly'; days = ['MO', 'TU', 'WE', 'TH', 'FR']; }
   else if (take(/\bevery\s+weekend\b/i)) { repeat = 'weekly'; days = ['SA', 'SU']; }
   else if (take(/\b(every\s*day|daily)\b/i) || /\bevery\s+(?:morning|afternoon|evening|night)\b/i.test(rest)) repeat = 'daily';
-  else if (take(/\b(every\s*week|weekly)\b/i)) repeat = 'weekly';
+  else if (take(/\b(every\s*week|weekly)\b/i)) {
+    repeat = 'weekly';
+    const which = interval > 1 ? take(new RegExp(`\\b(?:on\\s+)?${dayPattern}s?\\b`, 'i')) : null; // "every 3 weeks on Friday"
+    if (which) days = [CODES[dayIndex(which[1])]];
+  }
   else if (take(/\b(?:(?:every|each)\s+month|monthly)\b/i)) repeat = 'monthly';
   else if (take(/\b(?:(?:every|each)\s+year|yearly|annually)\b/i)) repeat = 'yearly';
 
@@ -259,14 +275,14 @@ export function readWhen(text, now = new Date()) {
     const ahead = Math.min(...days.map(code => (CODES.indexOf(code) - today.getDay() + 7) % 7));
     date = addDays(today, ahead);
   }
-  return { date, time, endTime, repeat, days, until, rest };
+  return { date, time, endTime, repeat, days, until, interval, rest };
 }
 
 export function parseQuickAdd(text, now = new Date()) {
   if (!String(text || '').trim()) return null;
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const when = readWhen(text, now);
-  const { time, endTime, repeat, until, rest } = when;
+  const { time, endTime, repeat, until, interval, rest } = when;
   let { date, days } = when;
   if (repeat === 'weekly' && !days.length) days = [CODES[(date || today).getDay()]];
   date ||= today;
@@ -280,5 +296,5 @@ export function parseQuickAdd(text, now = new Date()) {
     : /\b(church|pray|prayer|bible|worship|youth group|service|small group)\b/.test(lower) ? 'faith'
     : /\b(study|homework|revise|review|read)\b/.test(lower) ? 'focus' : 'custom';
   const minutes = endTime && time ? Math.max(15, toMinutes(endTime) - toMinutes(time)) : 0;
-  return { title: title.charAt(0).toUpperCase() + title.slice(1), date: dateKey(date), time, minutes, type, repeat, days, until, exam, weight: exam ? guessWeight(lower) : '' };
+  return { title: title.charAt(0).toUpperCase() + title.slice(1), date: dateKey(date), time, minutes, type, repeat, days, until, ...(interval > 1 ? { interval } : {}), exam, weight: exam ? guessWeight(lower) : '' };
 }

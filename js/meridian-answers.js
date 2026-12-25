@@ -66,12 +66,14 @@ function agenda(said, now, state) {
   if (free && !week) return null; // free when?
   if (!week && !/\b(?:calendar|schedule|agenda|coming up|next|planned|events?|how busy|going on)\b/i.test(said)) return null;
   const nextWeek = /\bnext week\b/i.test(said);
-  const from = nextWeek ? addDays(startOfWeek(today), 7) : /weekend/i.test(said) ? addDays(today, (6 - today.getDay() + 7) % 7) : today;
-  const span = /weekend/i.test(said) ? 2 : 7;
+  // This weekend is what's left of it on a Sunday; next weekend is the one after.
+  const weekend = /weekend/i.test(said); const nextWeekend = /\bnext weekend\b/i.test(said); const sunday = today.getDay() === 0;
+  const from = nextWeek ? addDays(startOfWeek(today), 7) : weekend ? addDays(today, sunday ? (nextWeekend ? 6 : 0) : 6 - today.getDay() + (nextWeekend ? 7 : 0)) : today;
+  const span = weekend ? (sunday && !nextWeekend ? 1 : 2) : 7;
   const days = Array.from({ length: span }, (_, ahead) => addDays(from, ahead)).map(date => ({ date, lines: dayPlan(state, date).events })).filter(day => day.lines.length);
   if (days.length) return show(`${nextWeek ? 'Next week:\n' : week ? '' : 'Coming up:\n'}${days.flatMap(({ date, lines }) => lines.map(line => `• ${date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: ${line}`)).join('\n')}`, CALENDAR);
-  const later = state.calendarEvents.filter(event => event.date > dateKey(addDays(from, span - 1))).sort((a, b) => a.date.localeCompare(b.date))[0];
-  return show(`Nothing on your calendar ${span === 2 ? `${/\bnext\b/i.test(said) ? 'next' : 'this'} weekend` : `${nextWeek ? 'next week' : 'in the next 7 days'}`}.${later ? ` Next up: ${later.title}, ${nice(later.date, later.time)}.` : ' Try “Chem test Friday at 8”.'}`, CALENDAR);
+  const later = state.calendarEvents.map(event => ({ ...event, date: nextDay(event, now) })).filter(event => event.date > dateKey(addDays(from, span - 1))).sort((a, b) => a.date.localeCompare(b.date))[0];
+  return show(`Nothing on your calendar ${weekend ? `${nextWeekend ? 'next' : 'this'} weekend` : `${nextWeek ? 'next week' : 'in the next 7 days'}`}.${later ? ` Next up: ${later.title}, ${nice(later.date, later.time)}.` : ' Try “Chem test Friday at 8”.'}`, CALENDAR);
 }
 // What's due: tests, homework and other deadlines on the calendar, and goals with a date.
 const DUE = /\b(?:due|homework|hw|assignments?|tests?|quiz(?:zes)?|exams?|finals?|midterms?|essay|paper|project|report|presentation|deadlines?)\b/i;
@@ -160,7 +162,7 @@ function reminders(said, now, state) {
   if (!/^(?:what|which|show|list|see|do i have|any|my)\b.*\breminders?\b/i.test(said) || /\b(?:turn|set|change|how|settings?|time)\b/i.test(said) || said.split(' ').length > 8) return null;
   const today = dateKey(now);
   const list = state.calendarEvents.filter(event => event.reminder).map(event => ({ event, day: nextDay(event, now) })).filter(({ day }) => day >= today).sort((a, b) => `${a.day}${a.event.time}`.localeCompare(`${b.day}${b.event.time}`)).slice(0, 8)
-    .map(({ event, day }) => `• ${howOften(event.recurrence?.frequency, event.recurrence?.days, event.date) || dayText(day, now)}, ${clock(event.time || '09:00')}: ${event.title}`);
+    .map(({ event, day }) => `• ${howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval) || dayText(day, now)}, ${clock(event.time || '09:00')}: ${event.title}`);
   if (state.reminders?.enabled) list.push(`• every day, ${clock(state.reminders.time || '18:00')}: your Daily Three`);
   return show(list.length ? `Your reminders:\n${list.join('\n')}` : 'No reminders set. Try “Remind me to call mom tonight at 8”.', link);
 }
@@ -172,7 +174,7 @@ function whenIs(said, now, state) {
   const event = findEvent(wanted, state, now);
   if (event) {
     const day = nextDay(event, now);
-    const often = howOften(event.recurrence.frequency, event.recurrence.days, event.date);
+    const often = howOften(event.recurrence.frequency, event.recurrence.days, event.date, event.recurrence.interval);
     return show(`“${event.title}” is ${nice(day, event.time)}, ${away(day, now)}.${often ? ` It’s ${often}.` : ''}`, CALENDAR);
   }
   const exam = Object.entries(state.studyExams).filter(([, day]) => day >= dateKey(now)).find(([name]) => wanted.toLowerCase().includes(name.toLowerCase()));
@@ -201,7 +203,7 @@ function plainEvent(said, now) {
   const mine = have.exec(text)?.[0];
   if (mine && /\b(?:have|got|'ve|there)\b/i.test(mine)) text = text.slice(mine.length);
   text = text.replace(/^let'?s\s+/i, '').replace(/^(?:a|an|my|our|the)\s+/i, '');
-  const both = ring || /^(?:anything|any|something|nothing|what|when|where|who|why|how|which|is|are|do|does|can|tell|show|explain|write|teach|make|give|read|help)\b/i.test(text) ? null : severalEvents(text, now);
+  const both = /^(?:anything|any|something|nothing|what|when|where|who|why|how|which|is|are|do|does|can|tell|show|explain|write|teach|make|give|read|help)\b/i.test(text) ? null : severalEvents(text, now, { ring });
   if (both) return both;
   if (!/^no (?:school|class|practice|work)\b/i.test(text) && /^(?:anything|any|something|nothing|what|when|where|who|why|how|which|is|are|am|do|does|can|will|may|tell|show me|give|explain|write|make|teach|quiz me|talk|pray|play|start|open|go|remind|move|delete|cancel|remove|i|you|he|she|they|it|we|please|thanks?|yes|no|to|sign|log|stop|skip|call(?! of\b)|note|search|find|solve)\b/i.test(text)) return null;
   const when = readWhen(text, now);

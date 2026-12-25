@@ -3,6 +3,7 @@ import { $, $$, confirmDialog, h, saved, toast } from '../ui.js';
 import { askToNotify } from '../reminders.js';
 import { addToPhoneCalendar } from '../phone-calendar.js';
 import { addDays, dateKey, dayCodes, fromKey, googleCalendarUrl, occursOn, parseICS, routinesForDate, serializeICS, startOfWeek } from '../calendar-utils.js';
+import { howOften } from '../commands.js';
 import { ensureEventPush } from '../push.js';
 import { saveQuickEvent } from '../quick-event.js';
 import { STUDY_TIMES, WEIGHTS, guessWeight, parseQuickAdd, planStudy } from '../study-plan.js';
@@ -340,9 +341,12 @@ export function initCalendar() {
       if (reminder.checked) await askToNotify();
       const repeat = recurrence.value;
       const weeklyDays = repeat === 'custom' ? selectedDays : repeat === 'weekly' ? [dayCodes[fromKey(date.value).getDay()]] : [];
+      const frequency = repeat === 'custom' ? 'weekly' : repeat;
+      // "Every other week", said to Meridian, stays that way when the event is edited here.
+      const interval = existing?.recurrence?.frequency === frequency ? existing.recurrence.interval || 1 : 1;
       const savedEvent = {
         title: title.value.trim(), date: date.value, time: time.value, type: type.value,
-        recurrence: { frequency: repeat === 'custom' ? 'weekly' : repeat, interval: 1, days: weeklyDays, until: until.value },
+        recurrence: { frequency, interval, days: weeklyDays, until: until.value },
         reminder: reminder.checked, remindedFor: ''
       };
       if (existing) updateCalendarEvent(existing.id, savedEvent);
@@ -418,7 +422,7 @@ export function initCalendar() {
       const parsed = parseQuickAdd(input.value);
       if (!parsed) { preview.textContent = ''; return null; }
       const when = fromKey(parsed.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-      const repeat = ['daily', 'monthly', 'yearly'].includes(parsed.repeat) ? ` · every ${{ daily: 'day', monthly: 'month', yearly: 'year' }[parsed.repeat]}` : parsed.repeat === 'weekly' ? ` · every ${parsed.days.map(code => dayNames[dayCodes.indexOf(code)].slice(0, 3)).join(', ')}` : '';
+      const repeat = parsed.interval > 1 ? ` · ${howOften(parsed.repeat, parsed.days, parsed.date, parsed.interval)}` : ['daily', 'monthly', 'yearly'].includes(parsed.repeat) ? ` · every ${{ daily: 'day', monthly: 'month', yearly: 'year' }[parsed.repeat]}` : parsed.repeat === 'weekly' ? ` · every ${parsed.days.map(code => dayNames[dayCodes.indexOf(code)].slice(0, 3)).join(', ')}` : '';
       const last = parsed.until ? ` until ${fromKey(parsed.until).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : '';
       const extra = parsed.exam ? ` · plans ${WEIGHTS[parsed.weight].offsets.length} study sessions` : '';
       preview.textContent = `${parsed.title} · ${when}${parsed.time ? ` · ${formatTime(parsed.time)}${parsed.minutes ? ` for ${parsed.minutes} min` : ''}` : ''}${repeat}${last} · ${typeLabel(parsed.type)}${extra}`;

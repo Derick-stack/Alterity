@@ -47,7 +47,12 @@ export function parseTime(text, now = new Date()) {
 // ---------- Events, one-time or repeating ----------
 export const clock = time => new Date(`2000-01-01T${time}`).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 /** "every day", "every weekday", "every Tuesday and Thursday", "every year on May 3", or '' for something that happens once. */
-export function howOften(repeat, days = [], date = '') {
+export function howOften(repeat, days = [], date = '', interval = 1) {
+  if (interval > 1 && repeat && repeat !== 'none') {
+    const unit = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }[repeat];
+    const on = repeat === 'weekly' ? howOften('weekly', days, date).replace(/^every /, '') : '';
+    return interval === 2 ? `every other ${on || unit}` : `every ${interval} ${unit}s${on ? ` on ${on}` : ''}`;
+  }
   if (repeat === 'daily') return 'every day';
   if (repeat === 'monthly') { const day = fromKey(date).getDate(); return `every month on the ${day}${[, 'st', 'nd', 'rd'][day % 100 > 10 && day % 100 < 14 ? 0 : day % 10] || 'th'}`; }
   if (repeat === 'yearly') return `every year on ${fromKey(date).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}`;
@@ -63,12 +68,12 @@ export function nextDay(event, now = new Date()) {
   if (event.recurrence?.frequency && event.recurrence.frequency !== 'none') for (let ahead = 0; ahead < 400; ahead += 1) { const day = addDays(today, ahead); if (occursOn(event, day)) return dateKey(day); }
   return event.date;
 }
-const whenOf = (event, now) => { const often = howOften(event.recurrence?.frequency, event.recurrence?.days, event.date); return often ? `${often}${event.time ? ` at ${clock(event.time)}` : ''}` : `on ${nice(event.date, event.time)}`; };
+const whenOf = (event, now) => { const often = howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval); return often ? `${often}${event.time ? ` at ${clock(event.time)}` : ''}` : `on ${nice(event.date, event.time)}`; };
 /** "on Friday, Mar 12 at 8:00 AM", "every Tuesday at 5:00 PM, starting…, until…", "every day from Monday, Jun 14 to Friday, Jun 18" */
-function whenAll({ repeat, days, date, time, until }) {
-  const often = howOften(repeat, days, date); const at = time ? ` at ${clock(time)}` : '';
+function whenAll({ repeat, days, date, time, until, interval }) {
+  const often = howOften(repeat, days, date, interval); const at = time ? ` at ${clock(time)}` : '';
   if (!often) return `on ${nice(date, time)}`;
-  if (repeat === 'daily' && until) return `every day from ${nice(date)} to ${nice(until)}${at}`;
+  if (repeat === 'daily' && until && !(interval > 1)) return `every day from ${nice(date)} to ${nice(until)}${at}`;
   return `${often}${at}, starting ${nice(date)}${until ? `, until ${nice(until)}` : ''}`;
 }
 /** A card to confirm an event read from a sentence: `parsed` is what parseQuickAdd returns. */
@@ -87,7 +92,7 @@ export function eventProposal(parsed, { remind = false, ring = false, defaulted 
 }
 
 /** "Church tomorrow at 10 and then lunch with grandma at 1": one card for both. Every part needs a day or a time of its own. */
-export function severalEvents(text, now = new Date()) {
+export function severalEvents(text, now = new Date(), { ring = false } = {}) {
   if (readWhen(text, now).days.length > 1) return null; // "practice Monday and Wednesday" is one thing on two days
   const parts = text.split(/\s*(?:,\s*(?:and\s+)?(?:then\s+)?|;\s*|\band\s+(?:then|also)\b|\bthen\b|\band\b)\s*/i).filter(Boolean);
   if (parts.length < 2 || parts.length > 5) return null;
@@ -105,9 +110,10 @@ export function severalEvents(text, now = new Date()) {
   }
   return {
     kind: 'events', confirm: `Add all ${events.length}`, href: 'calendar.html',
-    summary: `Add to your calendar:\n${events.map(event => `• “${event.title}” ${whenAll(event)}`).join('\n')}`,
+    summary: `Add to your calendar:\n${events.map(event => `• “${event.title}” ${whenAll(event)}`).join('\n')}${ring ? '\nI’ll remind you about each.' : ''}`,
     apply() {
-      const undos = events.map(event => saveQuickEvent(event, { source: 'meridian' }));
+      const undos = events.map(event => saveQuickEvent(event, { source: 'meridian', ...(ring ? { reminder: true } : {}) }));
+      if (ring) allowReminders();
       return { text: `Added ${events.length} events.`, undo: () => undos.reverse().forEach(undo => undo()) };
     }
   };
@@ -117,7 +123,7 @@ export function severalEvents(text, now = new Date()) {
 const NUMBER = { the: 1, a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5 };
 /** "remind me about the science fair": its own reminder, rather than a second event with the same name. */
 function ringProposal(event, now) {
-  const often = howOften(event.recurrence?.frequency, event.recurrence?.days, event.date);
+  const often = howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval);
   const when = often ? `${often} at ${clock(event.time || '09:00')}` : nice(nextDay(event, now), event.time || '09:00');
   if (event.reminder) return { kind: 'show', text: `I’ll already remind you about “${event.title}”: ${when}.`, links: [{ label: 'Open calendar', href: 'calendar.html' }] };
   return {
@@ -252,7 +258,7 @@ export function deleteProposal(event) {
 function moved(text, now) {
   const changed = /^(?:my\s+|the\s+|our\s+)?(.+?)\s+(?:(?:is|was|got|has been|gets?)\s+(?:being\s+)?)?(?:moved|changed|pushed|rescheduled|switched|postponed)(?:\s+(?:back|up))?\s+(?:to|until|till)\s+(.+?)[.!]?$/i.exec(text);
   const nowAt = /^(?:my\s+|the\s+|our\s+)?(.+?)\s+(?:is|starts|will be)\s+(?:now\s+)?((?:at|on)\s+.+?)(?:\s+(?:now|instead))+[.!]?$/i.exec(text) || /^(?:my\s+|the\s+|our\s+)?(.+?)\s+(?:is|starts)\s+now\s+((?:at|on)\s+.+?)[.!]?$/i.exec(text);
-  const make = /^(?:please\s+)?(?:make|have|set)\s+(?:my\s+|the\s+)?(.+?)\s+(?:start\s+|be\s+)?((?:at|on|to|for)\s+.+?)[.!]?$/i.exec(text);
+  const make = /^(?:please\s+)?(?:make|set)\s+(?:my\s+|the\s+)?(.+?)\s+(?:start\s+|be\s+)?((?:at|on|to|for)\s+.+?)[.!]?$/i.exec(text);
   const match = changed || nowAt || make;
   if (!match || /^(?:i|we|he|she|they|you|it|that|this)\b/i.test(match[1])) return null;
   const event = findEvent(tidy(match[1]), getState(), now);
@@ -490,7 +496,7 @@ export function parseCommand(input, now = new Date()) {
 
   // Any event with a day: "schedule chem for friday", "put dentist on the 12th at 3pm", "add youth group to my calendar tuesday 7pm".
   const event = /^(?:please\s+)?(?:schedule|plan|put|add|block(?:\s+out)?|set)\s+(.+)$/i.exec(text);
-  const both = event && !ring ? severalEvents(event[1].replace(/\s+(?:to|on|in)\s+(?:my\s+)?calendar\b/i, ''), now) : null;
+  const both = event ? severalEvents(event[1].replace(/\s+(?:to|on|in)\s+(?:my\s+)?calendar\b/i, ''), now, { ring }) : null;
   if (both) return both;
   // No day yet: ask for it, rather than guessing today.
   const undated = /^(?:please\s+)?(?:schedule|book(?=\s+(?:me|an?|my|the)\b))\s+(?:me\s+)?(.+)$|^(?:please\s+)?(?:put|add)\s+(.+?)\s+(?:to|on|in)\s+(?:my\s+|the\s+)?calendar$/i.exec(text);

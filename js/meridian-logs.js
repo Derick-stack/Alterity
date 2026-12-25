@@ -127,7 +127,7 @@ function grade(said, now, state) {
   const kind = /\bquiz/.test(what) ? 'quizzes' : /\b(?:homework|hw|assignment|worksheet|classwork)\b/.test(what) ? 'homework' : 'tests';
   const calculator = to('Open the grade calculator', 'focus.html#study-tools');
   if (!name) {
-    if (!/\b(?:test|quiz|exam|final|midterm|homework|hw|assignment|worksheet|essay|paper|project|lab|class)\b/.test(what) && !(/\bin\s+[\w' ]+$/i.test(said) && words.length <= 2)) return null;
+    if (!/\b(?:test|quiz|exam|final|midterm|homework|hw|assignment|worksheet|essay|paper|project|lab|class)\b/.test(what) && !(/\b(?:got|made|scored|earned|received)\s+an?\s+\d.*\bin\s+[\w' ]+$/i.test(said) && words.length <= 2)) return null;
     const subject = capital(what.replace(/\b(?:test|quiz|exam|final|midterm|homework|hw|assignment|worksheet|essay|paper|project|lab|class)\b.*$/, '').trim());
     return show(`${score >= 90 ? 'Great score! ' : ''}I don’t have ${subject ? `a class called “${subject}”` : 'that class'} yet. Add it in Study, and then I can keep its grade.`, [calculator]);
   }
@@ -185,7 +185,7 @@ function findNotes(said, now, state) {
 }
 function myName(said) {
   const match = /^(?:please\s+)?(?:(?:change|set)\s+my\s+name\s+to|call\s+me|my\s+name(?:\s+is|'s)|i\s+go\s+by)\s+([\p{L}][\p{L}'.-]*(?:\s+[\p{L}][\p{L}'.-]*){0,2})[.!]?$/iu.exec(said);
-  if (!match || /^(?:an?|the|my)\b/i.test(match[1]) || /\b(?:later|back|when|if|maybe|tomorrow|tonight|now|at|crazy|not)\b/i.test(match[1])) return null;
+  if (!match || /^(?:an?|the|my|car|bus|train|bike|foot|plane|subway|myself|fast|slow\w*)\b/i.test(match[1]) || /\b(?:later|back|when|if|maybe|tomorrow|tonight|now|at|crazy|not)\b/i.test(match[1])) return null;
   const name = match[1].split(/\s+/).map(capital).join(' ').slice(0, 40);
   return { kind: 'name', confirm: 'Save my name', href: 'settings.html#name', summary: `Call you “${name}” from now on.`, apply() { const before = getState().name; update(draft => { draft.name = name; }); return { text: `Nice to meet you, ${name}.`, undo: () => update(draft => { draft.name = before; }) }; } };
 }

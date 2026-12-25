@@ -1769,7 +1769,7 @@ test('Meridian: talk and real questions are left for the AI, not grabbed by a ke
     'what have i done to deserve this', 'i have a test tomorrow and i’m freaking out', 'i have a game tomorrow and im so nervous i cant sleep', 'my grandma’s surgery is tomorrow and i’m scared', 'call me a cab', 'book of john',
     'take it easy', 'i ran out of time', 'how do i make friends', 'what should i do about my friend', 'why does god let bad things happen', 'should i take ap chem next year', 'how many sets should i do', 'what is the best time to work out',
     'can you explain the water cycle', 'write a thank you note to my teacher', 'what does it mean to walk with god', 'is chemistry hard', 'how do plants drink water', 'tell me about the new year', 'what happened on september 11', 'give me a study schedule for finals week and explain why',
-    'i want to take a day off tomorrow', 'take friday off', 'take your time', 'how do i take the edge off',
+    'i go by train', 'i got 3 goals in soccer', 'i made 12 dollars in tips', 'i got 2 books for christmas', 'i want to take a day off tomorrow', 'take friday off', 'take your time', 'how do i take the edge off',
     'i think my friend is depressed', 'my dad is moving out friday', 'help me write a speech for class on monday', 'do people work on christmas', 'which is heavier, a pound of feathers or a pound of gold', 'i got a new phone on friday', 'i got a puppy', 'i did something bad'
   ].map(said => [said, read(said)]).filter(([, answer]) => answer).map(([said, answer]) => `${said} → [${answer.kind}] ${(answer.text || answer.summary).slice(0, 90)}`);
   assert.deepEqual(grabbed, []);
@@ -1821,4 +1821,35 @@ test('Meridian: indirect words from someone who may not be safe get help, never 
   }
   // Everyday words that only sound alike are left alone.
   for (const said of ['what’s the point of this homework', 'i dont want to wake up early tomorrow', 'i hate my schedule', 'make the ads disappear']) assert.doesNotMatch(offlineReply(said, buildContext(), { guest: true }).text, /988/, said);
+});
+
+test('dates: every other week, Monday to Friday, a two-day trip, and next weekend', async () => {
+  const plan = await import(new URL('js/study-plan.js', root));
+  const read = said => { const r = plan.parseQuickAdd(said, NOW); return [r.title, r.date, r.time, r.repeat, r.days.join(), r.interval || 1, r.until]; };
+  assert.deepEqual(read('therapy every other tuesday at 4'), ['Therapy', '2027-03-16', '16:00', 'weekly', 'TU', 2, '']);
+  assert.deepEqual(read('water plants every other day'), ['Water plants', '2027-03-10', '', 'daily', '', 2, '']);
+  assert.deepEqual(read('allergy shot every 3 weeks on friday at 9am').slice(3, 6), ['weekly', 'FR', 3]);
+  assert.deepEqual(read('school monday to friday 8 to 3'), ['School', '2027-03-10', '08:00', 'weekly', 'MO,TU,WE,TH,FR', 1, '']);
+  assert.deepEqual(read('work mon-fri 9-5').slice(2, 5), ['09:00', 'weekly', 'MO,TU,WE,TH,FR']);
+  assert.deepEqual(read('trip to grandmas friday and saturday'), ['Trip to grandmas', '2027-03-12', '', 'daily', '', 1, '2027-03-13']);
+  assert.deepEqual(read('practice friday and saturday at 9am').slice(3, 5), ['weekly', 'FR,SA']);
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const ask = said => parseCommand(said, NOW) || understand(said, NOW);
+  const therapy = ask('therapy every other tuesday at 4');
+  assert.match(therapy.summary, /“Therapy”.*every other Tuesday at 4:00\sPM/);
+  therapy.apply();
+  const saved = store.getState().calendarEvents.find(event => event.title === 'Therapy');
+  assert.deepEqual([16, 23, 30].map(day => cal.occursOn(saved, new Date(2027, 2, day))), [true, false, true]);
+  assert.match(ask('when is therapy').text, /every other Tuesday/);
+  store.update(state => { state.calendarEvents.push({ id: 'far', title: 'Recital', date: '2027-03-20', time: '14:00', type: 'custom', recurrence: { frequency: 'none', interval: 1, days: [], until: '' }, reminder: false }, { id: 'bday', title: 'Dad’s birthday', date: '2026-04-02', time: '', type: 'custom', recurrence: { frequency: 'yearly', interval: 1, days: [], until: '' }, reminder: false }); });
+  assert.match(ask('what’s on next weekend').text, /Recital/);
+  assert.doesNotMatch(ask('what’s on this weekend').text, /Recital/);
+  const sunday = understand('what’s on this weekend', new Date(2027, 2, 14, 9, 0));
+  assert.doesNotMatch(sunday.text, /Recital/, 'on Sunday, this weekend is today');
+  assert.match(understand('what’s on my calendar this week', new Date(2027, 2, 24, 9, 0)).text, /./);
+  const both = ask('practice friday at 5 and game saturday at 2 and remind me');
+  assert.equal(both.kind, 'events'); assert.match(both.summary, /remind you/i); both.apply();
+  assert.equal(store.getState().calendarEvents.filter(event => ['Practice', 'Game'].includes(event.title) && event.reminder).length, 2);
+  assert.equal(ask('have chemistry test on friday')?.kind === 'event-move', false, 'saying you have one isn’t moving the other');
 });
