@@ -692,6 +692,7 @@ export function mountNadir(root) {
     history.push(item);
     saveHistory(history);
     render(item);
+    if (role === 'user' && history.filter(entry => entry.role === 'user').length === 1) showChats();
     // Asked out loud with 🎤: the answer is read back too.
     if (talkBack && role === 'assistant') { talkBack = false; log.querySelector('.nadir-msg:last-of-type .nadir-listen')?.click(); }
   };
