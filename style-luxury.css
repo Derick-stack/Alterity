@@ -2361,3 +2361,8 @@ html.reveal-on .reveal.reveal-scale.is-in{transform:none}
 .ask-chips{display:flex;gap:.4rem;overflow-x:auto;scrollbar-width:none;margin-right:-.5rem;padding-right:.5rem}
 .ask-chips::-webkit-scrollbar{display:none}
 .ask-chips .nadir-chip{flex:none;white-space:nowrap}
+/* Goals: bigger checkboxes, and the whole row height is tappable (the label is tied to the box). */
+[data-page="futurePage"] input[type=checkbox]:not(.switch){width:1.6rem;height:1.6rem;flex:none}
+[data-page="futurePage"] input[type=checkbox]:not(.switch):checked::after{width:.42rem;height:.8rem}
+[data-page="futurePage"] .goal-head label,[data-page="futurePage"] .goal-step-list label,[data-page="futurePage"] li>input[type=checkbox]+label{min-height:44px;display:inline-flex;align-items:center;cursor:pointer}
+[data-page="futurePage"] .goal-habits{min-height:32px;display:flex;align-items:center}
