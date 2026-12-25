@@ -36,10 +36,12 @@ export function initCalendar() {
   $('#calendar-add').addEventListener('click', () => openEventDialog(selected));
   $('#calendar-export').addEventListener('click', () => { $('.cal-more').open = false; exportICS(); });
   $('#calendar-import-button').addEventListener('click', () => { $('.cal-more').open = false; $('#calendar-import').click(); });
+  $('#calendar-feed').addEventListener('click', () => { $('.cal-more').open = false; import('../calendar-feed.js').then(module => module.openCalendarFeed()); });
   document.addEventListener('click', event => { const menu = $('.cal-more'); if (menu?.open && !menu.contains(event.target)) menu.open = false; });
   $('#calendar-import').addEventListener('change', importICS);
   initQuickAdd();
   render();
+  if (location.hash === '#feed') import('../calendar-feed.js').then(module => module.openCalendarFeed());
 
   function moveCursor(direction) {
     if (view === 'month') cursor = new Date(cursor.getFullYear(), cursor.getMonth() + direction, 1);
@@ -307,8 +309,8 @@ export function initCalendar() {
     const type = h('select', { id: 'event-type' }, eventTypes.map(([value, label]) => h('option', { value, selected: (existing?.type || 'custom') === value }, label)));
     const existingDays = existing?.recurrence?.days || [];
     const startDay = existing ? dayCodes[fromKey(existing.date).getDay()] : '';
-    const existingRepeat = existing?.recurrence?.frequency === 'weekly' && (existingDays.length > 1 || (existingDays.length === 1 && existingDays[0] !== startDay)) ? 'custom' : existing?.recurrence?.frequency || 'none';
-    const recurrence = h('select', { id: 'event-recurrence' }, [['none', 'Does not repeat'], ['daily', 'Every day'], ['weekly', 'Every week'], ['custom', 'Custom weekdays'], ['monthly', 'Every month'], ['yearly', 'Every year']].map(([value, label]) => h('option', { value, selected: existingRepeat === value }, label)));
+    const existingRepeat = existing?.recurrence?.frequency === 'monthly' && existing.recurrence.nth?.length ? 'monthly-nth' : existing?.recurrence?.frequency === 'weekly' && (existingDays.length > 1 || (existingDays.length === 1 && existingDays[0] !== startDay)) ? 'custom' : existing?.recurrence?.frequency || 'none';
+    const recurrence = h('select', { id: 'event-recurrence' }, [['none', 'Does not repeat'], ['daily', 'Every day'], ['weekly', 'Every week'], ['custom', 'Custom weekdays'], ['monthly', 'Every month (same date)'], ['monthly-nth', 'Every month (same weekday, like the 1st Sunday)'], ['yearly', 'Every year']].map(([value, label]) => h('option', { value, selected: existingRepeat === value }, label)));
     const until = h('input', { id: 'event-until', type: 'date', value: existing?.recurrence?.until || '' });
     const days = h('fieldset', { class: 'calendar-days-picker', hidden: true }, h('legend', {}, 'Repeat on'), dayCodes.slice(1).concat(dayCodes[0]).map(code => {
       const index = dayCodes.indexOf(code);
@@ -341,12 +343,15 @@ export function initCalendar() {
       if (reminder.checked) await askToNotify();
       const repeat = recurrence.value;
       const weeklyDays = repeat === 'custom' ? selectedDays : repeat === 'weekly' ? [dayCodes[fromKey(date.value).getDay()]] : [];
-      const frequency = repeat === 'custom' ? 'weekly' : repeat;
+      const frequency = repeat === 'custom' ? 'weekly' : repeat === 'monthly-nth' ? 'monthly' : repeat;
+      // "The 1st Sunday": kept as it was when the weekday didn't change, else read from the date.
+      const startCode = dayCodes[fromKey(date.value).getDay()];
+      const nth = repeat !== 'monthly-nth' ? null : existing?.recurrence?.nth?.length && existing.recurrence.days?.[0] === startCode ? existing.recurrence.nth : [Math.ceil(fromKey(date.value).getDate() / 7) > 4 ? 0 : Math.ceil(fromKey(date.value).getDate() / 7)];
       // "Every other week", said to Meridian, stays that way when the event is edited here.
       const interval = existing?.recurrence?.frequency === frequency ? existing.recurrence.interval || 1 : 1;
       const savedEvent = {
         title: title.value.trim(), date: date.value, time: time.value, type: type.value,
-        recurrence: { frequency, interval, days: weeklyDays, until: until.value },
+        recurrence: { frequency, interval, days: nth ? [startCode] : weeklyDays, until: until.value, ...(nth ? { nth } : {}) },
         reminder: reminder.checked, remindedFor: ''
       };
       if (existing) updateCalendarEvent(existing.id, savedEvent);
@@ -422,7 +427,7 @@ export function initCalendar() {
       const parsed = parseQuickAdd(input.value);
       if (!parsed) { preview.textContent = ''; return null; }
       const when = fromKey(parsed.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-      const repeat = parsed.interval > 1 ? ` · ${howOften(parsed.repeat, parsed.days, parsed.date, parsed.interval)}` : ['daily', 'monthly', 'yearly'].includes(parsed.repeat) ? ` · every ${{ daily: 'day', monthly: 'month', yearly: 'year' }[parsed.repeat]}` : parsed.repeat === 'weekly' ? ` · every ${parsed.days.map(code => dayNames[dayCodes.indexOf(code)].slice(0, 3)).join(', ')}` : '';
+      const repeat = parsed.interval > 1 || parsed.nth ? ` · ${howOften(parsed.repeat, parsed.days, parsed.date, parsed.interval, parsed.nth)}` : ['daily', 'monthly', 'yearly'].includes(parsed.repeat) ? ` · every ${{ daily: 'day', monthly: 'month', yearly: 'year' }[parsed.repeat]}` : parsed.repeat === 'weekly' ? ` · every ${parsed.days.map(code => dayNames[dayCodes.indexOf(code)].slice(0, 3)).join(', ')}` : '';
       const last = parsed.until ? ` until ${fromKey(parsed.until).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : '';
       const extra = `${parsed.once ? ` · just this one (it can’t repeat on the ${parsed.once} of every month yet)` : ''}${parsed.exam ? ` · plans ${WEIGHTS[parsed.weight].offsets.length} study sessions` : ''}`;
       preview.textContent = `${parsed.title} · ${when}${parsed.time ? ` · ${formatTime(parsed.time)}${parsed.minutes ? ` for ${parsed.minutes} min` : ''}` : ''}${repeat}${last} · ${typeLabel(parsed.type)}${extra}`;

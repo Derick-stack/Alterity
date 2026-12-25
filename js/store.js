@@ -237,7 +237,9 @@ function migrate(value) {
         frequency,
         interval: Math.max(1, Math.min(30, Number.parseInt(recurrence.interval, 10) || 1)),
         days: arrayOrEmpty(recurrence.days).filter(day => ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'].includes(day)),
-        until: /^\d{4}-\d{2}-\d{2}$/.test(recurrence.until || '') ? recurrence.until : ''
+        until: /^\d{4}-\d{2}-\d{2}$/.test(recurrence.until || '') ? recurrence.until : '',
+        // "The first Sunday of every month": which ones (1–4, or 0 for the last).
+        ...(frequency === 'monthly' && arrayOrEmpty(recurrence.nth).some(count => [0, 1, 2, 3, 4].includes(count)) ? { nth: [...new Set(arrayOrEmpty(recurrence.nth).filter(count => [0, 1, 2, 3, 4].includes(count)))].sort() } : {})
       },
       reminder: Boolean(item.reminder),
       remindedFor: typeof item.remindedFor === 'string' ? item.remindedFor : '',

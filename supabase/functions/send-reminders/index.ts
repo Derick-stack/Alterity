@@ -10,7 +10,7 @@ const WINDOW_MINUTES = 45; // a late scheduler run still sends, but a reminder n
 const EVENT_WINDOW_MINUTES = 30; // an event reminder more than 30 minutes late is skipped
 const DAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 
-type CalendarEvent = { date?: string; time?: string; title?: string; reminder?: boolean; skip?: string[]; recurrence?: { frequency?: string; interval?: number; days?: string[]; until?: string } };
+type CalendarEvent = { date?: string; time?: string; title?: string; reminder?: boolean; skip?: string[]; recurrence?: { frequency?: string; interval?: number; days?: string[]; until?: string; nth?: number[] } };
 const dayNumber = (key: string) => { const [y, m, d] = key.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 86400000); };
 /** Same rule as js/calendar-utils.js occursOn: does this event happen on local day `key`? */
 export function occursOn(event: CalendarEvent, key: string) {
@@ -21,11 +21,19 @@ export function occursOn(event: CalendarEvent, key: string) {
   const interval = Math.max(1, Number(event.recurrence?.interval) || 1);
   const elapsed = dayNumber(key) - dayNumber(start);
   if (frequency === 'daily') return elapsed % interval === 0;
+  const weekday = (n: number) => (n + 4) % 7; // day 0 (1970-01-01) was a Thursday
+  const nth = Array.isArray(event.recurrence?.nth) ? event.recurrence!.nth as number[] : [];
+  if (frequency === 'monthly' && nth.length) {
+    // "The first Sunday of every month": 1–4, or 0 for the last one.
+    const [y, m, d] = key.split('-').map(Number); const [startY, startM] = start.split('-').map(Number);
+    const days = event.recurrence?.days?.length ? event.recurrence.days : [DAY_CODES[weekday(dayNumber(start))]];
+    const last = d + 7 > new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return ((y - startY) * 12 + m - startM) % interval === 0 && days.includes(DAY_CODES[weekday(dayNumber(key))]) && nth.some(count => (count ? Math.ceil(d / 7) === count : last));
+  }
   if (frequency === 'monthly' || frequency === 'yearly') {
     const [y, m, d] = key.split('-').map(Number); const [startY, startM, startD] = start.split('-').map(Number);
     return ((y - startY) * 12 + m - startM) % (frequency === 'yearly' ? 12 * interval : interval) === 0 && d === Math.min(startD, new Date(Date.UTC(y, m, 0)).getUTCDate());
   }
-  const weekday = (n: number) => (n + 4) % 7; // day 0 (1970-01-01) was a Thursday
   const days = event.recurrence?.days?.length ? event.recurrence.days : [DAY_CODES[weekday(dayNumber(start))]];
   const weekStart = (n: number) => n - weekday(n);
   const weeks = Math.round((weekStart(dayNumber(key)) - weekStart(dayNumber(start))) / 7);

@@ -113,5 +113,20 @@ Meridian's AI replies and "Improve with AI" flashcards both run in the `nadir-co
 | `GEMINI_API_KEY` | Flashcards only | Free at aistudio.google.com. Free-tier content may be used by Google to improve its products, so coach chats never go here, and the app asks before sending a note. |
 | `ANTHROPIC_API_KEY` | Optional paid fallback | Used for chat only when there's no Groq key. |
 | `GROQ_MODEL`, `GEMINI_MODEL` | Optional | Defaults `llama-3.3-70b-versatile` and `gemini-flash-latest`. If replies fail with a model error, set these to a current model from each service's models page. |
+| `GROQ_VISION_MODEL` | Optional | The Groq model that reads photos sent in the coach chat. If photos fail, set it to a model that Groq’s vision docs (console.groq.com/docs/vision) list as taking images. Without a working one, photos go to Claude if `ANTHROPIC_API_KEY` is set. Never Gemini. |
 
 After setting secrets, redeploy: `npx --yes supabase functions deploy nadir-coach`. When a daily free limit runs out, chat falls back to the built-in coach and flashcards to automatic cards, so nothing breaks.
+
+## 8. Calendar link for Google and Apple Calendar (optional)
+
+The Calendar page’s **⋯ → Show in Google or Apple Calendar** gives each signed-in person a private link that those
+apps subscribe to. It is one way: events made in Alterity show up there; changes made there don’t come back.
+
+1. Run `supabase/schema.sql` again (it adds the `calendar_feeds` table and two functions; running it twice is safe).
+2. Deploy the function without JWT verification, because calendar apps can’t sign in (the long random code in the link
+   is what protects it): `supabase functions deploy calendar-feed --no-verify-jwt`.
+   In the dashboard instead: **Edge Functions → Deploy a new function → Via editor**, name it `calendar-feed`, paste
+   `supabase/functions/calendar-feed/index.ts`, deploy, then open its **Details** and turn **Verify JWT** off.
+   It needs no secrets: `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are already there for every function.
+3. Check it: open `https://YOUR_PROJECT_REF.supabase.co/functions/v1/calendar-feed?t=test`. It should say
+   “This calendar link isn’t right”. That means it is running.

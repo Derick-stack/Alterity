@@ -13,6 +13,10 @@ import { isScheduled } from './habit-utils.js';
 import { clearFocusRun, focusUnderway, readFocusRun, saveFocusRun } from './in-progress.js';
 import { LOG_READERS, reading } from './meridian-logs.js';
 import { PLACES } from './places.js';
+import { freeTime } from './meridian-plan.js';
+import { TALK_READERS } from './meridian-talk.js';
+import { setsProposal } from './meridian-lifts.js';
+import { CHANGE_READERS } from './meridian-change.js';
 import { clearHabitLog, getDayKey, getState, logHabit, update, updateCalendarEvent } from './store.js';
 import { dueCount } from './study.js';
 import { holiday, parseQuickAdd, planStudy, readWhen } from './study-plan.js';
@@ -166,7 +170,7 @@ function reminders(said, now, state) {
   if (!/^(?:what|which|show|list|see|do i have|any|my)\b.*\breminders?\b/i.test(said) || /\b(?:turn|set|change|how|settings?|time)\b/i.test(said) || said.split(' ').length > 8) return null;
   const today = dateKey(now);
   const list = state.calendarEvents.filter(event => event.reminder).map(event => ({ event, day: nextDay(event, now) })).filter(({ day }) => day >= today).sort((a, b) => `${a.day}${a.event.time}`.localeCompare(`${b.day}${b.event.time}`)).slice(0, 8)
-    .map(({ event, day }) => `• ${howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval) || dayText(day, now)}, ${clock(event.time || '09:00')}: ${event.title}`);
+    .map(({ event, day }) => `• ${howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval, event.recurrence?.nth) || dayText(day, now)}, ${clock(event.time || '09:00')}: ${event.title}`);
   if (state.reminders?.enabled) list.push(`• every day, ${clock(state.reminders.time || '18:00')}: your Daily Three`);
   return show(list.length ? `Your reminders:\n${list.join('\n')}` : 'No reminders set. Try “Remind me to call mom tonight at 8”.', link);
 }
@@ -174,11 +178,16 @@ function whenIs(said, now, state) {
   const match = /^when do i\s+(?:have\s+(?:my |the |our )?)?(.+?)(?:\s+(?:next|again))?\??$/i.exec(said) || /^(?:when(?:'s| is| are|s)|what (?:time|day|date) (?:is|are))\s+(?:my |the |our )?(?:next )?(.+?)(?:\s+(?:again|this week|at|on))?\??$/i.exec(said)
     || /^(?:when|what (?:time|day)) (?:does|do|will)\s+(?:my |the |our )?(.+?)\s+(?:start|begin|happen|open)s?\??$/i.exec(said);
   if (!match) return null;
-  const wanted = match[1];
-  const event = findEvent(wanted, state, now);
+  // "What time is practice Friday?": that day's.
+  const asked = readWhen(match[1], now);
+  const named = asked.date && asked.rest.trim() ? asked.rest.trim().replace(/\s+(?:on|this|next)$/i, '') : '';
+  const wanted = named || match[1];
+  const event = (named && findEvent(wanted, state, now, dateKey(asked.date))) || findEvent(match[1], state, now);
+  if (event && named && !occursOn(event, asked.date)) return show(`“${event.title}” isn’t on ${nice(dateKey(asked.date))}. It’s ${nice(nextDay(event, now), event.time)}.`, CALENDAR);
+  if (event && named) return show(`“${event.title}” is ${nice(dateKey(asked.date), event.time)}${event.time ? '' : ' (all day)'}, ${away(dateKey(asked.date), now)}.`, CALENDAR);
   if (event) {
     const day = nextDay(event, now);
-    const often = howOften(event.recurrence.frequency, event.recurrence.days, event.date, event.recurrence.interval);
+    const often = howOften(event.recurrence.frequency, event.recurrence.days, event.date, event.recurrence.interval, event.recurrence.nth);
     return show(`“${event.title}” is ${nice(day, event.time)}, ${away(day, now)}.${often ? ` It’s ${often}.` : ''}`, CALENDAR);
   }
   const exam = Object.entries(state.studyExams).filter(([, day]) => day >= dateKey(now)).find(([name]) => wanted.toLowerCase().includes(name.toLowerCase()));
@@ -199,7 +208,7 @@ const REMIND_TOO = /[,\s]+(?:and|&|then|also)\s+(?:also\s+)?remind me(?:\s+(?:ab
 function plainEvent(said, now) {
   if (/\?$/.test(said) || said.length > 120 || said.split(/\s+/).length > 14 || TALKING.test(said)) return null;
   const ring = REMIND_TOO.test(said);
-  const have = /^(?:(?:i|we)(?:'ve| have)?(?: got)?|i've got|there(?:'s| is))\s+/i;
+  const have = /^(?:(?:i|we)(?:'ve| have)?(?: got)?|i've got|there(?:'s| is)|got(?=\s+(?:an?|my)\s))\s+/i;
   let text = said.replace(REMIND_TOO, '').replace(/^i\s+(?=work\b)/i, '');
   // "I need to turn in my permission slip by Thursday": on the calendar, with a reminder, so it gets done.
   const must = /^i(?:'ve)?\s+(?:(?:need|have|got)\s+to|gotta(?:\s+to)?|hafta)\s+(?!talk\b|know\b|go\b|be\b|stop\b|get better\b)(.+)$/i.exec(text);
@@ -296,12 +305,14 @@ const GOALS = [to('Open goals', 'future.html')];
 const goalLine = goal => { const total = goal.target ? `${progressOf(goal)} of ${goal.target}${goal.unit ? ` ${goal.unit}` : ''} (${percentOf(goal)}%)` : goal.steps?.length ? `${goal.steps.filter(step => step.done).length} of ${plural(goal.steps.length, 'step')}` : ''; return `${goal.title}${total ? `: ${total}` : ''}${goal.dueDate ? ` · due ${dayText(goal.dueDate)}` : ''}`; };
 function goals(said, now, state) {
   const open = state.goals.filter(goal => !goal.done);
-  if (/^(?:(?:show|list|see|tell)(?: me)?|what(?:'s| is| are|s))?(?: all)?(?: of)? ?my (?:current |open )?goals?(?: list)?\??$/i.test(said)) {
+  if (/^(?:(?:show|list|see|tell)(?: me)?|what(?:'s| is| are|s))?(?: all)?(?: of)? ?my (?:current |open )?goals?(?: list)?\??$|^(?:what|which) goals do i (?:have|still have|have left)\??$|^do i have any goals\??$/i.test(said)) {
     return open.length ? show(`Your goals:\n${open.slice(0, 10).map(goal => `• ${goalLine(goal)}`).join('\n')}`, GOALS) : show('No open goals yet. Try “Add learning guitar to my goals”.', GOALS);
   }
   if (/^(?:how (?:close|far)\b|how am i doing (?:on|with)\b|how(?:'s| is|s) my\b.*\bgoal\b|how many\b.*\bhave i\b|am i on track\b)/i.test(said)) {
     const goal = closest(open, said);
     if (!goal && /^am i on track\b/i.test(said) && open.length) return show(`Your goals:\n${open.slice(0, 6).map(item => { const { label } = paceOf(item, getDayKey(now)); return `• ${goalLine(item)}${label ? `. ${label}` : ''}`; }).join('\n')}`, GOALS);
+    // "How am I doing on my goals?": all of them.
+    if (!goal && /\bgoals\b/i.test(said) && open.length) return show(`Your goals:\n${open.slice(0, 6).map(item => { const { label } = paceOf(item, getDayKey(now)); return `• ${goalLine(item)}${label ? `. ${label}` : ''}`; }).join('\n')}`, GOALS);
     if (!goal) return null;
     const pace = paceOf(goal, getDayKey(now));
     return show(`${goalLine(goal)}.${pace.label ? ` ${pace.label}.` : ''}`, GOALS);
@@ -370,7 +381,7 @@ function habitDone(said, now, state) {
     return habit ? { kind: 'habit-undo', confirm: 'Uncheck it', href: 'habits.html', summary: `Take back today’s check for “${habit.title}”.`, apply() { clearHabitLog(habit.id); return { text: `“${habit.title}” is open again.`, undo: () => logHabit(habit.id, 'yes') }; } } : show('Nothing by that name is checked off today.', HABITS);
   }
   if (/\?$/.test(said) || said.split(/\s+/).length > 8 || /\b(?:not|didn'?t|never|haven'?t|because|and)\b/i.test(said)) return null;
-  const match = /^(?:check|tick|cross|mark) off\s+(?:my\s+)?(.+?)$/i.exec(said) || /^(?:check|tick|mark)\s+(?:my\s+)?(.+?)\s+(?:off|as done|done)$/i.exec(said) || /^i(?:'ve| have)?\s+(?:just\s+|already\s+)?((?:drank|did|read|prayed|stretched|walked|ran|meditated|journaled|exercised|worked out|studied|slept|wrote|practiced|finished|completed|took|cleaned|made|ate|went)\b.*)$/i.exec(said);
+  const match = /^(?:i\s+)?(?:check|tick|cross|mark|checked|ticked|crossed|marked) off\s+(?:my\s+)?(.+?)$/i.exec(said) || /^(?:check|tick|mark)\s+(?:my\s+)?(.+?)\s+(?:off|as done|done)$/i.exec(said) || /^(?:i(?:'ve| have)?\s+|(?=just\s))(?:just\s+|already\s+)?((?:drank|did|read|prayed|stretched|walked|ran|meditated|journaled|exercised|worked out|studied|slept|wrote|practiced|finished|completed|took|cleaned|made|ate|went)\b.*)$/i.exec(said);
   if (!match) return null;
   const habits = state.habitDefinitions.filter(habit => !habit.archived);
   const habit = closest(habits, match[1].replace(/worked out/i, 'workout'));
@@ -595,9 +606,9 @@ function findPlace(said) {
   return show(`Here it is: ${where}.`, [to(`Open ${first.label.split(':')[0]}`, first.url), ...(second && second.kind === first.kind ? [to(second.label.split(':')[0], second.url)] : [])]);
 }
 
-const READERS = [clearAll, cantDo, clockNow, reminders, whatsDue, agenda, daysUntil, whenIs, isItOn, shift, nothingToMove, rename, remove, reading, goals, today, ...LOG_READERS, cardio, habitDone, lastLift, focusTimer, study, math, identity, findPlace];
+const READERS = [clearAll, cantDo, clockNow, freeTime, ...TALK_READERS, ...CHANGE_READERS, setsProposal, reminders, whatsDue, agenda, daysUntil, whenIs, isItOn, shift, nothingToMove, rename, remove, reading, goals, today, ...LOG_READERS, cardio, habitDone, lastLift, focusTimer, study, math, identity, findPlace];
 // How people start a sentence before getting to it.
-const LEAD_IN = /^(?:(?:yo|hey|hi|hello|ok|okay|so|um+|uh+|well|also|alright|bro|dude|please|pls|plz|meridian|(?:can|could|would|will) you(?: please)?|go ahead and|i need you to)\b[,!.\s]*)+/i;
+const LEAD_IN = /^(?:(?:yo|hey|hi|hello|ok|okay|so|um+|uh+|well|also|alright|bro|dude|please|pls|plz|meridian|(?:can|could|would|will) (?:you|u|ya)(?: please| pls| plz)?|go ahead and|i need you to)\b[,!.\s]*)+/i;
 /**
  * Reads a message this device can answer by itself. Returns what parseCommand does: { kind: 'show', text, links }, or a
  * change to confirm, or null for everything else. `ai`: the AI will answer if this doesn't, so leave teaching to it.

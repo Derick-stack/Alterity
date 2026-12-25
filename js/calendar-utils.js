@@ -27,6 +27,13 @@ export function occursOn(event, date) {
   // Round, not floor: across a daylight-saving change two local midnights are 23 or 25 hours apart.
   if (frequency === 'daily') return Math.round((fromKey(key) - start) / 86400000) % interval === 0;
   // The 31st (or February 29) falls on the last day of a shorter month.
+  // "The first Sunday of every month": nth is [1–4], or 0 for the last one.
+  if (frequency === 'monthly' && event.recurrence?.nth?.length) {
+    const months = (date.getFullYear() - start.getFullYear()) * 12 + date.getMonth() - start.getMonth();
+    const days = event.recurrence.days?.length ? event.recurrence.days : [dayCodes[start.getDay()]];
+    const last = date.getDate() + 7 > new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+    return months % interval === 0 && days.includes(dayCodes[date.getDay()]) && event.recurrence.nth.some(count => (count ? Math.ceil(date.getDate() / 7) === count : last));
+  }
   if (frequency === 'monthly' || frequency === 'yearly') {
     const months = (date.getFullYear() - start.getFullYear()) * 12 + date.getMonth() - start.getMonth();
     return months % (frequency === 'yearly' ? 12 * interval : interval) === 0 && date.getDate() === Math.min(start.getDate(), new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate());
@@ -67,7 +74,8 @@ export function serializeICS(events) {
     if (frequency !== 'none') {
       const rule = [`FREQ=${frequency.toUpperCase()}`];
       if ((event.recurrence.interval || 1) > 1) rule.push(`INTERVAL=${event.recurrence.interval}`);
-      if (event.recurrence.days?.length) rule.push(`BYDAY=${event.recurrence.days.join(',')}`);
+      if (frequency === 'monthly' && event.recurrence.nth?.length) rule.push(`BYDAY=${event.recurrence.nth.flatMap(count => (event.recurrence.days?.length ? event.recurrence.days : [dayCodes[fromKey(event.date).getDay()]]).map(code => `${count || -1}${code}`)).join(',')}`);
+      else if (event.recurrence.days?.length) rule.push(`BYDAY=${event.recurrence.days.join(',')}`);
       if (event.recurrence.until) rule.push(`UNTIL=${event.recurrence.until.replaceAll('-', '')}`);
       lines.push(`RRULE:${rule.join(';')}`);
       (event.skip || []).forEach(key => lines.push(event.time ? `EXDATE:${key.replaceAll('-', '')}T${event.time.replace(':', '')}00` : `EXDATE;VALUE=DATE:${key.replaceAll('-', '')}`));
@@ -136,8 +144,8 @@ export function googleCalendarUrl(event, minutes = 60) {
     dates = `${day}/${next.getFullYear()}${String(next.getMonth() + 1).padStart(2, '0')}${String(next.getDate()).padStart(2, '0')}`;
   }
   const params = new URLSearchParams({ action: 'TEMPLATE', text: event.title || 'Alterity event', dates, details: 'Added from Alterity' });
-  const { frequency, interval, days, until } = event.recurrence || {};
-  if (frequency && frequency !== 'none') params.set('recur', `RRULE:${[`FREQ=${frequency.toUpperCase()}`, interval > 1 && `INTERVAL=${interval}`, days?.length && `BYDAY=${days.join(',')}`, until && `UNTIL=${until.replaceAll('-', '')}`].filter(Boolean).join(';')}`);
+  const { frequency, interval, days, until, nth } = event.recurrence || {};
+  if (frequency && frequency !== 'none') params.set('recur', `RRULE:${[`FREQ=${frequency.toUpperCase()}`, interval > 1 && `INTERVAL=${interval}`, days?.length && `BYDAY=${frequency === 'monthly' && nth?.length ? nth.flatMap(count => days.map(code => `${count || -1}${code}`)).join(',') : days.join(',')}`, until && `UNTIL=${until.replaceAll('-', '')}`].filter(Boolean).join(';')}`);
   try { params.set('ctz', Intl.DateTimeFormat().resolvedOptions().timeZone); } catch { /* local time */ }
   return `https://calendar.google.com/calendar/render?${params}`;
 }

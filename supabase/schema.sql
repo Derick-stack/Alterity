@@ -830,3 +830,52 @@ drop trigger if exists ai_feedback_cap on public.ai_feedback;
 create trigger ai_feedback_cap before insert on public.ai_feedback for each row execute function public.ai_feedback_cap();
 drop policy if exists ai_feedback_remove on public.ai_feedback;
 create policy ai_feedback_remove on public.ai_feedback for delete to authenticated using (user_id = (select auth.uid()));
+
+-- A private calendar link ("Subscribe in Google or Apple Calendar" on the Calendar page). The link holds a long
+-- random code; anyone with it can read that person's calendar titles and times (and nothing else), so the person
+-- can make a new code or turn the link off at any time. The calendar-feed function reads it with the service role.
+create table if not exists public.calendar_feeds (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  token text not null unique check (token ~ '^[a-f0-9]{48}$'),
+  created_at timestamptz not null default now()
+);
+alter table public.calendar_feeds enable row level security;
+revoke all on public.calendar_feeds from anon, authenticated;
+grant select, delete on public.calendar_feeds to authenticated;
+drop policy if exists calendar_feeds_own on public.calendar_feeds;
+create policy calendar_feeds_own on public.calendar_feeds for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists calendar_feeds_remove on public.calendar_feeds;
+create policy calendar_feeds_remove on public.calendar_feeds for delete to authenticated using (user_id = (select auth.uid()));
+
+-- Your link's code: the one you have, or a new one (fresh = true makes a new code, so the old link stops working).
+create or replace function public.calendar_feed_token(fresh boolean default false) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  me uuid := auth.uid();
+  code text;
+begin
+  if me is null then raise exception 'Sign in first.' using errcode = '42501'; end if;
+  if not fresh then
+    select token into code from public.calendar_feeds where user_id = me;
+    if code is not null then return code; end if;
+  end if;
+  code := substr(replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''), 1, 48);
+  insert into public.calendar_feeds (user_id, token) values (me, code)
+    on conflict (user_id) do update set token = excluded.token, created_at = now();
+  return code;
+end;
+$$;
+revoke all on function public.calendar_feed_token(boolean) from public, anon;
+grant execute on function public.calendar_feed_token(boolean) to authenticated;
+
+-- What the calendar-feed function serves for a code: that person's events (at most 2,000). Server only.
+create or replace function public.calendar_feed_events(p_token text) returns table (event_id text, title text, event_type text, data jsonb)
+language sql stable security definer set search_path = '' as $$
+  select e.event_id, e.title, e.event_type, e.data
+  from public.calendar_feeds f
+  join public.calendar_events e on e.user_id = f.user_id
+  where p_token ~ '^[a-f0-9]{48}$' and f.token = p_token
+  order by e.event_date desc
+  limit 2000;
+$$;
+revoke all on function public.calendar_feed_events(text) from public, anon, authenticated;

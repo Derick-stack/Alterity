@@ -47,7 +47,13 @@ export function parseTime(text, now = new Date()) {
 // ---------- Events, one-time or repeating ----------
 export const clock = time => new Date(`2000-01-01T${time}`).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 /** "every day", "every weekday", "every Tuesday and Thursday", "every year on May 3", or '' for something that happens once. */
-export function howOften(repeat, days = [], date = '', interval = 1) {
+const ORDINAL = ['last', 'first', 'second', 'third', 'fourth'];
+export function howOften(repeat, days = [], date = '', interval = 1, nth = null) {
+  if (repeat === 'monthly' && nth?.length) {
+    const day = capital(DAYS[dayCodes.indexOf(days[0] || dayCodes[fromKey(date).getDay()])]);
+    const which = nth.map(count => ORDINAL[count]);
+    return `the ${which.length > 1 ? `${which.slice(0, -1).join(', ')} and ${which.at(-1)}` : which[0]} ${day} of ${interval === 2 ? 'every other month' : interval > 2 ? `every ${interval} months` : 'every month'}`;
+  }
   if (interval > 1 && repeat && repeat !== 'none') {
     const unit = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }[repeat];
     const on = repeat === 'weekly' ? howOften('weekly', days, date).replace(/^every /, '') : '';
@@ -68,27 +74,30 @@ export function nextDay(event, now = new Date()) {
   if (event.recurrence?.frequency && event.recurrence.frequency !== 'none') for (let ahead = 0; ahead < 400; ahead += 1) { const day = addDays(today, ahead); if (occursOn(event, day)) return dateKey(day); }
   return event.date;
 }
-const whenOf = (event, now) => { const often = howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval); return often ? `${often}${event.time ? ` at ${clock(event.time)}` : ''}` : `on ${nice(event.date, event.time)}`; };
+const whenOf = (event, now) => { const often = howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval, event.recurrence?.nth); return often ? `${often}${event.time ? ` at ${clock(event.time)}` : ''}` : `on ${nice(event.date, event.time)}`; };
 /** "on Friday, Mar 12 at 8:00 AM", "every Tuesday at 5:00 PM, starting…, until…", "every day from Monday, Jun 14 to Friday, Jun 18" */
-function whenAll({ repeat, days, date, time, until, interval }) {
-  const often = howOften(repeat, days, date, interval); const at = time ? ` at ${clock(time)}` : '';
+function whenAll({ repeat, days, date, time, until, interval, nth }) {
+  const often = howOften(repeat, days, date, interval, nth); const at = time ? ` at ${clock(time)}` : '';
   if (!often) return `on ${nice(date, time)}`;
   if (repeat === 'daily' && until && !(interval > 1)) return `every day from ${nice(date)} to ${nice(until)}${at}`;
   return `${often}${at}, starting ${nice(date)}${until ? `, until ${nice(until)}` : ''}`;
 }
 /** Asked for "the first Sunday of every month", which the calendar can't do (js/study-plan.js: `once`): say it's just the next one. */
 const justNext = ({ once }) => (once ? ` That’s just the next one: I can’t repeat on the ${once} of every month yet.` : '');
+/** "First week of June" is a week: say which day was picked, and that another is fine. */
+const pickedDay = ({ vague }) => (vague ? ` That day is my pick for “${vague}”: say “make it Thursday” to change it.` : '');
 /** A card to confirm an event read from a sentence: `parsed` is what parseQuickAdd returns. */
 export function eventProposal(parsed, { remind = false, ring = false, defaulted = '' } = {}) {
   const when = whenAll(parsed);
+  const followable = { parsed, options: { remind, ring } }; // what "make it 7 instead" changes
   const plan = parsed.exam && !remind ? ` It also plans ${WEIGHTS[parsed.weight].offsets.length} study sessions before it.` : '';
   return {
-    kind: 'event', confirm: remind ? 'Set reminder' : 'Add to calendar', href: 'calendar.html',
-    summary: (remind ? `Remind you: “${parsed.title}” ${when}${defaulted}.` : `Add “${parsed.title}” to your calendar ${when}${parsed.time ? '' : ' (all day)'}.${plan}${ring ? ` I’ll remind you ${parsed.time ? 'when it starts' : 'at 9:00 AM that day'}.` : ''}`) + justNext(parsed),
+    kind: 'event', confirm: remind ? 'Set reminder' : 'Add to calendar', href: 'calendar.html', followable,
+    summary: (remind ? `Remind you: “${parsed.title}” ${when}${defaulted}.` : `Add “${parsed.title}” to your calendar ${when}${parsed.time ? '' : ' (all day)'}.${plan}${ring ? ` I’ll remind you ${parsed.time ? 'when it starts' : 'at 9:00 AM that day'}.` : ''}`) + justNext(parsed) + pickedDay(parsed),
     apply() {
       const undo = saveQuickEvent(parsed, { source: 'meridian', ...(remind || ring ? { reminder: true } : {}), ...(remind ? { type: 'custom' } : {}) });
       if (remind || ring) allowReminders();
-      return { text: (remind ? `Reminder set: ${when.replace(/^on /, '')}. You’ll get a notification, even with Alterity closed if you’re signed in and allowed notifications.` : `Added “${parsed.title}” ${when}.`) + justNext(parsed), undo };
+      return { eventId: undo.eventId, text: (remind ? `Reminder set: ${when.replace(/^on /, '')}. You’ll get a notification, even with Alterity closed if you’re signed in and allowed notifications.` : `Added “${parsed.title}” ${when}.`) + justNext(parsed), undo };
     }
   };
 }
@@ -125,7 +134,7 @@ export function severalEvents(text, now = new Date(), { ring = false } = {}) {
 const NUMBER = { the: 1, a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5 };
 /** "remind me about the science fair": its own reminder, rather than a second event with the same name. */
 function ringProposal(event, now) {
-  const often = howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval);
+  const often = howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval, event.recurrence?.nth);
   const when = often ? `${often} at ${clock(event.time || '09:00')}` : nice(nextDay(event, now), event.time || '09:00');
   if (event.reminder) return { kind: 'show', text: `I’ll already remind you about “${event.title}”: ${when}.`, links: [{ label: 'Open calendar', href: 'calendar.html' }] };
   return {
@@ -137,6 +146,14 @@ function ringProposal(event, now) {
 function remindBefore(said, now) {
   const first = /^(?:(half an?|the|an?|one|two|three|four|five|\d{1,3})\s+)?(min(?:ute)?|hour|hr|day|night|evening|week)s?\s+before\s+(.+)$/i.exec(said);
   const last = first ? null : /^(?:about\s+|for\s+|of\s+)?(.+?)\s+(half an?|the|an?|one|two|three|four|five|\d{1,3})\s+(min(?:ute)?|hour|hr|day|night|evening|week)s?\s+before(?:hand)?$/i.exec(said);
+  // "Remind me before practice to grab water", "remind me to grab water before practice": 30 minutes before.
+  const plain = first || last ? null : /^(?:right\s+|just\s+)?before\s+(?:my\s+|the\s+|our\s+)?(.+?)\s+to\s+(.+)$/i.exec(said) || /^(?:to\s+)?(.+?)\s+(?:right\s+|just\s+)?before\s+(?:my\s+|the\s+|our\s+)?(.+)$/i.exec(said);
+  if (plain) {
+    const [name, todo] = /^(?:right\s+|just\s+)?before\b/i.test(said) ? [plain[1], plain[2]] : [plain[2], plain[1]];
+    const event = findEvent(tidy(name), getState(), now);
+    if (!event || readWhen(name, now).date) return null;
+    return remindBefore(`30 minutes before ${tidy(name)} to ${todo}`, now);
+  }
   if (!first && !last) return null;
   const [howMany, unit, name] = first ? [first[1], first[2], first[3]] : [last[2], last[3], last[1]];
   let wanted = tidy(name).replace(/^(?:my|the|our)\s+/i, '');
@@ -369,7 +386,11 @@ export function parseCommand(input, now = new Date()) {
   // Phone keyboards type curly quotes (haven’t); treat them like straight ones.
   const typed = input.trim().replace(/[^\S\n]+/g, ' ').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[A-Za-z]{3,10}/g, word => SLIPS[word.toLowerCase()] || word);
   // "Don't let me forget to…" and "text grandma at 5" (which the app can't do itself) are reminders.
-  const asked = typed.replace(/^(?:please\s+)?(?:add|make|create|set)\s+(?:me\s+)?(?:a|another)\s+reminder\s+(to|for|about|that)\s+/i, (all, word) => `remind me ${/^(?:for|that)$/i.test(word) ? 'about' : word} `)
+  const asked = typed
+    // "Set a reminder for 8 tonight to text Jess" → "remind me to text Jess 8 tonight"; "remind me 2 call grandpa".
+    .replace(/^(?:please\s+)?(?:set|make|add)\s+(?:me\s+)?(?:a|an)\s+reminder\s+(?:for|at)\s+(.+?)\s+to\s+(.+)$/i, (all, when, what) => `remind me to ${what} ${/^\d/.test(when) ? `at ${when}` : when}`)
+    .replace(/^(remind me)\s+2\s+(?=[a-z])/i, '$1 to ')
+    .replace(/^(?:please\s+)?(?:add|make|create|set)\s+(?:me\s+)?(?:a|another)\s+reminder\s+(to|for|about|that)\s+/i, (all, word) => `remind me ${/^(?:for|that)$/i.test(word) ? 'about' : word} `)
     .replace(/^(?:please\s+)?(?:ping|notify|alert|nudge|buzz)\s+me\s+/i, 'remind me ')
     // "I'm done with the project" says the same as "I finished the project".
     .replace(/^(?:(?:i'm|im|i am)\s+)?(?:all\s+)?(?:done|finished)\s+(?:with\s+)(?=\S)/i, 'I finished ')
@@ -416,7 +437,7 @@ export function parseCommand(input, now = new Date()) {
   if (off && !/\b(goal|habit|note|account|chat|history|everything|all)\b/i.test(off[2])) {
     const week = /\b(this|next)\s+week\b/i.exec(off[2]);
     const named = readWhen(week ? off[2].replace(week[0], ' ') : off[2], now);
-    const event = findEvent(tidy(named.rest), getState(), now, named.date ? key(named.date) : '');
+    const event = findEvent(tidy(named.rest), getState(), now, named.date ? key(named.date) : '') || findEvent(tidy(named.rest).replace(/\s+(?:thing|stuff|event|appointment|appt|one)$/i, ''), getState(), now, named.date ? key(named.date) : '');
     if (called && !event && /^(?:school|class(?:es)?|work)$/i.test(tidy(named.rest)) && named.date) return eventProposal({ ...parseQuickAdd(off[2], now), title: `No ${tidy(named.rest).toLowerCase()}`, date: parseDay(off[2], now), type: 'custom', exam: false }, { ring: false });
     if (event && repeats(event) && (named.date || week || called || /^skip$/i.test(off[1] || ''))) {
       // "This week" is what's left of it; "next week" is Sunday to Saturday after it. "Skip practice" is the next one.
@@ -531,7 +552,7 @@ export function parseCommand(input, now = new Date()) {
     // Still worth celebrating, and saying what was looked for, so it never seems ignored.
     if (/^(?:i\s+)?(?:finished|completed)\b/i.test(text) && wanted.length >= 3 && !/^(?:it|that|this|them|everything)$/.test(wanted)) return {
       kind: 'show',
-      text: `Nice work finishing ${wanted}! I didn’t find a goal or habit called “${wanted}”, so nothing was changed. Want to track it? Try “Add ${wanted} to my goals”.`,
+      text: `Nice work finishing ${new RegExp(`\\bmy\\s+${wanted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(text) ? 'your ' : ''}${wanted}! I didn’t find a goal or habit called “${wanted}”, so nothing was changed. Want to track it? Try “Add ${wanted} to my goals”.`,
       links: [{ label: 'Open goals', href: 'future.html' }]
     };
   }
@@ -572,9 +593,9 @@ export function parseCommand(input, now = new Date()) {
     if (known && nextDay(known, now) >= key(now)) return ringProposal(known, now);
     const named = Boolean(when.time);
     // No time given: 9 in the morning on another day, 6 in the evening today.
-    const time = when.time || (day && when.repeat === 'none' ? '09:00' : '18:00');
+    const time = when.time || ((day && when.repeat === 'none') || when.nth ? '09:00' : '18:00');
     const title = capital(stripWhen(remind[1], { keepLength: true })) || 'Reminder';
-    const parsed = { title, date: when.repeat === 'none' ? day || key(now) : key(when.date || now), time, minutes: 0, type: 'custom', repeat: when.repeat, days: when.repeat === 'weekly' && !when.days.length ? [dayCodes[(when.date || now).getDay()]] : when.days, exam: false, weight: '', once: when.once };
+    const parsed = { title, date: when.repeat === 'none' ? day || key(now) : key(when.date || now), time, minutes: 0, type: 'custom', repeat: when.repeat, days: when.repeat === 'weekly' && !when.days.length ? [dayCodes[(when.date || now).getDay()]] : when.days, exam: false, weight: '', once: when.once, ...(when.nth ? { nth: when.nth } : {}), ...(when.vague ? { vague: when.vague } : {}) };
     return eventProposal(parsed, { remind: true, defaulted: named || day ? '' : ' (no time given, so 6 pm)' });
   }
 
@@ -618,3 +639,76 @@ function stripWhen(text, { keepLength = false } = {}) {
     .replace(/^(?:a|an|the|my)\s+/i, '')
     .replace(/\s+(?:for|on|at|by)$/i, ''));
 }
+
+// ---------- Follow-ups: "make it 7 instead", "actually Thursday", "call it chem review", "and remind me" ----------
+const FOLLOW = /^(?:(?:no|nah|nope|wait|oops|sorry|hmm|ok|okay|actually|wait actually)[,.!]?\s+)*(?:(?:can you\s+|could you\s+|please\s+)?(?:make (?:it|that|them)|change (?:it|that)(?:\s+to)?|switch (?:it|that)(?:\s+to)?|move (?:it|that)(?:\s+to)?|do|let'?s do|how about|what about|instead(?: of that)?,?|put (?:it|that) (?:on|at))\s+)?(.+?)(?:\s+instead)?(?:\s+(?:please|pls|then|thanks))?[.!?]*$/i;
+const MARKED = /^(?:no|nah|nope|wait|oops|sorry|hmm|actually|make (?:it|that)|change (?:it|that)|switch (?:it|that)|move (?:it|that)|let'?s do|how about|what about|put (?:it|that))\b|\binstead[.!?]*$/i;
+
+/**
+ * A follow-up to the last event or reminder Meridian proposed or added. `last` is { parsed, options, eventId? }:
+ * with an eventId it was saved, and this changes that event; without, it's a new card to confirm instead.
+ * Returns a proposal, or null when the message isn't a follow-up.
+ */
+export function followUp(input, last, now = new Date()) {
+  if (!last?.parsed) return null;
+  const said = String(input || '').trim().replace(/[\u2018\u2019]/g, "'");
+  if (said.length > 80 || isCrisis(said)) return null;
+  const changes = {};
+  let ring = last.options?.ring || false;
+  // "Call it chem review", "rename it to…"
+  const name = /^(?:(?:actually|no|wait)[,\s]+)?(?:call|name|rename|title)\s+(?:it|that)\s+(?:to\s+)?["“]?(.+?)["”]?[.!]?$/i.exec(said);
+  if (name) changes.title = capital(tidy(name[1])).slice(0, 100);
+  else if (/^(?:and\s+|also\s+|oh and\s+)?(?:remind me(?:\s+(?:too|about it|of it|when it starts))?|set a reminder(?: for it)?|with a reminder)[.!]?$/i.test(said)) { if (last.options?.remind) return null; ring = true; }
+  else {
+    const match = FOLLOW.exec(said);
+    if (!match || !MARKED.test(said) && !/^(?:at|on|for)\s/i.test(said)) return null;
+    let what = match[1].trim();
+    // "make it 7", "7:30", "7pm": a time. ("Make it 3" alone, for a reminder or event, is never a day.)
+    if (/^\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?$/i.test(what)) what = `at ${what}`;
+    const when = readWhen(what, now);
+    const extra = tidy(when.rest).replace(/^(?:it|that|on|at|for|the|instead)$/i, '');
+    if (extra) {
+      // "45 minutes", "an hour": how long it is.
+      const long = /^(?:for\s+)?(\d{1,3}|an?|half an?)\s*(min(?:ute)?s?|hours?|hrs?)$/i.exec(extra);
+      if (!long) return null;
+      const count = /^an?$/i.test(long[1]) ? 1 : /^half/i.test(long[1]) ? 0.5 : Number(long[1]);
+      changes.minutes = Math.round(/^h/i.test(long[2]) ? count * 60 : count);
+    }
+    if (when.time) {
+      // "Make it 7" for something at 7 in the morning keeps the morning; otherwise the usual afternoon/evening guess.
+      const [hour] = when.time.split(':').map(Number);
+      const bare = /^at\s+\d{1,2}(?::\d{2})?$/i.test(what);
+      const morning = last.parsed.time && Number(last.parsed.time.slice(0, 2)) < 12;
+      changes.time = bare && morning && hour >= 12 && hour - 12 >= 1 && hour - 12 <= 11 ? `${String(hour - 12).padStart(2, '0')}:${when.time.slice(3)}` : when.time;
+    }
+    if (when.repeat !== 'none') Object.assign(changes, { repeat: when.repeat, days: when.days, interval: when.interval || 1, ...(when.nth ? { nth: when.nth } : {}) });
+    if (when.date) changes.date = parseDay(what, now) || key(when.date);
+    if (!Object.keys(changes).length) return null;
+  }
+  const parsed = { ...last.parsed, ...changes };
+  delete parsed.vague;
+  if (changes.date && parsed.repeat === 'weekly' && (last.parsed.days || []).length <= 1 && !changes.days) parsed.days = [dayCodes[fromKey(changes.date).getDay()]];
+  if (changes.repeat === 'none') delete parsed.nth;
+  // Not saved yet: a fresh card, with the change in it.
+  if (!last.eventId) return eventProposal(parsed, { remind: last.options?.remind, ring });
+  // Saved already: change that event.
+  const before = getState().calendarEvents.find(event => event.id === last.eventId);
+  if (!before) return { kind: 'show', text: 'I can’t find that event anymore. Tell me the whole thing again, like “Chem study Thursday at 7”.', links: [{ label: 'Open calendar', href: 'calendar.html' }] };
+  const saved = JSON.parse(JSON.stringify(before));
+  const next = {
+    title: parsed.title, date: parsed.date, time: parsed.time || '', ...(parsed.minutes ? { minutes: parsed.minutes } : {}),
+    recurrence: { frequency: parsed.repeat || 'none', interval: parsed.interval || 1, days: parsed.repeat === 'weekly' || parsed.nth ? parsed.days || [] : [], until: parsed.until || '', ...(parsed.nth && parsed.repeat === 'monthly' ? { nth: parsed.nth } : {}) },
+    ...(ring ? { reminder: true } : {}), remindedFor: ''
+  };
+  const what = changes.title ? `Rename “${before.title}” to “${parsed.title}”.` : ring && !before.reminder ? `Remind you about “${before.title}” ${parsed.time ? 'when it starts' : 'at 9:00 AM that day'}.` : `Change “${before.title}” to ${whenAll(parsed).replace(/^on /, '')}.`;
+  return {
+    kind: 'event-change', confirm: ring && !before.reminder && !changes.title ? 'Remind me' : 'Change it', href: 'calendar.html', followable: { parsed, options: { ...last.options, ring }, eventId: before.id },
+    summary: what,
+    apply() {
+      updateCalendarEvent(before.id, next);
+      if (ring) allowReminders();
+      return { eventId: before.id, text: changes.title ? `Renamed to “${parsed.title}”.` : ring && !before.reminder ? 'I’ll remind you.' : `Changed: “${parsed.title}” ${whenAll(parsed)}.`, undo: () => update(state => { const index = state.calendarEvents.findIndex(event => event.id === before.id); if (index >= 0) state.calendarEvents[index] = saved; }) };
+    }
+  };
+}
+

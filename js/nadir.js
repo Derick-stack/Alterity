@@ -6,7 +6,12 @@ import { $, h, toast } from './ui.js';
 import { richText } from './rich-text.js';
 import { evaluate, resolveCalc } from './calc.js';
 import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
-import { mayNeedHelp, nextDay, parseCommand } from './commands.js';
+import { eventProposal, followUp, mayNeedHelp, nextDay, parseCommand } from './commands.js';
+import { SAID, restoreTitle, toEnglish, translate } from './languages.js';
+import { weatherAsk, weatherReply } from './weather.js';
+import { canSpeak, stopSpeaking, toggleSpeak } from './speak.js';
+import { firstWord, markSaid } from './meridian-first.js';
+import { allChatKeys, deleteOpenChat, listChats, newChat, switchChat } from './chats.js';
 import { fixTypos, understand } from './meridian-answers.js';
 import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
 import { workoutForDay } from './workout-plan.js';
@@ -508,7 +513,8 @@ function saveHistory(history) {
 }
 
 export const chatMessageCount = () => loadHistory().length;
-export function clearChatHistory() { saveHistory([]); }
+/** Deletes every chat on this device. */
+export function clearChatHistory() { try { allChatKeys().forEach(key => localStorage.removeItem(key)); } catch { /* nothing saved */ } saveHistory([]); }
 
 export function chatTranscript() {
   return loadHistory().map(item => {
@@ -559,7 +565,7 @@ export function mountNadir(root) {
     if (item.proposal) {
       // A command Meridian understood: nothing changes until you confirm.
       const status = item.proposal.status;
-      const card = h('div', { class: 'nadir-proposal', 'data-proposal': status || 'pending' }, h('p', { class: 'eyebrow' }, 'Review before it happens'), h('p', {}, item.proposal.summary));
+      const card = h('div', { class: 'nadir-proposal', 'data-proposal': status || 'pending', 'data-pid': item.proposal.id }, h('p', { class: 'eyebrow' }, 'Review before it happens'), h('p', {}, item.proposal.summary));
       if (!status) {
         const pending = proposals.get(item.proposal.id);
         if (!pending) card.append(h('p', { class: 'field-note' }, 'This request expired. Ask again to redo it.'));
@@ -594,6 +600,8 @@ export function mountNadir(root) {
             // A change that can be undone (moving or deleting an event) offers Undo in the toast.
             if (message && typeof message === 'object') {
               const { text: said, undo } = message;
+              // Saved: "make it 7 instead" now changes this event.
+              if (message.eventId && lastEvent?.proposalId === item.proposal.id) lastEvent = { ...lastEvent, proposalId: null, eventId: message.eventId };
               const change = undo ? { summary: pending.summary, undo } : null;
               lastChange = change;
               toast(said, change ? { actionLabel: 'Undo', duration: 7000, onAction: () => { if (lastChange === change) lastChange = null; undo(); toast('Undone.'); } } : {});
@@ -628,6 +636,18 @@ export function mountNadir(root) {
       const note = h('span', {}, `Meridian will remember: ${getState().studyMemory.find(fact => fact.id === item.remembered)?.text || 'this'}. `);
       bubble.append(h('p', { class: 'nadir-memory' }, note, undo));
     }
+    const tools = [];
+    // 🔊 Read this answer out loud (the browser's own voice), and tap again to stop.
+    if (item.role !== 'user' && canSpeak() && item.text.trim()) {
+      const listen = h('button', { type: 'button', class: 'nadir-bad nadir-listen', 'aria-label': 'Read this answer out loud', title: 'Read out loud', 'aria-pressed': 'false' }, '🔊');
+      listen.addEventListener('click', () => {
+        const on = toggleSpeak(item.text, listen, () => { listen.setAttribute('aria-pressed', 'false'); listen.textContent = '🔊'; });
+        listen.setAttribute('aria-pressed', String(on));
+        listen.textContent = on ? '⏹' : '🔊';
+        if (on) listen.setAttribute('aria-label', 'Stop reading'); else listen.setAttribute('aria-label', 'Read this answer out loud');
+      });
+      tools.push(listen);
+    }
     if (item.ai) {
       const bad = h('button', { type: 'button', class: 'nadir-bad', 'aria-label': 'Bad answer: save it so the tutor can be improved', title: 'Bad answer', 'data-bad-answer': '' }, item.flagged ? '👎 Saved' : '👎');
       if (item.flagged) bad.disabled = true;
@@ -651,8 +671,9 @@ export function mountNadir(root) {
         bubble.append(form);
         fix.focus();
       });
-      bubble.append(h('div', { class: 'nadir-tools' }, bad));
+      tools.push(bad);
     }
+    if (tools.length) bubble.append(h('div', { class: 'nadir-tools' }, ...tools));
     if (getState().appPrefs.chatTimestamps && item.at) bubble.append(h('time', { class: 'nadir-time', datetime: new Date(item.at).toISOString() }, formatTime(item.at)));
     log.append(bubble);
     scrollToEnd();
@@ -664,11 +685,16 @@ export function mountNadir(root) {
 
   const proposals = new Map();
   let lastChange = null; // what "undo" takes back: the last thing you confirmed here
+  let talkBack = false; // the last message was spoken with 🎤
+  let lastEvent = null; // the last event or reminder proposed here: what "make it 7 instead" changes
   const add = (role, text, itemActions = [], extra = {}) => {
     const item = { role, text, actions: serialize(itemActions), at: Date.now(), ...extra };
     history.push(item);
     saveHistory(history);
     render(item);
+    if (role === 'user' && history.filter(entry => entry.role === 'user').length === 1) showChats();
+    // Asked out loud with 🎤: the answer is read back too.
+    if (talkBack && role === 'assistant') { talkBack = false; log.querySelector('.nadir-msg:last-of-type .nadir-listen')?.click(); }
   };
 
   // While a reply is being written, Send turns into Stop. Sending something new while it writes
@@ -686,6 +712,7 @@ export function mountNadir(root) {
     const id = `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     proposals.set(id, command);
     logAction(command.tool || command.kind, command.summary, 'proposed');
+    if (command.followable) lastEvent = { ...command.followable, proposalId: id };
     return { ...extra, proposal: { id, summary: command.summary, confirm: command.confirm, tool: command.tool || command.kind, ...(command.sessions ? { sessions: command.sessions } : {}) }, intro };
   };
 
@@ -699,12 +726,12 @@ export function mountNadir(root) {
     if (isCrisis(text)) { add('assistant', CRISIS_TEXT, CRISIS_ACTIONS); setBusy(false); return; }
     // The same for roundabout words that check doesn't know (js/commands.js).
     if (mayNeedHelp(text)) { add('assistant', CRISIS_TEXT, CRISIS_ACTIONS); setBusy(false); return; }
-    if (isHelp(text)) { add('assistant', helpText(), STARTERS.filter(item => item.fill).map(item => ({ label: item.label, fill: item.fill }))); setBusy(false); return; }
+    if (isHelp(text) || isHelp(toEnglish(text))) { add('assistant', helpText(), STARTERS.filter(item => item.fill).map(item => ({ label: item.label, fill: item.fill }))); setBusy(false); return; }
     // Commands ("add X to my goals", "create a physics study session tomorrow") are understood here
     // and shown for review; Meridian never changes anything without your tap.
     // Tutor mode still takes calendar and reminder commands ("remind me…", "move chem to 5"); it just
     // doesn't turn study talk like "I want to learn…" into goals.
-    if (/^(?:please\s+|can you\s+)?(?:undo(?:\s+(?:that|it|this|the last (?:one|change|thing)))?|take (?:that|it|this) back)[.!?]*$/i.test(text.trim())) {
+    if (/^(?:please\s+|can you\s+)?(?:undo(?:\s+(?:that|it|this|the last (?:one|change|thing)))?|take (?:that|it|this) back)[.!?]*$/i.test(toEnglish(text).trim())) {
       const change = lastChange; lastChange = null;
       if (change) change.undo();
       add('assistant', change ? `Undone: ${change.summary}` : 'I can only undo the last thing you confirmed here since you opened this page. Tell me what to change instead, like “delete chem test” or “move chem to 5”.');
@@ -712,11 +739,43 @@ export function mountNadir(root) {
       return;
     }
     const ai = mode.dataset.mode === 'ai';
-    const command = !tutorChatOn() ? parseCommand(text) || understand(text, new Date(), { ai })
-      : /^(?:please\s+|can you\s+)?(?:remind|schedule|move|reschedule|push|delete|cancel|add\s.*\b(?:calendar|reminder)\b)/i.test(text.trim()) ? parseCommand(text) : null;
+    // Spanish, French or Portuguese: the command words are read in English; names stay as you wrote them.
+    // Anything not understood goes to the AI as you wrote it.
+    const { text: english, lang, swaps } = translate(text);
+    const reading = lang ? english : text;
+    const yours = command => (lang && command?.followable && command.kind === 'event' ? eventProposal({ ...command.followable.parsed, title: restoreTitle(command.followable.parsed.title, swaps) }, command.followable.options) : command);
+    const intro = (fallback) => (lang ? SAID[lang].intro : fallback);
+    // "Make it 7 instead", "actually Thursday", "call it chem review": a change to the last event.
+    const follow = lastEvent ? followUp(reading, lastEvent) : null;
+    if (follow) {
+      // The card it replaces can't be confirmed anymore.
+      const old = lastEvent.proposalId && history.find(entry => entry.proposal?.id === lastEvent.proposalId && !entry.proposal.status);
+      if (old) {
+        old.proposal.status = 'cancelled'; old.proposal.result = 'Changed: see below.'; proposals.delete(old.proposal.id); saveHistory(history);
+        log.querySelector(`[data-pid="${CSS.escape(old.proposal.id)}"]`)?.replaceWith(h('p', { class: 'nadir-proposal-result' }, 'Changed: see below.'));
+      }
+      if (follow.kind === 'show') add('assistant', follow.text, follow.links || []);
+      else { const { intro: said, ...extra } = propose(follow, intro(follow.kind === 'event-change' ? 'Here’s the change. Check it, then confirm.' : 'Here it is with that change. Check it, then confirm.')); add('assistant', said, [], extra); }
+      setBusy(false);
+      return;
+    }
+    // "What's the weather?": the forecast (Open-Meteo), before anything else reads it as a plan.
+    const weather = tutorChatOn() ? null : weatherAsk(reading);
+    if (weather) {
+      const typing = h('div', { class: 'ai-typing-indicator', role: 'status', 'aria-label': 'Meridian is checking the weather' }, h('span', { class: 'dot' }), h('span', { class: 'dot' }), h('span', { class: 'dot' }));
+      log.append(typing);
+      scrollToEnd();
+      const reply = await weatherReply(weather).catch(() => ({ text: 'I couldn’t get the weather just now. Try again in a minute.', links: [] }));
+      typing.remove();
+      add('assistant', reply.text, reply.links);
+      setBusy(false);
+      return;
+    }
+    const command = yours(!tutorChatOn() ? parseCommand(reading) || understand(reading, new Date(), { ai })
+      : /^(?:please\s+|can you\s+)?(?:remind|schedule|move|reschedule|push|delete|cancel|add\s.*\b(?:calendar|reminder)\b)/i.test(reading.trim()) ? parseCommand(reading) : null);
     if (command) {
-      if (command.kind === 'show') add('assistant', command.text, command.links || []);
-      else { const { intro, ...extra } = propose(command, 'Here’s what I’d do. Check it, then confirm.'); add('assistant', intro, [], extra); }
+      if (command.kind === 'show') add('assistant', lang ? `${SAID[lang].note} ${command.text}` : command.text, command.links || []);
+      else { const { intro: said, ...extra } = propose(command, intro('Here’s what I’d do. Check it, then confirm.')); add('assistant', said, [], extra); }
       setBusy(false);
       return;
     }
@@ -786,7 +845,8 @@ export function mountNadir(root) {
   const defaultPlaceholder = input.placeholder;
   const defaultLength = input.maxLength;
   const tutorToggle = $('[data-tutor-toggle]', root);
-  // Tutor mode: 📷 types up a photo of handwritten work (or a worksheet) into the message box.
+  // 📷 types up a photo into the message box for you to check before sending: in Tutor mode your handwritten work
+  // (or a worksheet); otherwise a flyer, schedule, menu or label (read by Groq or Claude, never Gemini).
   const photoInput = h('input', { type: 'file', accept: 'image/*,application/pdf', capture: 'environment', class: 'sr', tabindex: '-1', 'aria-hidden': 'true', 'aria-label': 'Choose a photo' });
   const photo = h('button', { type: 'button', class: 'ghost nadir-photo', 'data-chat-photo': '', 'aria-label': 'Type up a photo of my work', title: 'Photo of my work', hidden: '' }, '📷');
   photo.addEventListener('click', () => photoInput.click());
@@ -797,11 +857,13 @@ export function mountNadir(root) {
     photo.disabled = true;
     photo.textContent = '…';
     const { readStudyFile } = await import('./study-files.js');
-    const result = await readStudyFile(file, 'work');
+    const tutor = tutorChatOn();
+    const result = await readStudyFile(file, tutor ? 'work' : 'photo');
     photo.disabled = false;
     photo.textContent = '📷';
     if (result.error) { toast(result.error); return; }
-    input.value = `${input.value ? `${input.value}\n` : ''}${result.title ? `Problem: ${result.title}\n` : ''}My work:\n${result.text}`.slice(0, input.maxLength);
+    input.value = tutor ? `${input.value ? `${input.value}\n` : ''}${result.title ? `Problem: ${result.title}\n` : ''}My work:\n${result.text}`.slice(0, input.maxLength)
+      : `${input.value ? `${input.value}\n` : 'What should I do with this?\n'}From my photo${result.title ? ` (${result.title})` : ''}:\n${result.text}`.slice(0, input.maxLength);
     input.dispatchEvent(new Event('input'));
     input.focus();
     toast('Typed from your photo. Check it, then send.', { duration: 5000 });
@@ -820,7 +882,7 @@ export function mountNadir(root) {
       recognizer.interimResults = false;
       recognizer.onresult = event => {
         const said = [...event.results].map(result => result[0].transcript).join(' ').trim();
-        if (said) { input.value = `${input.value ? `${input.value} ` : ''}${said}`.slice(0, input.maxLength); input.dispatchEvent(new Event('input')); }
+        if (said) { input.value = `${input.value ? `${input.value} ` : ''}${said}`.slice(0, input.maxLength); input.dispatchEvent(new Event('input')); talkBack = true; }
       };
       recognizer.onerror = event => { if (event.error === 'not-allowed') toast('Microphone access is blocked for this site.'); };
       recognizer.onend = () => { listening = null; mic.setAttribute('aria-pressed', 'false'); mic.textContent = '🎤'; input.focus(); };
@@ -840,7 +902,10 @@ export function mountNadir(root) {
     }));
     input.placeholder = tutor ? TUTOR_PLACEHOLDER : defaultPlaceholder;
     input.maxLength = defaultLength;
-    photo.hidden = !tutor;
+    photo.hidden = !tutor && aiLocked();
+    photo.setAttribute('aria-label', tutor ? 'Type up a photo of my work' : 'Type up a photo (a flyer, schedule or label)');
+    photo.title = tutor ? 'Photo of my work' : 'Photo: Meridian types up what it says';
+    photoInput.accept = tutor ? 'image/*,application/pdf' : 'image/*';
     tutorToggle?.setAttribute('aria-pressed', String(tutor));
     root.classList.toggle('nadir-tutor', tutor);
   };
@@ -864,6 +929,7 @@ export function mountNadir(root) {
     add('assistant', next ? 'Tutor mode on. Tell me the class and topic, and I’ll start with a cheat sheet, teach the why, then give you a problem to try. Send your worked steps and I’ll check each line.' : 'Tutor mode off. Back to faith, focus, food and fitness.');
   });
   showChips();
+  input.addEventListener('input', event => { if (event.inputType) talkBack = false; });
   input.addEventListener('input', () => { input.style.height = ''; input.style.height = `${Math.min(input.scrollHeight, 160)}px`; });
   keepDraft(input, 'chat', { keep: TODAY_ONLY });
   form.addEventListener('submit', event => {
@@ -875,11 +941,34 @@ export function mountNadir(root) {
     clearDraft('chat');
     void sendMessage(text);
   });
-  $('[data-nadir-clear]', root).addEventListener('click', () => {
+  // More than one chat: "New chat" puts this one away; the list switches between them (all on this device).
+  const picker = $('[data-nadir-chats]', root);
+  const clearButton = $('[data-nadir-clear]', root);
+  const showChats = () => {
+    const chats = listChats();
+    clearButton.textContent = chats.length > 1 ? 'Delete chat' : 'Clear chat';
+    if (!picker) return;
+    picker.hidden = chats.length < 2;
+    picker.replaceChildren(...chats.map(chat => h('option', { value: chat.id, ...(chat.open ? { selected: '' } : {}) }, `${chat.title}${chat.open ? '' : ` · ${new Date(chat.at).toLocaleDateString([], { month: 'short', day: 'numeric' })}`}`)));
+  };
+  const reopen = () => {
+    if (busy) stopReply();
+    stopSpeaking();
+    history = loadHistory();
+    lastEvent = null;
+    log.replaceChildren();
+    if (history.length) { history.forEach(render); scrollToEnd(true); } else greet();
+    showChats();
+  };
+  $('[data-nadir-new]', root)?.addEventListener('click', () => { newChat(); reopen(); input.focus(); });
+  picker?.addEventListener('change', () => { if (switchChat(picker.value)) reopen(); });
+  clearButton.addEventListener('click', () => {
+    if (listChats().length > 1) { deleteOpenChat(); reopen(); toast('Chat deleted'); return; }
     history = [];
     saveHistory(history);
     log.replaceChildren();
     greet();
+    showChats();
   });
 
   function greet() {
@@ -889,6 +978,10 @@ export function mountNadir(root) {
     add('assistant', opening.text, opening.actions);
   }
   if (history.length) { history.forEach(render); scrollToEnd(true); } else greet();
+  showChats();
+  // Speaking first: "Chem test in 3 days. Study today?" (once a day, only when nothing's planned).
+  const first = firstWord(getState());
+  if (first) { markSaid(first.id); add('assistant', first.text, first.links); }
 
   // Say plainly which coach is answering, so "offline" never reads as an error.
   const note = $('[data-nadir-note]', root);
