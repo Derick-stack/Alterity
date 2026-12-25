@@ -1,6 +1,7 @@
 // Year in review: totals for one calendar year from what's already saved. No imports.
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const inYear = (key, year) => typeof key === 'string' && key.slice(0, 4) === String(year);
+const yearOf = at => (at ? String(new Date(at).getFullYear()) : ''); // where you are, not in London
 
 /** Every year that has something saved, newest first, always including this one. */
 export function reviewYears(state, today) {
@@ -58,7 +59,7 @@ export function yearReview(state, year) {
   const goalsDone = (state.goals || []).filter(goal => goal.done && inYear(goal.doneAt || goal.dueDate || goal.date, year));
   const milestones = (state.miles || []).filter(item => inYear(item.date || item.d, year));
   const studyDays = Object.keys(state.studyDays || {}).filter(date => inYear(date, year)).length;
-  const tests = (state.studyTests || []).filter(test => inYear(test.date || (test.createdAt ? new Date(test.createdAt).toISOString().slice(0, 10) : ''), year)).length;
+  const tests = (state.studyTests || []).filter(test => inYear(test.date || yearOf(test.createdAt), year)).length;
   const highlights = [];
   if (days.length) highlights.push(`You showed up on ${days.length} day${days.length === 1 ? '' : 's'}, most in ${MONTHS[bestMonthIndex]} (${byMonth[bestMonthIndex]}).`);
   if (longestRun(days) >= 3) highlights.push(`Your longest run was ${longestRun(days)} days in a row.`);

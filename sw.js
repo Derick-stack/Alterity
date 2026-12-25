@@ -1,7 +1,8 @@
 // Offline support. Network first, so a fresh deploy is picked up on the next
 // load; the cache is used when the network fails or takes over 3.5s, and serves images first. Bump VERSION when the
 // file list below changes.
-const VERSION = 'lassitude-v48';
+const VERSION = 'lassitude-v49';
+const PUSHED = 'alterity-pushed'; // see notePushed
 const PRECACHE = [
   './',
   '404.html',
@@ -12,6 +13,7 @@ const PRECACHE = [
   'future.html',
   'habits.html',
   'index.html',
+  'journal.html',
   'licenses.html',
   'login.html',
   'privacy.html',
@@ -32,6 +34,8 @@ const PRECACHE = [
   'js/app.js',
   'js/push.js',
   'js/crisis.js',
+  'js/quick-event.js',
+  'js/meridian-answers.js', 'js/meridian-logs.js', 'js/verses.js',
   'js/reminders.js',
   'js/today.js',
   'js/partners.js',
@@ -68,6 +72,7 @@ const PRECACHE = [
   'js/pages/habits.js',
   'js/pages/help.js',
   'js/pages/home.js',
+  'js/pages/journal.js',
   'js/pages/login.js',
   'js/pages/onboarding.js',
   'js/pages/progress.js',
@@ -78,7 +83,7 @@ const PRECACHE = [
   'js/study.js',
   'js/sync.js',
   'js/boot.js',
-  'js/dock.js', 'js/interactions.js', 'js/haptics.js', 'js/skill-tree.js', 'js/commands.js', 'js/meridian-actions.js', 'js/extras.js', 'js/app-lock.js', 'js/bible-reader.js', 'js/cardio.js', 'js/joints.js', 'js/sounds.js', 'js/export-text.js', 'js/vt.js', 'js/gate.js',
+  'js/dock.js', 'js/interactions.js', 'js/haptics.js', 'js/skill-tree.js', 'js/streak.js', 'js/levels.js', 'js/in-progress.js', 'js/run-pill.js', 'js/pick-three.js', 'js/drafts.js', 'js/places.js', 'js/phone-calendar.js', 'js/workout-card.js', 'js/commands.js', 'js/meridian-actions.js', 'js/extras.js', 'js/app-lock.js', 'js/bible-reader.js', 'js/cardio.js', 'js/joints.js', 'js/sounds.js', 'js/export-text.js', 'js/vt.js', 'js/gate.js',
   'js/ui.js',
   'js/vendor/supabase-2.57.0.js',
   'js/workout-coach.js',
@@ -93,7 +98,7 @@ self.addEventListener('install', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(key => key !== VERSION).map(key => caches.delete(key))))
+    .then(keys => Promise.all(keys.filter(key => key !== VERSION && key !== PUSHED).map(key => caches.delete(key))))
     .then(() => self.clients.claim()));
 });
 
@@ -147,17 +152,30 @@ self.addEventListener('fetch', event => {
   }));
 });
 
-// Daily reminder pushed by the send-reminders Edge Function.
+// Notes which reminders arrived as a push, so the open app doesn't say them again (js/reminders.js looks here).
+async function notePushed(tag) {
+  const cache = await caches.open(PUSHED);
+  const old = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
+  for (const request of await cache.keys()) if (request.url.slice(-10) < old) await cache.delete(request);
+  await cache.put(`pushed/${encodeURIComponent(tag)}`, new Response('1'));
+}
+const localDay = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; };
+
+// Daily and event reminders pushed by the send-reminders Edge Function, and partner cheers.
 self.addEventListener('push', event => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data?.text() }; }
-  event.waitUntil(self.registration.showNotification(data.title || 'Alterity', {
+  // An event's tag matches the one the open app uses, so the same reminder never shows twice.
+  const tag = data.tag === 'cheer' ? `cheer-${Date.now()}` : String(data.tag || '').startsWith('event-') ? String(data.tag).slice(0, 120) : 'daily-reminder';
+  const shown = self.registration.showNotification(data.title || 'Alterity', {
     body: data.body || 'Take a moment for your routine today.',
     icon: 'icons/icon-192.png',
     badge: 'icons/icon-192.png',
-    tag: data.tag === 'cheer' ? `cheer-${Date.now()}` : String(data.tag || '').startsWith('event-') ? String(data.tag).slice(0, 120) : 'daily-reminder',
+    tag,
     data: { url: data.url || 'index.html' }
-  }));
+  });
+  const noted = data.tag === 'cheer' ? null : notePushed(tag === 'daily-reminder' ? `daily-${localDay()}` : tag).catch(() => {});
+  event.waitUntil(Promise.all([shown, noted]));
 });
 
 self.addEventListener('notificationclick', event => {

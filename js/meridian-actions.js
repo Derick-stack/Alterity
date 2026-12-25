@@ -7,7 +7,8 @@
 //   • nothing changes until you press the button, and the reply says "saved" only after it is.
 // Every proposal and its outcome goes into a local log you can read in Settings › Meridian.
 import { addCalendarEvent, getDayKey, getState, logHabit, recordWorkout, update } from './store.js';
-import { deleteProposal, findEvent, moveProposal, parseDay, parseTime } from './commands.js';
+import { deleteProposal, findEvent, moveProposal, parseCommand, parseDay, parseTime } from './commands.js';
+import { understand } from './meridian-answers.js';
 
 const LOG_KEY = 'alterity-ai-actions';
 const PAGES = {
@@ -18,7 +19,14 @@ const PAGES = {
 /** Each tool and the "What Meridian can see" switch it needs (none = always allowed). */
 export const TOOLS = {
   add_goal: 'goals', update_goal: 'goals', complete_goal: 'goals', add_habit: 'progress', check_habit: 'progress',
-  add_event: 'calendar', move_event: 'calendar', delete_event: 'calendar', study_plan: 'calendar', log_workout: 'workouts', open_page: null
+  add_event: 'calendar', move_event: 'calendar', delete_event: 'calendar', study_plan: 'calendar', log_workout: 'workouts', do: null, open_page: null
+};
+// What the AI may ask for in plain words ("do"), and the switch each needs. Not here on purpose: deleting goals or
+// habits, your name, and settings. Those only happen when you type them yourself.
+const DO_KINDS = {
+  event: 'calendar', events: 'calendar', 'event-move': 'calendar', 'event-skip': 'calendar', 'event-delete': 'calendar', 'event-remind': 'calendar',
+  goal: 'goals', 'goal-log': 'goals', 'goal-done': 'goals', 'goal-target': 'goals', habit: 'progress', 'habit-done': 'progress', 'habits-done': 'progress', 'habit-undo': 'progress', water: 'progress', faith: 'progress', devotional: 'progress',
+  workout: 'workouts', cardio: 'workouts', 'workout-skip': 'workouts', grade: 'study', note: 'study', task: null, timer: null
 };
 /** The tools this person allows, sent to the server so it only describes those. */
 export function allowedTools(state = getState()) {
@@ -91,6 +99,27 @@ export function buildAction(raw, state = getState(), now = new Date()) {
   if (!Object.hasOwn(TOOLS, tool)) return refuse(tool, 'Meridian asked for something it isn’t allowed to do.');
   if (!allowedTools(state).includes(tool)) return refuse(tool, 'You’ve turned off Meridian’s access to this part of the app.');
   const open = state.goals.filter(goal => !goal.done);
+
+  if (tool === 'do') {
+    // Plain commands, read by the same reader as what you type, so each one is checked the same way.
+    const said = Array.isArray(args.commands) ? args.commands.map(item => clean(item, 160)).filter(Boolean) : [];
+    if (!said.length || said.length > 4) return refuse(tool, 'There was nothing it could do there.');
+    const access = state.appPrefs.aiAccess || {};
+    const read = said.map(text => { const found = parseCommand(text, now) || understand(text, now); return { text, found: found?.apply && Object.hasOwn(DO_KINDS, found.kind) && (!DO_KINDS[found.kind] || access[DO_KINDS[found.kind]] !== false) ? found : null }; });
+    const ready = read.filter(item => item.found).map(item => item.found);
+    if (!ready.length) return refuse(tool, 'It asked for something Alterity can’t do from the chat, or that you’ve turned off.');
+    if (said.length === 1) return { ...ready[0], tool };
+    const missed = read.filter(item => !item.found).map(item => `“${item.text}”`);
+    return {
+      kind: 'do', tool, confirm: ready.length === 1 ? ready[0].confirm : `Do all ${ready.length}`, href: ready[0].href,
+      summary: `${ready.map(item => `• ${item.summary}`).join('\n')}${missed.length ? `\nNot included, because I couldn’t read it: ${missed.join(', ')}` : ''}`,
+      apply() {
+        const results = ready.map(item => item.apply()).map(result => (typeof result === 'object' ? result : { text: result }));
+        const undos = results.map(result => result.undo);
+        return { text: results.map(result => result.text).join(' '), ...(undos.every(Boolean) ? { undo: () => undos.reverse().forEach(undo => undo()) } : {}) };
+      }
+    };
+  }
 
   if (tool === 'add_goal') {
     const title = clean(args.title);

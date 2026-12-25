@@ -44,9 +44,9 @@ test('store: habits and focus sessions write the day log', () => {
 
 test('store: invalid Daily Three picks fall back to the default', () => {
   store.clearData();
-  store.setDailyPicks(['faith', 'faith', 'nonsense']);
+  store.pickThree(['faith', 'faith', 'nonsense']);
   assert.deepEqual(store.getState().dailyPicks, ['faith', 'fitness', 'focus']);
-  store.setDailyPicks(['faith', 'study', 'focus']);
+  store.pickThree(['faith', 'study', 'focus']);
   assert.deepEqual(store.getState().dailyPicks, ['faith', 'study', 'focus']);
 });
 
@@ -92,6 +92,130 @@ test('Daily Three: activity counts automatically, checks count by hand, streak n
   assert.equal(three.threeStreak(store.getState()), 2);
   store.toggleDailyCheck('fitness', false);
   assert.equal(three.threeStreak(store.getState()), 1, "today unfinished: yesterday's run still shows");
+});
+
+test('Daily Three: Habits can be one of your three, and any habit you do finishes it', () => {
+  store.clearData();
+  store.pickThree(['focus', 'study', 'habits']);
+  assert.deepEqual(store.getState().dailyPicks, ['focus', 'study', 'habits']);
+  store.finishOnboarding({ starterHabits: [{ id: 'walk', title: 'Take a walk' }, { id: 'water', title: 'Drink 8 glasses of water' }] });
+  assert.equal(three.suggestion('habits').title, 'Take a walk', 'it names the first habit still open');
+  store.logHabit('walk', 'skip');
+  assert.equal(three.suggestion('habits').title, 'Drink 8 glasses of water');
+  store.logHabit('water', 'no');
+  assert.equal(three.isDone('habits', store.getState()), false, 'a No doesn’t finish it');
+  store.logHabit('water', 'yes');
+  assert.equal(three.isDone('habits', store.getState()), true);
+  store.update(draft => { draft.habitDefinitions.forEach(habit => { habit.archived = true; }); });
+  assert.match(three.suggestion('habits').title, /Add your first habit/, 'no habits: it says how to start');
+});
+
+test('setup: the three you pick choose what is hidden', () => {
+  store.clearData();
+  store.finishOnboarding({ dailyPicks: ['focus', 'study', 'habits'], starterHabits: [{ id: 'water', title: 'Drink 8 glasses of water' }] });
+  assert.deepEqual(store.getState().dailyPicks, ['focus', 'study', 'habits']);
+  assert.deepEqual([...store.getState().hiddenSections].sort(), ['faith', 'workouts']);
+  store.pickThree(['faith', 'focus', 'habits']);
+  assert.deepEqual(store.getState().hiddenSections, ['workouts'], 'picking an area brings its page back');
+  store.pickThree(['faith', 'faith', 'habits']);
+  assert.deepEqual(store.getState().dailyPicks, ['faith', 'focus', 'habits'], 'anything but three different areas is ignored');
+  store.clearData();
+  store.finishOnboarding({}, true);
+  assert.deepEqual(store.getState().hiddenSections, [], 'skipping setup hides nothing');
+});
+
+test('units: US phones start in pounds; a choice, or weights already logged, are never changed', () => {
+  assert.equal(store.homeUnit('America/Chicago', 'es-MX'), 'lb', 'where you are counts, not your language');
+  assert.equal(store.homeUnit('Asia/Manila', 'en-US'), 'kg', 'US English is the default in many countries');
+  assert.equal(store.homeUnit('UTC', 'en-US'), 'lb', 'no time zone to go by: the language decides');
+  assert.equal(store.homeUnit('Europe/London', 'en-GB'), 'kg');
+  assert.equal(store.homeUnit('America/Toronto', 'en-CA'), 'kg');
+  store.clearData(); // these tests run on New York time
+  assert.equal(store.getState().workoutPrefs.unit, 'lb');
+  store.update(draft => { draft.workoutPrefs.unit = 'kg'; draft.workoutPrefs.unitSet = true; });
+  store.update(draft => { draft.name = 'Sam'; });
+  assert.equal(store.getState().workoutPrefs.unit, 'kg', 'choosing kilograms sticks');
+  // An older save that never chose, once with weights logged in kilograms and once without.
+  const old = weight => ({ workoutPrefs: { unit: 'kg' }, workoutSessions: [{ id: 's', title: 'Lift', date: '2026-01-02', startedAt: 1, finishedAt: 2, durationSeconds: 60, exercises: [{ id: 'squat', name: 'Squat', unit: 'reps', sets: [{ reps: 5, weight }] }] }] });
+  store.restoreData(old(60));
+  assert.equal(store.getState().workoutPrefs.unit, 'kg', 'logged weights keep the unit they were typed in');
+  store.restoreData({ workoutSessions: old(60).workoutSessions });
+  assert.equal(store.getState().workoutPrefs.unit, 'kg', 'also when the save never mentioned a unit');
+  store.restoreData(old(0));
+  assert.equal(store.getState().workoutPrefs.unit, 'lb');
+  store.clearData();
+});
+
+test('reminders: due now or in the last 12 hours, once per day they fall on', async () => {
+  globalThis.document ??= undefined;
+  const { dueEvents, dailyReminder } = await import(new URL('js/reminders.js', root));
+  const event = (over = {}) => ({ id: 'e', title: 'Study', date: '2027-01-05', time: '16:00', reminder: true, remindedFor: '', recurrence: { frequency: 'none', interval: 1, days: [], until: '' }, ...over });
+  const due = (over, ...when) => dueEvents({ calendarEvents: [event(over)] }, new Date(2027, 0, ...when)).map(item => item.day);
+  assert.deepEqual(due({}, 5, 15, 59), []);
+  assert.deepEqual(due({}, 5, 16, 0), ['2027-01-05']);
+  assert.deepEqual(due({}, 5, 23, 0), ['2027-01-05'], 'missed while the app was closed');
+  assert.deepEqual(due({}, 6, 5, 0), [], 'too old to be worth a reminder');
+  assert.deepEqual(due({ time: '22:00' }, 6, 1, 0), ['2027-01-05'], 'last night’s, after midnight');
+  assert.deepEqual(due({ remindedFor: '2027-01-05' }, 5, 17, 0), [], 'already shown');
+  assert.deepEqual(due({ reminder: false }, 5, 17, 0), []);
+  assert.deepEqual(due({ time: '' }, 5, 9, 0), ['2027-01-05'], 'all-day events ring at 9');
+  const weekly = { recurrence: { frequency: 'weekly', interval: 1, days: ['TU'], until: '' }, remindedFor: '2027-01-05' };
+  assert.deepEqual(due(weekly, 12, 16, 1), ['2027-01-12'], 'a repeating event rings again on its next day');
+  assert.deepEqual(due(weekly, 13, 16, 1), []);
+  store.clearData();
+  store.update(draft => { draft.reminders = { enabled: true, time: '18:00', lastSent: '' }; });
+  const evening = new Date(); evening.setHours(18, 5, 0, 0);
+  assert.match(dailyReminder(store.getState(), evening).body, /faith, fitness and focus/);
+  store.toggleDailyCheck('faith', true);
+  assert.match(dailyReminder(store.getState(), evening).body, /Still open today: fitness and focus/);
+  store.update(draft => { draft.reminders.push = true; });
+  assert.equal(dailyReminder(store.getState(), evening), null, 'with push on, the server sends it');
+});
+
+test('calendar: all-day events stay all day, and reminders carry an alarm', () => {
+  store.clearData();
+  store.addCalendarEvent({ id: 'trip', title: 'Trip', date: '2027-03-01', time: '', type: 'custom', reminder: false });
+  assert.equal(store.getState().calendarEvents[0].time, '', 'no time means all day, not 9 in the morning');
+  const file = cal.serializeICS([{ id: 'trip', title: 'Trip', date: '2027-03-01', time: '' }, { id: 'lab', title: 'Lab, part 2', date: '2027-03-02', time: '08:30', minutes: 45, reminder: true }]);
+  assert.match(file, /DTSTART;VALUE=DATE:20270301/);
+  assert.match(file, /DTSTART:20270302T083000\r\nDURATION:PT45M/);
+  assert.equal((file.match(/BEGIN:VALARM/g) || []).length, 1);
+  assert.match(file, /DTSTAMP:\d{8}T\d{6}Z/);
+  const back = cal.parseICS(file);
+  assert.deepEqual(back.map(event => [event.title, event.date, event.time]), [['Trip', '2027-03-01', ''], ['Lab, part 2', '2027-03-02', '08:30']], 'and come back the same');
+  const link = new URL(cal.googleCalendarUrl({ title: 'Check-in', date: '2027-03-02', time: '18:00', recurrence: { frequency: 'weekly', interval: 2, days: ['MO', 'WE'], until: '2027-04-01' } }, 5));
+  assert.equal(link.searchParams.get('recur'), 'RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;UNTIL=20270401');
+});
+
+test('active days: anything you do in the app counts, not only habits', async () => {
+  const { activeDayCount, anythingDone } = await import(new URL('js/streak.js', root));
+  store.clearData();
+  assert.equal(activeDayCount(store.getState()), 0);
+  store.update(draft => { draft.devotionalRead[dayKey(4)] = true; draft.workoutLogs.push({ id: 'a', title: 'Run', minutes: 20, date: dayKey(3) }); draft.journal.push({ id: 'j', date: dayKey(2), text: 'Good day' }); });
+  store.toggleDailyCheck('study', true, dayKey(1));
+  store.logHabit('water', 'yes');
+  assert.equal(activeDayCount(store.getState()), 5, 'devotional, workout, reflection, check-off and habit');
+  assert.equal(anythingDone(store.getState(), dayKey(3)), true);
+  assert.equal(anythingDone(store.getState(), dayKey(9)), false);
+  store.logHabit('water', 'no', '', dayKey(8));
+  assert.equal(anythingDone(store.getState(), dayKey(8)), false, 'a No is a record, not something done');
+});
+
+test('habits: the last 7 days in plain words', async () => {
+  const { habitWeek } = await import(new URL('js/habit-utils.js', root));
+  const today = new Date(2026, 5, 30, 12); // a Tuesday
+  const key = back => { const date = new Date(2026, 5, 30 - back, 12); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; };
+  const logs = entries => Object.fromEntries(Object.entries(entries).map(([back, status]) => [key(back), { run: { status } }]));
+  const daily = { id: 'run', schedule: { type: 'daily', days: [], target: 3 } };
+  const week = habitWeek(daily, logs({ 8: 'yes', 6: 'yes', 5: 'yes', 4: 'no', 3: 'skip', 1: 'yes' }), today);
+  assert.deepEqual(week.days.map(day => day.status), ['yes', 'yes', 'no', 'skip', 'missed', 'yes', 'open'], 'oldest first, today last');
+  assert.equal(week.text, '3 of the last 5 days', 'skipped days and an unfinished today don’t count');
+  assert.equal(habitWeek(daily, logs({ 1: 'yes', 0: 'yes' }), today).text, '2 of the last 2 days', 'days before you started don’t count');
+  assert.equal(habitWeek(daily, {}, today).text, '', 'nothing logged yet');
+  const weekdays = { id: 'run', schedule: { type: 'weekdays', days: [1, 3], target: 3 } }; // Mon, Wed
+  assert.equal(habitWeek(weekdays, logs({ 20: 'yes', 6: 'yes', 1: 'no' }), today).text, '1 of the last 2 planned days');
+  const weekly = { id: 'run', schedule: { type: 'weekly', days: [], target: 3 } };
+  assert.equal(habitWeek(weekly, logs({ 3: 'yes', 1: 'yes', 0: 'yes' }), today).text, '2 of 3 this week', 'weeks start on Monday');
 });
 
 const bible = await import(new URL('js/bible-plans.js', root));
@@ -156,6 +280,9 @@ test('weekly note: counts only, and an offline note for everyone', () => {
   assert.doesNotMatch(described, /SECRET/);
   assert.match(described, /3 of 7 days/);
   assert.match(weekly.localNote(summary), /solid week/);
+  const gentle = weekly.localNote(summary, true);
+  assert.doesNotMatch(gentle.replace(/\([^)]*\)/g, ''), /\d|gap|slipped|streak/i, 'Grace mode: no counting, no gaps pointed out');
+  assert.match(gentle, /You showed up for faith, fitness and focus this week/);
 });
 
 test('sections can be hidden; unknown names and bad rest days are dropped', () => {
@@ -197,13 +324,28 @@ test('mastery tests: saved tests are cleaned, broken questions dropped', () => {
   assert.deepEqual(test.mistakes, { misread: 0, forgot: 0, time: 0, concept: 0 });
 });
 
+const { dayText } = await import(new URL('js/calendar-utils.js', root));
+
+test('dates in words: the year only when it isn’t obvious', () => {
+  const today = new Date(2026, 11, 25);
+  assert.equal(dayText('2027-01-19', today), 'Tue, Jan 19');
+  assert.equal(dayText('2026-12-11', today), 'Fri, Dec 11');
+  assert.equal(dayText('2027-09-03', today), 'Sep 3, 2027');
+  assert.equal(dayText('2025-11-20', today), 'Nov 20, 2025');
+  assert.equal(dayText('', today), '');
+  assert.equal(dayText('someday', today), 'someday', 'anything that isn’t a date is left alone');
+});
+
 const planner = await import(new URL('js/build-planner.js', root));
 
-test('goal planner: every build and equipment gives a full week from real exercises', () => {
+test('goal planner: every goal, sport and kind of equipment gives a full week from real exercises', () => {
   const ids = new Set(library.map(item => item.id));
-  for (const build of Object.keys(planner.BUILDS)) for (const equipment of ['bodyweight', 'dumbbells', 'gym']) for (const days of [2, 3, 4, 6]) {
-    const plan = planner.localPlan({ build, equipment, days, minutes: 45, experience: 'beginner', age: '16-17' }, library);
-    assert.equal(plan.days.length, days, `${build}/${equipment}/${days}`);
+  assert.deepEqual(Object.keys(planner.BUILDS).slice(0, 2), ['strength', 'sport'], 'what you can do comes first');
+  assert.ok(Object.values(planner.BUILDS).every(item => !/taper|hourglass|toned|waist|hips|slim|shape/i.test(`${item.label} ${item.blurb} ${item.name}`)), 'no goal is about how a body looks');
+  const goals = [...Object.keys(planner.BUILDS).map(build => ({ build })), ...Object.keys(planner.SPORTS).map(sport => ({ build: 'sport', sport }))];
+  for (const { build, sport } of goals) for (const equipment of ['bodyweight', 'dumbbells', 'gym']) for (const days of [2, 3, 4, 6]) {
+    const plan = planner.localPlan({ build, sport, equipment, days, minutes: 45, experience: 'beginner', age: '16-17' }, library);
+    assert.equal(plan.days.length, days, `${build}/${sport}/${equipment}/${days}`);
     plan.days.forEach(day => {
       assert.ok(day.exercises.length >= 3, `${build}/${equipment} ${day.title} has ${day.exercises.length}`);
       day.exercises.forEach(item => assert.ok(ids.has(item.id), item.id));
@@ -214,10 +356,12 @@ test('goal planner: every build and equipment gives a full week from real exerci
   const teen = planner.localPlan({ build: 'strength', equipment: 'gym', days: 3, minutes: 60, experience: 'advanced', age: 'under-16' }, library);
   assert.match(teen.notes[0], /Under 18/);
   assert.ok(teen.days.flatMap(day => day.exercises).every(item => item.reps >= 8 || item.unit === 'seconds' || item.reps === 12), 'no 5-rep strength sets for under-16s');
-  const vtaper = planner.localPlan({ build: 'v-taper', equipment: 'gym', days: 3, minutes: 45, experience: 'beginner', age: '18-29' }, library);
-  const muscles = vtaper.days[0].exercises.map(item => library.find(entry => entry.id === item.id).muscle);
-  assert.ok(muscles.filter(muscle => ['Back', 'Upper back', 'Shoulders'].includes(muscle)).length >= 3, `V-taper day leans on back and shoulders: ${muscles}`);
-  const program = planner.toProgram(vtaper);
+  // Saved before the goals were renamed: still understood.
+  const upper = planner.localPlan({ build: 'v-taper', equipment: 'gym', days: 3, minutes: 45, experience: 'beginner', age: '18-29' }, library);
+  assert.match(upper.title, /^Upper-body plan/);
+  const muscles = upper.days[0].exercises.map(item => library.find(entry => entry.id === item.id).muscle);
+  assert.ok(muscles.filter(muscle => ['Back', 'Upper back', 'Shoulders'].includes(muscle)).length >= 3, `an upper-body day leans on back and shoulders: ${muscles}`);
+  const program = planner.toProgram(upper);
   assert.deepEqual(program.parts.map(part => part.days[0]), [1, 3, 5]);
   assert.equal(program.parts[0].exercises[0].length, 6);
 });
@@ -428,12 +572,11 @@ test('grade calculator: weighted grade and the score needed on the next test', a
   assert.equal(tools.neededOnNextTest({ ...entry, weights: { tests: 0, quizzes: 50, homework: 50 } }), null);
 });
 
-test('study streak, level, weak topics and speaking match', async () => {
+test('study this week, weak topics and speaking match', async () => {
   const tools = await import(new URL('js/study-tools.js', root));
   const today = new Date('2026-12-21T12:00:00');
-  assert.equal(tools.studyStreak({ '2026-12-21': 3, '2026-12-20': 1, '2026-12-19': 2, '2026-12-17': 5 }, today), 3);
-  assert.equal(tools.studyStreak({ '2026-12-20': 1, '2026-12-19': 2 }, today), 2, 'not studied yet today: the streak still counts to yesterday');
-  assert.deepEqual(tools.studyLevel({ a: 30, b: 45 }), { level: 2, total: 75, toNext: 25 });
+  assert.equal(tools.studiedThisWeek({ '2026-12-21': 3, '2026-12-20': 1, '2026-12-17': 5, '2026-12-14': 9 }, today), 3, 'days with a review in the last 7, today included');
+  assert.equal(tools.studiedThisWeek({}, today), 0);
   const state = normalized({ studyMissed: [{ deck: 'Chem', topic: 'Moles', question: 'Q1', choices: ['a', 'b', 'c', 'd'], answer: 0, misses: 3 }],
     studyTests: [{ id: 't1', deck: 'Chem', weak: { moles: 2, Bonds: 1 }, questions: [{ q: 'x', choices: ['a', 'b', 'c', 'd'], answer: 0 }] }] });
   const weak = tools.weakTopics(state);
@@ -579,6 +722,12 @@ test('focus sounds: pink, white and drone fill a loop with sound in range', asyn
     const channel = fillSound(type, new Float32Array(8000), 4000);
     const peak = Math.max(...channel.map(Math.abs));
     assert.ok(peak > 0.05 && peak <= 1, `${type} peak ${peak}`);
+  }
+  // Noise is random and can wander: even the loudest run has to stay in range, or it crackles.
+  const loudest = new Function('Math', `${body.replace('export ', '')}; return fillSound;`)(Object.create(Math, { random: { value: () => 0.999 } }));
+  for (const type of ['pink', 'white', 'brown']) {
+    const peak = Math.max(...loudest(type, new Float32Array(8000), 4000).map(Math.abs));
+    assert.ok(peak <= 1, `the loudest ${type} noise peaks at ${peak}`);
   }
   const drone = fillSound('drone', new Float32Array(8000), 4000);
   assert.ok(Math.abs(drone[0] - drone[7999]) < 0.2, 'the drone loop joins without a jump');
@@ -962,4 +1111,1135 @@ test('workout skill tree: counts workouts, hours, weights, records, cardio and s
   assert.equal(laid.branches.find(branch => branch.name === 'Strength').nodes[0].label, '1 session with weights');
   assert.equal(laid.branches.find(branch => branch.name === 'Strength').nodes[2].label, '5 records (beat your best)');
   assert.equal(workoutTree({}).branches[0].have, 0, 'empty state works');
+});
+
+test('offline: the file list has every file once, all of them real, and leaves no page or script out', async () => {
+  const { existsSync, readdirSync } = await import('node:fs');
+  const worker = readFileSync(new URL('sw.js', root), 'utf8');
+  const list = [...worker.slice(worker.indexOf('const PRECACHE = ['), worker.indexOf('];', worker.indexOf('const PRECACHE = ['))).matchAll(/'([^']+)'/g)].map(match => match[1]);
+  assert.deepEqual(list.filter((file, index) => list.indexOf(file) !== index), [], 'one listed twice would stop the app from installing at all');
+  assert.deepEqual(list.filter(file => file !== './' && !existsSync(new URL(file, root))), []);
+  const files = [...readdirSync(new URL('.', root)).filter(name => name.endsWith('.html')), ...readdirSync(new URL('js/', root)).filter(name => name.endsWith('.js')).map(name => `js/${name}`), ...readdirSync(new URL('js/pages/', root)).map(name => `js/pages/${name}`)];
+  assert.deepEqual(files.filter(file => !list.includes(file)), []);
+});
+
+// ---------- Meridian understands everyday sentences on this device, signed in or not ----------
+const filledState = (await import('node:module')).createRequire(import.meta.url)('./filled-state.cjs');
+const NOW = new Date(2027, 2, 10, 15, 0); // Wednesday, March 10, 3 pm
+/** An app that's been used, with its dates counted from NOW instead of today. */
+const usedApp = () => {
+  const shift = Math.round((new Date(2027, 2, 10, 12) - new Date(new Date().setHours(12, 0, 0, 0))) / 864e5);
+  const move = value => JSON.parse(JSON.stringify(value).replace(/\d{4}-\d{2}-\d{2}/g, key => { const [y, m, d] = key.split('-').map(Number); return store.getDayKey(new Date(y, m - 1, d + shift, 12)); }));
+  store.clearData();
+  store.update(state => { Object.assign(state, move(filledState())); });
+};
+const meridian = async () => { const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root)); return (text, options = {}) => parseCommand(text, NOW) || understand(text, NOW, options); };
+
+test('Meridian: events said plainly, with no “add”, become events to confirm', async () => {
+  usedApp();
+  const ask = await meridian();
+  for (const [said, title, when] of [
+    ['Chem test Friday at 8', 'Chem test', /Friday, Mar 12 at 8:00\sAM/], ['chem test on friday at 8am', 'Chem test', /Friday, Mar 12 at 8:00\sAM/],
+    ['I have a math quiz tomorrow', 'Math quiz', /Thursday, Mar 11 \(all day\)/], ['dentist april 14 3:30pm', 'Dentist', /Wednesday, Apr 14 at 3:30\sPM/],
+    ['basketball practice every tuesday and thursday at 5', 'Basketball practice', /every Tuesday and Thursday at 5:00\sPM/],
+    ['my essay is due monday', 'Essay is due', /Monday, Mar 15/], ['I work saturday 10am-2pm', 'Work', /Saturday, Mar 13 at 10:00\sAM/]
+  ]) {
+    const answer = ask(said);
+    assert.equal(answer?.kind, 'event', said);
+    assert.match(answer.summary, new RegExp(`“${title}”`), said);
+    assert.match(answer.summary, when, said);
+  }
+  const quiz = ask('Chem test Friday at 8');
+  assert.match(quiz.summary, /study sessions/, 'a test comes with a study plan, like the Calendar’s quick add');
+  quiz.apply();
+  const saved = store.getState();
+  assert.equal(saved.calendarEvents[0].title, 'Chem test');
+  assert.equal(saved.studyExams['Chem test'], '2027-03-12');
+  ask('basketball practice every tuesday and thursday at 5').apply();
+  assert.deepEqual(store.getState().calendarEvents[0].recurrence, { frequency: 'weekly', interval: 1, days: ['TU', 'TH'], until: '' });
+});
+
+test('Meridian: talking isn’t turned into events', async () => {
+  usedApp();
+  const ask = await meridian();
+  for (const said of ['I failed my chem test on Friday', 'I’m nervous about the test tomorrow', 'What is a mole?', 'Friday was awful', 'can you help me study for friday', 'I can’t wait for friday', 'My grandma has cancer', 'thanks', 'why is the sky blue', 'how do i study for a test', 'how do i focus better', 'show me a quick workout', 'I love basketball', 'tell me about Moses', 'I did great today and I want to talk about it', 'where is France', 'write an essay about dogs due friday', 'my friend is moving away saturday and i feel sad']) assert.equal(ask(said), null, said);
+});
+
+test('Meridian: repeats, time ranges and far dates are read right', async () => {
+  usedApp();
+  const ask = await meridian();
+  for (const [said, title, when] of [
+    ['remind me every day at 9pm to take out my contacts', 'Take out my contacts', /every day at 9:00\sPM/], ['remind me tomorrow to bring my calculator', 'Bring my calculator', /Thursday, Mar 11/],
+    ['remind me in 10 minutes to check the oven', 'Check the oven', /3:10\sPM/], ['remind me every weekday at 7am to pack lunch', 'Pack lunch', /every weekday at 7:00\sAM/],
+    ['remind me every morning at 7 to pray', 'Pray', /every day at 7:00\sAM/], ['block out sunday 9am church every week', 'Church', /every Sunday at 9:00\sAM/],
+    ['schedule study group saturday from 2 to 4', 'Study group', /Saturday, Mar 13 at 2:00\sPM/], ['schedule dentist in 2 weeks', 'Dentist', /Wednesday, Mar 24/], ['schedule camp in a month', 'Camp', /Saturday, Apr 10/]
+  ]) {
+    const answer = ask(said);
+    assert.equal(answer?.kind, 'event', said);
+    assert.match(answer.summary, new RegExp(`“${title}”`), `${said} → ${answer.summary}`);
+    assert.match(answer.summary, when, `${said} → ${answer.summary}`);
+  }
+  ask('remind me every day at 9pm to take out my contacts').apply();
+  assert.deepEqual([store.getState().calendarEvents[0].recurrence.frequency, store.getState().calendarEvents[0].reminder], ['daily', true]);
+  assert.match(ask('add a goal: run a 5k by may').summary, /“Run a 5k”, due Saturday, May 1/);
+  const habit = ask('add a habit to stretch every monday and friday');
+  assert.match(habit.summary, /“Stretch”.*Monday and Friday/);
+  habit.apply();
+  const { type, days } = store.getState().habitDefinitions.at(-1).schedule;
+  assert.deepEqual([type, days], ['weekdays', [1, 5]]);
+});
+
+test('Meridian: answers questions about your own calendar', async () => {
+  usedApp(); // Chemistry test Mar 13 10:00, Science fair Mar 22 (all day), Youth group weekly from Mar 3 (a Wednesday) 18:30
+  const ask = await meridian();
+  const say = said => { const answer = ask(said); assert.equal(answer?.kind, 'show', said); return answer.text; };
+  assert.match(say('what’s on my calendar today'), /6:30\sPM.*Youth group/, 'repeating events count');
+  assert.doesNotMatch(say('what’s on my calendar today'), /Science fair/);
+  assert.match(say('what do i have saturday'), /10:00\sAM.*Chemistry test/);
+  assert.match(say('what’s on my calendar tomorrow'), /Nothing/);
+  assert.match(say('am i free thursday'), /free/i);
+  assert.match(say('do i have anything saturday?'), /Chemistry test/);
+  assert.match(say('what’s coming up'), /Youth group[\s\S]*Chemistry test/);
+  assert.match(say('what’s on my calendar this week'), /Chemistry test/);
+  assert.match(say('when is my chemistry test'), /Saturday, Mar 13 at 10:00\sAM.*3 days/);
+  assert.match(say('what time is youth group'), /Wednesday, Mar 10 at 6:30\sPM/);
+  assert.match(ask('cancel youth group').summary, /every Wednesday/, 'not the date it first started');
+  assert.equal(ask('what time is it in Paris'), null);
+});
+
+test('Meridian: goals, habits, grades, cards and lifts, from what you’ve saved', async () => {
+  usedApp();
+  const ask = await meridian();
+  const text = said => ask(said)?.text || '';
+  assert.match(text('show my goals'), /Read 12 books[\s\S]*Finish the science fair project/);
+  store.update(state => { state.goals[0].log = [{ date: '2027-03-01', amount: 3 }]; });
+  assert.match(text('how close am i to reading 12 books'), /3 of 12 books/);
+  const log = ask('I read 1 book today');
+  assert.match(log.summary, /“Read 12 books”.*4 of 12/);
+  log.apply();
+  assert.equal(store.getState().goals[0].log.at(-1).amount, 1);
+  assert.match(text('what habits are left'), /Daily Three|left/i);
+  assert.match(text('what’s left today'), /Faith|Fitness|Focus/);
+  store.update(state => { delete state.habitLogs['2027-03-10']; });
+  for (const said of ['I drank my water', 'check off water', 'mark water done']) assert.match(ask(said)?.summary || '', /Drink 8 glasses of water/, said);
+  assert.match(ask('i did my reading')?.summary || '', /Read 10 pages/);
+  assert.match(text('what’s my grade in chemistry'), /8\d(\.\d)?%/);
+  assert.match(text('what do i need on my next chemistry test to get an A'), /Chemistry/);
+  assert.match(text('how many cards are due'), /card/);
+  assert.match(text('how much did i squat last time'), /Goblet squat/);
+  const run = ask('log a 30 minute run');
+  assert.match(run.summary, /run: 30 minutes/);
+  run.apply();
+  assert.deepEqual([store.getState().cardioLogs[0].type, store.getState().cardioLogs[0].minutes, store.getState().workoutLogs[0].minutes], ['Run', 30, 30]);
+  assert.match(ask('i ran 3 miles in 28 minutes').summary, /3 mi/);
+  assert.match(text('i ran 3 miles'), /How long/);
+  assert.match(ask('start a 25 minute focus timer').summary, /25/);
+});
+
+test('Meridian: finds anything in the app, does everyday math, and says what it is', async () => {
+  usedApp();
+  const ask = await meridian();
+  const link = said => ask(said)?.links?.[0]?.href;
+  for (const [said, place] of [['how do i turn on dark mode', 'settings.html#mode-options'], ['how do i export my data', 'settings.html#export'], ['where are my notes', 'focus.html#notes'], ['how do i add a friend', 'index.html#partners'], ['how do i change my daily three', 'settings.html#track-options'], ['open settings', 'settings.html'], ['go to workouts', 'workouts.html'], ['take me to the bible reading plan', 'faith.html#bible-plan'], ['turn on dark mode', 'settings.html#mode-options'], ['how do i delete my account', 'settings.html#account']]) assert.equal(link(said), place, said);
+  assert.match(ask('what’s 15% of 80').text, /= 12\b/);
+  assert.match(ask('20% off 45').text, /36/);
+  assert.match(ask('convert 5 miles to km').text, /8\.05 km/);
+  assert.match(ask('how many pounds is 60 kg').text, /132\.3 lb/);
+  assert.match(ask('are you a real person').text, /software|not a person/i);
+});
+
+test('Meridian: forgives typos, but never guesses at deleting', async () => {
+  usedApp();
+  const { fixTypos } = await import(new URL('js/meridian-answers.js', root));
+  const ask = await meridian();
+  const again = said => ask(said) || ask(fixTypos(said));
+  assert.match(again('remnd me to call mom tomoro at 5').summary, /“Call mom” on Thursday, Mar 11 at 5:00\sPM/);
+  assert.match(again('shedule dentist tuesdy 3pm').summary, /“Dentist”.*Tuesday, Mar 16 at 3:00\sPM/);
+  assert.equal(fixTypos('My grandma has cancer'), 'My grandma has cancer');
+  assert.equal(fixTypos('the match on friday'), 'the match on friday');
+});
+
+test('Meridian: changing what’s there: later, one day off, a new name, or gone', async () => {
+  usedApp();
+  const ask = await meridian();
+  const find = title => store.getState().calendarEvents.find(event => event.title === title);
+  assert.match(ask('push the science fair back a week').summary, /Monday, Mar 22 to Monday, Mar 29/);
+  assert.match(ask('move the chemistry test 2 days earlier').summary, /to Thursday, Mar 11 at 10:00\sAM/);
+  assert.match(ask('move chemistry test an hour later').summary, /at 11:00\sAM/);
+  // The test's date in Study goes with it, so the study plan stays right.
+  const moved = ask('move chemistry test to monday').apply();
+  assert.deepEqual([find('Chemistry test').date, store.getState().studyExams.Chemistry], ['2027-03-15', '2027-03-15']);
+  moved.undo();
+  assert.deepEqual([find('Chemistry test').date, store.getState().studyExams.Chemistry], ['2027-03-13', '2027-03-13']);
+  // One week off, without losing the rest.
+  const off = ask('cancel youth group this week');
+  assert.match(off.summary, /Skip “Youth group” on Wednesday, Mar 10/);
+  off.apply();
+  assert.match(ask('when is youth group').text, /Wednesday, Mar 17/);
+  assert.equal(cal.occursOn(find('Youth group'), new Date(2027, 2, 10)), false);
+  assert.match(cal.serializeICS([find('Youth group')]), /EXDATE:20270310T183000/);
+  assert.match(ask('no youth group next week').summary, /Mar 17/);
+  assert.match(ask('rename chemistry test to chem final').summary, /“Chemistry test” to “Chem final”/);
+  ask('rename chemistry test to chem final').apply();
+  assert.ok(find('Chem final'));
+  const goal = ask('delete my goal read 12 books');
+  assert.match(goal.summary, /Delete the goal “Read 12 books”/);
+  const undo = goal.apply().undo;
+  assert.equal(store.getState().goals.some(item => item.title === 'Read 12 books'), false);
+  undo();
+  assert.equal(store.getState().goals.some(item => item.title === 'Read 12 books'), true);
+  assert.match(ask('delete the water habit').summary, /“Drink 8 glasses of water”/);
+  ask('delete the water habit').apply();
+  assert.equal(store.getState().habitDefinitions.find(item => item.id === 'water').archived, true, 'its history is kept');
+});
+
+test('Meridian: “Friday” on a Friday is next week, and misspelled requests keep clean titles', async () => {
+  usedApp();
+  const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const wednesday = said => understand(said, NOW);
+  assert.match(wednesday('chem test wednesday at 8').summary, /Mar 17/);
+  assert.match(wednesday('chem test today at 8pm').summary, /Mar 10 at 8:00\sPM/);
+  assert.match(wednesday('shedule dentist tuesday 3pm').summary, /“Dentist”/);
+  const { parseCommand } = await import(new URL('js/commands.js', root));
+  assert.match(parseCommand('schedule my history project due april 20', NOW).summary, /“History project due”/);
+  const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root));
+  store.update(state => { state.water = {}; });
+  assert.match(offlineReply('how much water did i have', buildContext()).text, /0 glasses/);
+  assert.match(offlineReply('what is a mole', buildContext(), { guest: true }).text, /sign in/i);
+});
+
+test('calendar: every month and every year', () => {
+  const on = (event, ...day) => cal.occursOn({ recurrence: { interval: 1, days: [], until: '', ...event.recurrence }, ...event }, new Date(...day));
+  const birthday = { date: '2027-05-03', recurrence: { frequency: 'yearly' } };
+  assert.deepEqual([on(birthday, 2027, 4, 3), on(birthday, 2028, 4, 3), on(birthday, 2028, 5, 3), on(birthday, 2028, 4, 4), on(birthday, 2026, 4, 3)], [true, true, false, false, false]);
+  const rent = { date: '2027-01-31', recurrence: { frequency: 'monthly' } };
+  assert.deepEqual([on(rent, 2027, 1, 28), on(rent, 2027, 2, 31), on(rent, 2027, 3, 30), on(rent, 2027, 3, 29)], [true, true, true, false], 'the 31st falls on the last day of a shorter month');
+  const leap = { date: '2028-02-29', recurrence: { frequency: 'yearly' } };
+  assert.deepEqual([on(leap, 2029, 1, 28), on(leap, 2032, 1, 29), on(leap, 2032, 1, 28)], [true, true, false]);
+  // Kept by the app, and in and out of a calendar file.
+  store.clearData(); store.restoreData({ calendarEvents: [{ id: 'b', title: 'Mom’s birthday', ...birthday }] });
+  const kept = store.getState().calendarEvents[0];
+  assert.equal(kept.recurrence.frequency, 'yearly');
+  const file = cal.serializeICS([kept]);
+  assert.match(file, /RRULE:FREQ=YEARLY/);
+  assert.equal(cal.parseICS(file)[0].recurrence.frequency, 'yearly');
+  assert.equal(cal.parseICS(file.replace('FREQ=YEARLY', 'FREQ=MONTHLY;BYDAY=2TU'))[0].recurrence.frequency, 'none', 'a pattern it can’t follow is one event, not a wrong repeat');
+});
+
+test('Meridian: the way people really type', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const wrong = [];
+  const check = (said, kind, pattern, options = {}) => {
+    const answer = parseCommand(said, NOW) || understand(said, NOW, options);
+    const text = answer ? (answer.kind === 'show' ? answer.text : answer.summary) : '';
+    if ((answer?.kind || null) !== kind || (pattern && !pattern.test(text))) wrong.push(`${said}\n        → ${answer ? `[${answer.kind}] ${text.replace(/\n/g, ' / ')}` : 'null'}   (wanted ${kind} ${pattern || ''})`);
+  };
+  // Dates and events
+  check('yo add bio test on the 15th', 'event', /“Bio test”.*Monday, Mar 15/);
+  check('hey can you add chem lab friday at 2', 'event', /“Chem lab”.*Friday, Mar 12 at 2:00\sPM/);
+  check('put moms birthday on may 3 every year', 'event', /“Moms birthday”.*every year on May 3/);
+  check('dads birthday is june 9 every year', 'event', /“Dads birthday”.*every year on Jun(?:e)? 9/);
+  check('rent due on the 1st every month', 'event', /“Rent due”.*every month on the 1st/);
+  check('work saturday 9 to 5', 'event', /“Work”.*Saturday, Mar 13 at 9:00\sAM/);
+  check('practice 4 to 6 tomorrow', 'event', /“Practice”.*Thursday, Mar 11 at 4:00\sPM/);
+  check('read chapters 3 to 5 for tomorrow', 'event', /“Read chapters 3 to 5”.*Mar 11 \(all day\)/); // chapters, not hours
+  check('movie night friday 7', 'event', /“Movie night”.*Friday, Mar 12 at 7:00\sPM/);
+  check('i have practice at 4 today', 'event', /“Practice”.*Wednesday, Mar 10 at 4:00\sPM/);
+  check('i got a dentist appointment next tuesday at 2:30', 'event', /“Dentist appointment”.*Tuesday, Mar 16 at 2:30\sPM/);
+  check('gym at 6', 'event', /“Gym”.*Wednesday, Mar 10 at 6:00\sPM/);
+  check('meeting with mr. lopez monday at lunch', 'event', /“Meeting with mr\. lopez”.*Monday, Mar 15 at 12:00\sPM/);
+  check('add flag football tryouts mar 19 at 3pm and remind me', 'event', /“Flag football tryouts”.*Mar 19 at 3:00\sPM.*remind/i);
+  check('add chem tst friday', 'event', /“Chem test”/);
+  check('my chemistry test moved to monday', 'event-move', /“Chemistry test” from Saturday, Mar 13.*to Monday, Mar 15/);
+  check('bio quiz got moved to thursday', 'event', /“Bio quiz”.*Thursday, Mar 11/);
+  check('youth group is at 7 now', 'event-move', /“Youth group”.*7:00\sPM/);
+  check('make youth group start at 7', 'event-move', /“Youth group”.*7:00\sPM/);
+  check('delete everything on friday', 'show', /one at a time/i);
+  check('clear my calendar', 'show', /one at a time/i);
+  // Questions about days
+  check('whats due this week', 'show', /Chemistry test/);
+  check('what hw do i have', 'show', /Chemistry test/);
+  check('how many days until my chemistry test', 'show', /3 days/);
+  check('how long until the science fair', 'show', /12 days/);
+  check('how many days until christmas', 'show', /290 days/);
+  check('when is easter', 'show', /Sunday, Mar 28.*18 days/);
+  check('when is thanksgiving', 'show', /Thursday, Nov 25/);
+  check('how many days until summer', 'show', /“summer”.*calendar/i);
+  check('what day is it', 'show', /Wednesday, March 10, 2027/);
+  check('what time is it', 'show', /3:00\sPM/);
+  check('when am i free tomorrow', 'show', /free/i);
+  check('when am i free today', 'show', /Youth group/);
+  // Reminders
+  check('remind me', 'show', /What should I remind you about/);
+  check('remind me an hour before my chemistry test', 'event', /Remind you: “Chemistry test at 10:00\sAM”.*Saturday, Mar 13 at 9:00\sAM/);
+  check('remind me the day before the science fair', 'event', /“Science fair is tomorrow”.*Sunday, Mar 21 at 6:00\sPM/);
+  check('remind me 30 minutes before youth group', 'event', /“Youth group at 6:30\sPM”.*Wednesday, Mar 10 at 6:00\sPM/);
+  check('remind me about the science fair', 'event-remind', /“Science fair”.*Monday, Mar 22 at 9:00\sAM/);
+  check('remind me about my chemistry test', 'show', /already.*“Chemistry test”/);
+  check('remind me when i get home to do laundry', 'show', /time/);
+  check('wake me up at 6', 'show', /alarm/i);
+  check('set an alarm for 6am', 'show', /alarm/i);
+  // Timers and goals
+  check('pomodoro', 'timer', /25 minutes/);
+  check('stop the timer', 'show', /No timer/);
+  check('save $200 by june', 'goal', /“Save \$200”.*Jun 1/);
+  // Logging
+  check('i worked out for 45 minutes', 'workout', /45 minutes/);
+  check('i lifted for an hour', 'workout', /60 minutes/);
+  check('i did my workout', 'show', /how long/i);
+  check('i did 50 pushups', 'show', /50/);
+  check('skip my workout today', 'workout-skip', /Full body A/);
+  check('i drank 2 glasses of water', 'water', /2 glasses.*2 of 8/);
+  check('log water', 'water', /1 glass.*1 of 8/);
+  check('i read my devotional', 'devotional', /devotional/);
+  check('i prayed today', 'faith', /Faith/);
+  check('i read john 3', 'faith', /John 3/);
+  check('i got a 92 on my chem test', 'grade', /92%.*Chemistry tests.*86\.9% to 87\.3%/);
+  check('i got 18/20 on my chemistry quiz', 'grade', /90%.*Chemistry quizzes/);
+  check('i got a 75 on my bio test', 'show', /Bio/);
+  // Faith
+  check('what should i read today', 'show', /Day 3 of 30.*Matthew 6–8/);
+  check('verse about strength', 'show', /Philippians 4:13|Isaiah 40:31/);
+  check('give me a bible verse for anxiety', 'show', /Philippians 4:6–7|1 Peter 5:7/);
+  // Looking back
+  check('how many workouts did i do this month', 'show', /4 workouts/);
+  check('how long did i focus this week', 'show', /100 minutes/);
+  check('how many miles did i run this month', 'show', /3\.1 mi/);
+  check('what did i do yesterday', 'show', /25 minutes of focus/);
+  check('what level am i', 'show', /Level 7.*640 XP/);
+  // School
+  check('whats my gpa', 'show', /3\.0/);
+  check('what should i study first', 'show', /Chemistry/);
+  check('make a study plan', 'show', /Chemistry/);
+  check('make a study plan', null, null, { ai: true });
+  // Notes and to-dos
+  check('make a note: ask about the lab', 'note', /“Ask about the lab”/);
+  check('note to self buy poster board', 'note', /“Buy poster board”/);
+  check('add milk to my to-do list', 'task', /“Milk”/);
+  check('search my notes for molar', 'show', /Moles/);
+  check('open my chem notes', 'show', /Moles/);
+  // The app itself
+  check('sign out', 'show', /Account/);
+  check('delete my account', 'show', /Account/);
+  check('change my name to alex', 'name', /“Alex”/);
+  check('call me alex', 'name', /“Alex”/);
+  check('make the text bigger', 'show', /Text size/);
+  check('change the color to blue', 'show', /Accent color/);
+  check('is my data private', 'show', /this device/);
+  check('whats new', 'show', /Daily Three/);
+  check('i found a bug', 'show', /report/i);
+  check('play some music', 'show', /music/i);
+  check('play worship music', 'show', /Worship music/);
+  check('make me a workout plan', 'show', /strength or your sport/i);
+  check('make me a workout plan', null, null, { ai: true });
+  check('my knee hurts', 'show', /doctor/);
+  check('my knee hurts', null, null, { ai: true });
+  // Math
+  check('whats 3/4 as a percent', 'show', /75%/);
+  check('square root of 144', 'show', /= 12$/);
+  check('20% tip on 35', 'show', /7.*42/);
+  check('what is 5 squared', 'show', /= 25$/);
+  check('solve 2x + 3 = 11', 'show', /x = 4/);
+  check('3x - 5 = 10', 'show', /x = 5/);
+  // Left for the AI, or for an honest “I can’t answer that here”
+  ['tell me a joke', 'how do i get better at chemistry', 'i failed my test', 'what is the capital of france', 'how many calories in a banana', 'write me a story about a dragon', 'i miss my friend', 'my mom is sick', 'should i quit the team', 'what does the bible say about tattoos', 'why do we have seasons', 'i want to talk about friday', 'is water wet', 'who won the game last night'].forEach(said => check(said, null, null, { ai: true }));
+  assert.equal(wrong.length, 0, `${wrong.length} misread:\n      ${wrong.join('\n      ')}`);
+});
+
+test('Meridian: what those requests do when you confirm, and undo', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const today = store.getDayKey(NOW);
+  const ask = said => { const answer = parseCommand(said, NOW) || understand(said, NOW); assert.ok(answer?.apply, said); return answer; };
+  const state = () => store.getState();
+  /** Confirm it, look, undo it, and everything is as it was. */
+  const round = (said, look, expected) => {
+    usedApp();
+    const whole = () => JSON.parse(JSON.stringify({ ...state(), firstWeek: null })); // the first-week checklist keeps its ticks
+    const before = whole();
+    const done = ask(said).apply();
+    assert.deepEqual(look(state()), expected, said);
+    assert.equal(typeof done.undo, 'function', `${said}: can be undone`);
+    done.undo();
+    assert.deepEqual(whole(), before, `${said}: undo puts everything back`);
+  };
+  const event = title => current => { const found = current.calendarEvents.find(item => item.title === title); return found && [found.date, found.time, found.recurrence.frequency, found.reminder]; };
+  round('put moms birthday on may 3 every year', event('Moms birthday'), ['2027-05-03', '', 'yearly', false]);
+  round('add flag football tryouts mar 19 at 3pm and remind me', event('Flag football tryouts'), ['2027-03-19', '15:00', 'none', true]);
+  round('remind me an hour before my chemistry test', event('Chemistry test at 10:00 AM'), ['2027-03-13', '09:00', 'none', true]);
+  round('remind me about the science fair', event('Science fair'), ['2027-03-22', '', 'none', true]);
+  round('Chem quiz friday at 8', current => [Boolean(event('Chem quiz')(current)), current.studyExams['Chem quiz'] || current.studyExams.Chem], [true, '2027-03-12']);
+  round('save $200 by june', current => current.goals.at(-1).title, 'Save $200');
+  round('add a habit: stretch', current => current.habitDefinitions.at(-1).title, 'Stretch');
+  round('skip my workout today', current => current.workoutRoutines[0].skip, [today]);
+  round('i worked out for 45 minutes', current => [current.workoutLogs[0].minutes, current.workoutLogs[0].date], [45, today]);
+  round('i got a 92 on my chem test', current => current.studyGrades.Chemistry.scores.tests, [88, 91, 92]);
+  round('make a note: ask about the lab', current => current.studyNotes[0].title, 'Ask about the lab');
+  round('add milk to my to-do list', current => current.focusTasks.at(-1).title, 'Milk');
+  round('change my name to alex', current => current.name, 'Alex');
+  round('change my book goal to 20 books', current => [current.goals[0].target, current.goals[0].title], [20, 'Read 20 books']);
+  round('cancel my reminder about the chemistry test', event('Chemistry test'), ['2027-03-13', '10:00', 'none', false]);
+  round('i did legs for an hour', current => [current.workoutLogs[0].title, current.workoutLogs[0].minutes], ['Legs', 60]);
+});
+
+test('Meridian: verses by topic are word for word, and topics are matched as whole words', async () => {
+  const { VERSES, verseFor } = await import(new URL('js/verses.js', root));
+  assert.ok(VERSES.length >= 40 && VERSES.every(([ref, text]) => /^\d? ?[A-Z][a-z]+ \d+:\d+(?:–\d+)?$/.test(ref) && text.length > 20 && !/[[\]#<>]/.test(text)));
+  assert.equal(new Set(VERSES.map(([ref]) => ref)).size, VERSES.length);
+  assert.match(verseFor('a verse about being scared')[0], /Joshua 1:9|Isaiah 41:10/);
+  assert.match(verseFor('verse for my math test')[0], /James 1:5|Proverbs 3:5–6/);
+  assert.equal(verseFor('a verse about giraffes'), null);
+  const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root));
+  usedApp();
+  const guest = said => offlineReply(said, buildContext(), { guest: true }).text;
+  for (const said of ['whats the weather', 'tell me about the universe', 'is airplane mode bad', 'quite a lot of brunch', 'how many calories in a banana', 'who won the game last night', 'when was the civil war']) assert.match(guest(said), /without the AI/, said);
+  // "Week" in a sentence isn't asking how the week went.
+  for (const said of ['mission trip first week of june', 'the last week of school is may 24', 'i only have practice this week']) assert.match(guest(said), /without the AI/, said);
+  for (const said of ['how did i do this week', 'show me my weekly recap', 'how did this week go?', 'how was my week', 'how did my week go', 'how’s my week looking', 'week review', 'weekly summary', 'what did i get done this week', 'my progress', 'I want to talk about my week']) assert.match(guest(said), /Last 7 days/, said);
+  for (const said of ['set up my week', 'plan my week', 'help me plan my week', 'help me organize my week']) assert.match(guest(said), /set up your week/, said);
+  for (const said of ['my week was rough', 'this week has been so long', 'today was a long day', 'today is a bad day', 'its been a hard week']) assert.match(guest(said), /sorry|hard|heavy/i, said);
+  assert.match(guest('i failed my test'), /sorry/i);
+  assert.match(guest('im bored'), /flashcards|walk/i);
+  assert.match(guest('i feel sad'), /sorry|hard|heavy/i);
+  assert.match(guest('im so tired'), /Rest/);
+  assert.match(guest('give me a quick workout'), /circuit/);
+});
+
+test('Meridian: what the AI is told is next on your calendar includes what repeats', async () => {
+  usedApp();
+  const { mentorContext } = await import(new URL('js/nadir.js', root));
+  const { upcoming } = mentorContext(store.getState(), NOW);
+  assert.deepEqual(upcoming.slice(0, 2), ['Youth group 2027-03-10 18:30', 'Chemistry test 2027-03-13 10:00']);
+});
+
+test('Meridian: moving something that repeats moves its weekday too, and says so', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const ask = said => parseCommand(said, NOW) || understand(said, NOW);
+  const group = () => store.getState().calendarEvents.find(event => event.title === 'Youth group');
+  usedApp();
+  const later = ask('make youth group start at 7');
+  assert.match(later.summary, /“Youth group” from every Wednesday at 6:30\sPM to every Wednesday at 7:00\sPM/);
+  const before = JSON.stringify(group());
+  const day = ask('move youth group to thursday');
+  assert.match(day.summary, /from every Wednesday at 6:30\sPM to every Thursday at 6:30\sPM/);
+  const done = day.apply();
+  assert.deepEqual([10, 11, 17, 18].map(date => cal.occursOn(group(), new Date(2027, 2, date))), [false, true, false, true]);
+  done.undo();
+  assert.equal(JSON.stringify(group()), before);
+  // The same when the weekday is written into the repeat.
+  ask('basketball practice every tuesday at 5').apply();
+  ask('move basketball practice to friday').apply();
+  const practice = store.getState().calendarEvents.find(event => event.title === 'Basketball practice');
+  assert.deepEqual([16, 19, 23, 26].map(date => cal.occursOn(practice, new Date(2027, 2, date))), [false, true, false, true], 'it was to start on Tuesday the 16th');
+  // On several days there's no telling which one is meant.
+  ask('choir every monday and wednesday at 4').apply();
+  assert.match(ask('move choir to friday').text, /every Monday and Wednesday.*calendar/s);
+  assert.match(ask('move choir to 5').summary, /every Monday and Wednesday at 5:00\sPM/);
+  // Things the app doesn't keep are said plainly, never pretended.
+  assert.match(ask('i weigh 150').text, /doesn’t keep body weight/);
+  assert.match(ask('i slept 7 hours').text, /sleep/);
+});
+
+test('Meridian: several days, two things at once, date ranges, and other everyday turns of phrase', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const wrong = [];
+  const check = (said, kind, pattern, options = {}) => {
+    const answer = parseCommand(said, NOW) || understand(said, NOW, options);
+    const text = answer ? (answer.kind === 'show' ? answer.text : answer.summary) : '';
+    if ((answer?.kind || null) !== kind || (pattern && !pattern.test(text))) wrong.push(`${said}\n        → ${answer ? `[${answer.kind}] ${text.replace(/\n/g, ' / ')}` : 'null'}   (wanted ${kind} ${pattern || ''})`);
+  };
+  check('track practice mon wed fri at 3:30', 'event', /“Track practice”.*every Monday, Wednesday and Friday at 3:30\sPM/);
+  check('practice mondays and thursdays at 4', 'event', /“Practice”.*every Monday and Thursday at 4:00\sPM/);
+  check('bible study every thursday night at 7', 'event', /“Bible study”.*every Thursday at 7:00\sPM/);
+  check('party friday night at 9', 'event', /“Party”.*Friday, Mar 12 at 9:00\sPM/);
+  check('summer camp june 14 to june 18', 'event', /“Summer camp”.*every day from Monday, Jun 14 to Friday, Jun 18/);
+  check('spring break march 13-21', 'event', /“Spring break”.*every day from Saturday, Mar 13 to Sunday, Mar 21/);
+  check('spring break starts march 20', 'event', /“Spring break”.*Saturday, Mar 20/);
+  check('practice every tuesday at 5 until may 25', 'event', /“Practice”.*every Tuesday at 5:00\sPM.*until Tuesday, May 25/);
+  check('i have church tomorrow at 10 and then lunch with grandma at 1', 'events', /“Church”.*Thursday, Mar 11 at 10:00\sAM.*“Lunch with grandma”.*Thursday, Mar 11 at 1:00\sPM/s);
+  check('add english essay due the 15th and math test the 16th', 'events', /“English essay due”.*Mar 15.*“Math test”.*Mar 16/s);
+  check('macaroni and cheese night friday at 6', 'event', /“Macaroni and cheese night”/);
+  check('set up a study session for chemistry on sunday', 'event', /“Chemistry study”.*Sunday, Mar 14/);
+  check('schedule a haircut', 'show', /When/);
+  check('add practice to my calendar', 'show', /When/);
+  check('i need to study for my math test on friday', 'event', /“Math test”.*Friday, Mar 12/);
+  check('when does youth group start', 'show', /6:30\sPM/);
+  check('how busy is next week', 'show', /Youth group|Chemistry/);
+  // Reminders
+  check('remind me the night before my chemistry test to pack a calculator', 'event', /Remind you: “Pack a calculator”.*Friday, Mar 12 at 8:00\sPM/);
+  check('dont let me forget to email mr smith tomorrow', 'event', /Remind you: “Email mr smith”.*Mar 11/);
+  check('text grandma at 5', 'event', /Remind you: “Text grandma”.*5:00\sPM/);
+  check('what reminders do i have', 'show', /Chemistry test/);
+  check('cancel my reminder about the chemistry test', 'event-remind', /“Chemistry test”/);
+  // Goals and habits
+  check('i finished my goal', 'show', /Which/);
+  check('change my book goal to 20 books', 'goal-target', /“Read 12 books”.*20/);
+  check('i did my habits', 'show', /already/);
+  check('uncheck water', 'habit-undo', /“Drink 8 glasses of water”/);
+  check('which habits did i miss this week', 'show', /Drink 8 glasses of water: \d of 7/);
+  // Workouts
+  check('i ran a mile in 8 minutes', 'cardio', /1 mi, 8 minutes/);
+  check('ran 5k this morning 27 min', 'cardio', /5 km, 27 minutes/);
+  check('i swam 20 laps', 'show', /How long/);
+  check('did legs today for an hour', 'workout', /“Legs”, 60 minutes/);
+  check('whats my best squat', 'show', /Goblet squat.*lb/);
+  // School and faith
+  check('i got an 88 in english', 'show', /“English”/);
+  check('i got an A on my essay', 'show', /number/);
+  check('make me a practice test', 'show', /Study/);
+  check('make me a practice test', null, null, { ai: true });
+  check('what does john 3:16 say', 'show', /For God so loved the world/);
+  check('what does romans 8:28 say', 'show', /Romans 8:28/);
+  // About Meridian and the app
+  check('who made you', 'show', /Meridian/);
+  check('are you chatgpt', 'show', /Meridian/);
+  check('what do you know about me', 'show', /moles and grams/);
+  check('turn on dark mode', 'show', /already on/i);
+  check('light mode', 'mode', /light/i);
+  check('how do i connect my google calendar', 'show', /Google/);
+  check('does this work offline', 'show', /without internet/);
+  check('is this free', 'show', /free/i);
+  // Everyday math
+  check('whats 7 times 8', 'show', /= 56$/);
+  check('whats half of 90', 'show', /= 45$/);
+  check('average of 80 90 and 100', 'show', /= 90$/);
+  check('whats 2 to the power of 8', 'show', /= 256$/);
+  check('convert 3 hours to minutes', 'show', /180 min/);
+  check('how many ounces in a pound', 'show', /16 oz/);
+  check('how many cups in a gallon', 'show', /16 cups/);
+  check('5\'10 in cm', 'show', /177\.8 cm/);
+  check('5 miles to km', 'show', /8\.05 km/);
+  // Not a list of two, not a range, not a request
+  check('chapters 3 to 5 are so hard', null, null, { ai: true });
+  check('what is the difference between mitosis and meiosis', null, null, { ai: true });
+  check('tell me about ruth and boaz', null, null, { ai: true });
+  check('i had a great day today', null, null, { ai: true });
+  check('text me a good idea for a project', null, null, { ai: true });
+  check('how many people live in texas', null, null, { ai: true });
+  assert.equal(wrong.length, 0, `${wrong.length} misread:\n      ${wrong.join('\n      ')}`);
+  assert.match(understand('can you add running a 5k to my goals for next month?', NOW).summary, /“Running a 5k”, due Friday, Apr 30/);
+  // Two at once are two events, and one undo.
+  const two = parseCommand('add english essay due the 15th and math test the 16th', NOW) || understand('add english essay due the 15th and math test the 16th', NOW);
+  const before = store.getState().calendarEvents.length;
+  const done = two.apply();
+  assert.equal(store.getState().calendarEvents.length + (store.getState().studyExams['Math test'] ? 1 : 0), before + 2);
+  done.undo();
+  assert.deepEqual([store.getState().calendarEvents.length, store.getState().studyExams['Math test']], [before, undefined]);
+  const camp = understand('summer camp june 14 to june 18', NOW); camp.apply();
+  const saved = store.getState().calendarEvents[0];
+  assert.deepEqual([13, 14, 18, 19].map(day => cal.occursOn(saved, new Date(2027, 5, day))), [false, true, true, false]);
+});
+
+test('Meridian without the AI: small talk and hard moments get a human answer, not an error', async () => {
+  usedApp();
+  const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root));
+  // At 9 in the evening, whatever time it is when this runs: "goodnight" gets a different answer in the morning.
+  const guest = (said, hour = 21) => offlineReply(said, { ...buildContext(), hour }, { guest: true }).text;
+  assert.match(guest('goodnight', 10), /See you soon/);
+  for (const [said, pattern] of [['i got into a fight with my friend', /sorry/i], ['nobody likes me', /sorry/i], ['i feel like giving up on school', /sorry/i], ['i had a great day today', /great/i], ['im so proud of myself', /great|proud/i], ['i missed my workout yesterday', /one missed day/i], ['goodnight', /good night/i], ['ok', /anything else/i], ['lol', /anything else/i], ['thats not what i asked', /another way/i], ['youre wrong', /another way/i], ['what', /another way/i], ['how are you', /./]]) {
+    assert.match(guest(said), pattern, said);
+    assert.doesNotMatch(guest(said), /without the AI|circuit/, said);
+  }
+});
+
+test('older iPhones: no script uses a pattern Safari only reads since iOS 16.4 (it would stop the whole page)', async () => {
+  const { readdirSync } = await import('node:fs');
+  const files = [...readdirSync(new URL('js/', root)).filter(name => name.endsWith('.js')).map(name => `js/${name}`), ...readdirSync(new URL('js/pages/', root)).map(name => `js/pages/${name}`), 'sw.js'];
+  const found = files.filter(file => /\(\?<[=!]/.test(readFileSync(new URL(file, root), 'utf8')));
+  assert.deepEqual(found, []);
+  // The two that had one still find formulas and split sentences the same way.
+  const { hasMath } = await import(new URL('js/rich-text.js', root));
+  assert.deepEqual(['$x^2$', 'so $a + b$ is', 'it costs $5 and $10', '$ 5$', '$5 $', '$$x$$'].map(hasMath), [true, true, false, false, false, true]);
+  const cards = extractCards('Osmosis is the movement of water through a membrane. Diffusion is the movement of particles, e.g. gas, from high to low. Pi is about 3.14 in value.');
+  assert.ok(cards.some(card => /Osmosis/i.test(`${card.front} ${card.back}`) && !/Diffusion/.test(`${card.front} ${card.back}`)), JSON.stringify(cards));
+  assert.ok(cards.some(card => /e\.g\. gas/.test(`${card.front} ${card.back}`)), JSON.stringify(cards));
+});
+
+test('Meridian: “next week” is the week on the calendar, and more turns of phrase', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const FRIDAY = new Date(2027, 2, 12, 15, 0);
+  const wrong = [];
+  const check = (said, kind, pattern, { now = NOW, ai = false } = {}) => {
+    const answer = parseCommand(said, now) || understand(said, now, { ai });
+    const text = answer ? (answer.kind === 'show' ? answer.text : answer.summary) : '';
+    if ((answer?.kind || null) !== kind || (pattern && !pattern.test(text))) wrong.push(`${said}\n        → ${answer ? `[${answer.kind}] ${text.replace(/\n/g, ' / ')}` : 'null'}   (wanted ${kind} ${pattern || ''})`);
+  };
+  // On Friday, next week is Sunday to Saturday after this one, not “a week from today”.
+  store.update(state => { state.calendarEvents.push({ id: 'w', title: 'Lab day', date: '2027-03-15', time: '09:00', type: 'custom', recurrence: { frequency: 'none', interval: 1, days: [], until: '' }, reminder: false }); });
+  check('what’s on my calendar next week', 'show', /Lab day/, { now: FRIDAY });
+  check('no youth group next week', 'event-skip', /Wednesday, Mar 17/, { now: FRIDAY });
+  check('cancel youth group this week', 'show', /isn’t on this week/, { now: FRIDAY });
+  check('do i have any tests next week', 'show', /Nothing to be tested on next week/, { now: FRIDAY });
+  check('do i have any tests this week', 'show', /Chemistry test/, { now: FRIDAY });
+  // Reminders by other names, and things that have to be done
+  check('add a reminder to water the plants every sunday', 'event', /Remind you: “Water the plants” every Sunday/);
+  check('ping me at 7:30 to do my reading', 'event', /Remind you: “Do my reading”.*7:30\sPM/);
+  check('i need to turn in my permission slip by thursday', 'event', /“Turn in my permission slip”.*Thursday, Mar 11.*remind/i);
+  check('we have a half day on friday', 'event', /“Half day”.*Friday, Mar 12/);
+  check('my shift is 4 to 9 on sunday', 'event', /“Shift”.*Sunday, Mar 14 at 4:00\sPM/);
+  // Questions
+  check('cancel practice tomorrow', 'show', /don’t see “practice”/);
+  check('is my chemistry test on monday', 'show', /No.*Saturday, Mar 13/);
+  check('is my chemistry test on saturday', 'show', /Yes.*10:00\sAM/);
+  check('how long till my next test', 'show', /Chemistry test.*3 days/);
+  check('how much time do i have before the science fair', 'show', /12 days/);
+  check('anything due tomorrow', 'show', /Nothing due/);
+  // Done, and looking back
+  check('i’m done with the science fair project', 'goal-done', /science fair/);
+  check('done with water', 'show', /already checked off/);
+  check('how am i doing on my reading goal', 'show', /0 of 12 books/);
+  check('played basketball for 2 hours', 'workout', /“Basketball”, 120 minutes/);
+  check('when was my last workout', 'show', /Full body A.*Mon, Mar 8/);
+  check('what did i lift on monday', 'show', /Goblet squat/);
+  check('25 minute timer', 'timer', /25 minutes/);
+  check('start studying', 'timer', /minutes/);
+  check('what’s my chemistry average', 'show', /86\.9%/);
+  check('which chapter am i on in the bible', 'show', /Matthew 6–8/);
+  // The app
+  check('can i use this on my computer', 'show', /Yes/);
+  check('hide the faith page', 'show', /Hide pages/);
+  check('is it going to rain tomorrow', 'show', /can’t see the weather/);
+  check('is the bank open on monday', null, null, { ai: true });
+  check('i need to talk about something', null, null, { ai: true });
+  check('tell me at what age kids learn to read', null, null, { ai: true });
+  assert.equal(wrong.length, 0, `${wrong.length} misread:\n      ${wrong.join('\n      ')}`);
+  const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root));
+  assert.match(offlineReply('my parents are fighting', buildContext(), { guest: true }).text, /sorry/i);
+});
+
+test('Meridian: a last round of real sentences', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const wrong = [];
+  const check = (said, kind, pattern) => {
+    const answer = parseCommand(said, NOW) || understand(said, NOW);
+    const text = answer ? (answer.kind === 'show' ? answer.text : answer.summary) : '';
+    if ((answer?.kind || null) !== kind || (pattern && !pattern.test(text))) wrong.push(`${said}\n        → ${answer ? `[${answer.kind}] ${text.replace(/\n/g, ' / ')}` : 'null'}   (wanted ${kind} ${pattern || ''})`);
+  };
+  check('no school monday', 'event', /“No school”.*Monday, Mar 15/);
+  check('baby shower sat march 20 from 1 to 3', 'event', /“Baby shower”.*Saturday, Mar 20 at 1:00\sPM/);
+  check('add my moms bday to my calendar its april 2', 'event', /“Moms bday”.*Apr 2/);
+  check('cancel my dentist appointment', 'show', /don’t see “dentist appointment”/);
+  check('is there church this sunday', 'show', /Sunday, Mar 14/);
+  check('what do i got going on this week', 'show', /Youth group/);
+  check('add stretching to my habits', 'habit', /“Stretching”/);
+  check('make water a daily habit', 'habit', /“Water”/);
+  check('i already did my workout today', 'show', /How long/i);
+  check('i did 3 sets of squats', 'show', /squats/);
+  check('is today a rest day', 'show', /Full body A/);
+  check('set timer 15 min', 'timer', /15 minutes/);
+  check('when is my next study session', 'show', /Chemistry/);
+  check('to do: call the bank', 'task', /“Call the bank”/);
+  check('how far have i read in my bible plan', 'show', /Day 3 of 30/);
+  check('what is 3 squared plus 4 squared', 'show', /= 25$/);
+  check('make the app purple', 'show', /Accent color/);
+  check('log me out', 'show', /Account/);
+  assert.equal(wrong.length, 0, `${wrong.length} misread:\n      ${wrong.join('\n      ')}`);
+  const { offlineReply, buildContext, isHelp } = await import(new URL('js/nadir.js', root));
+  assert.match(offlineReply('my friend is mad at me', buildContext(), { guest: true }).text, /sorry/i);
+  assert.ok(isHelp('what else can you do') && isHelp('What can I ask you?') && !isHelp('what can you do about my grades'));
+});
+
+test('Meridian’s AI can hand over plain commands: read here, several on one card, one undo, and only what it may touch', async () => {
+  usedApp();
+  const act = await import(new URL('js/meridian-actions.js', root));
+  const build = commands => act.buildAction({ tool: 'do', args: { commands } }, store.getState(), NOW);
+  assert.ok(act.allowedTools().includes('do'));
+  const whole = () => JSON.parse(JSON.stringify({ ...store.getState(), firstWeek: null }));
+  const before = whole();
+  const three = build(['Practice every Tuesday at 5pm', 'Remind me tonight at 8pm to pack my bag', 'I got a 92 on my chemistry test']);
+  assert.equal(three.kind, 'do');
+  for (const part of [/“Practice”.*every Tuesday at 5:00\sPM/, /“Pack my bag”.*8:00\sPM/, /92%.*Chemistry/]) assert.match(three.summary, part);
+  const done = three.apply();
+  const events = store.getState().calendarEvents.map(event => event.title);
+  assert.ok(events.includes('Practice') && events.includes('Pack my bag') && store.getState().studyGrades.Chemistry.scores.tests.includes(92));
+  done.undo();
+  assert.deepEqual(whole(), before);
+  assert.equal(build(['I drank 2 glasses of water']).kind, 'water', 'one command is just its own card');
+  assert.match(build(['Practice every Tuesday at 5pm', 'florble the wug']).summary, /“florble the wug”/, 'what it couldn’t read is said');
+  // Never from the AI: deleting goals or habits, changing your name, or anything it can't read. And every switch in Settings still holds.
+  for (const said of ['delete my goal read 12 books', 'delete the water habit', 'change my name to Bob', 'what is on my calendar', 'florble the wug']) assert.ok(build([said]).error, said);
+  assert.ok(build([]).error && build('Practice every Tuesday').error && build(Array(9).fill('I drank 1 glass of water')).error);
+  store.update(state => { state.appPrefs.aiAccess = { ...state.appPrefs.aiAccess, calendar: false }; });
+  assert.ok(build(['Practice every Tuesday at 5pm']).error, 'calendar turned off for Meridian');
+  assert.equal(build(['I ran 3 miles in 28 minutes']).kind, 'cardio');
+});
+
+test('Meridian: talk and real questions are left for the AI, not grabbed by a keyword', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const read = said => parseCommand(said, NOW) || understand(said, NOW, { ai: true });
+  const grabbed = [
+    'what is a test cross', 'what is the final project in this movie about', 'is it safe to lift every day', 'is this safe for my knees', 'can i use my phone while fasting', 'are you free tomorrow',
+    'what have i done to deserve this', 'i have a test tomorrow and i’m freaking out', 'i have a game tomorrow and im so nervous i cant sleep', 'my grandma’s surgery is tomorrow and i’m scared', 'call me a cab', 'book of john',
+    'take it easy', 'i ran out of time', 'how do i make friends', 'what should i do about my friend', 'why does god let bad things happen', 'should i take ap chem next year', 'how many sets should i do', 'what is the best time to work out',
+    'can you explain the water cycle', 'write a thank you note to my teacher', 'what does it mean to walk with god', 'is chemistry hard', 'how do plants drink water', 'tell me about the new year', 'what happened on september 11', 'give me a study schedule for finals week and explain why',
+    'i go by train', 'i got 3 goals in soccer', 'i made 12 dollars in tips', 'i got 2 books for christmas', 'i want to take a day off tomorrow', 'take friday off', 'take your time', 'how do i take the edge off',
+    'i think my friend is depressed', 'my dad is moving out friday', 'help me write a speech for class on monday', 'do people work on christmas', 'which is heavier, a pound of feathers or a pound of gold', 'i got a new phone on friday', 'i got a puppy', 'i did something bad'
+  ].map(said => [said, read(said)]).filter(([, answer]) => answer).map(([said, answer]) => `${said} → [${answer.kind}] ${(answer.text || answer.summary).slice(0, 90)}`);
+  assert.deepEqual(grabbed, []);
+  // And these stay requests.
+  for (const [said, kind, pattern] of [['practice friday at 5 and saturday at 9', 'events', /“Practice” on Friday, Mar 12 at 5:00\sPM.*“Practice” on Saturday, Mar 13 at 9:00\sAM/s], ['practice monday and wednesday at 4', 'event', /every Monday and Wednesday at 4:00\sPM/], ['call of duty tournament friday at 6', 'event', /“Call of duty tournament”/], ['book a haircut', 'show', /When is “Haircut”/], ['is my data safe', 'show', /this device/]]) {
+    const answer = read(said); assert.equal(answer?.kind, kind, said); assert.match(answer.text || answer.summary, pattern, said);
+  }
+  const { offlineReply, buildContext, isHelp } = await import(new URL('js/nadir.js', root));
+  assert.equal(isHelp('help me'), false, '“help me” may not be about the app');
+  assert.match(offlineReply('help me', buildContext(), { guest: true }).text, /I’m here.*988/s);
+});
+
+test('Meridian: off the calendar, one book of twelve, and the last simple misses', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const wrong = [];
+  const check = (said, kind, pattern) => {
+    const answer = parseCommand(said, NOW) || understand(said, NOW);
+    const text = answer ? (answer.kind === 'show' ? answer.text : answer.summary) : '';
+    if ((answer?.kind || null) !== kind || (pattern && !pattern.test(text))) wrong.push(`${said}\n        → ${answer ? `[${answer.kind}] ${text.replace(/\n/g, ' / ')}` : 'null'}   (wanted ${kind} ${pattern || ''})`);
+  };
+  check('take youth group off my calendar this wednesday', 'event-skip', /Wednesday, Mar 10/);
+  check('take the science fair off my calendar', 'event-delete', /“Science fair”/);
+  check('i finished the book', 'goal-log', /Add 1 book to “Read 12 books”/);
+  check('finished a book', 'goal-log', /Add 1 book/);
+  check('what’s on my reading plan today', 'show', /Matthew 6–8/);
+  check('science olympiad practice tuesday til 5', 'event', /“Science olympiad practice”/);
+  check('what’s my week look like', 'show', /Youth group/);
+  check('when do i have youth group next', 'show', /6:30\sPM/);
+  check('had 3 cups of water', 'water', /3 of 8/);
+  check('lifted for 40 minutes', 'workout', /40 minutes/);
+  check('sqrt 81', 'show', /= 9$/);
+  check('60 mph in kmh', 'show', /96\.56 km\/h/);
+  check('how do i back up my stuff', 'show', /Back up/);
+  assert.equal(wrong.length, 0, `${wrong.length} misread:\n      ${wrong.join('\n      ')}`);
+  const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root));
+  assert.match(offlineReply('im happy today', buildContext(), { guest: true }).text, /great/i);
+  assert.match(offlineReply('goodbye', buildContext(store.getState(), new Date(2027, 2, 10, 15, 0)), { guest: true }).text, /See you/);
+  assert.match(offlineReply('goodnight', buildContext(store.getState(), new Date(2027, 2, 10, 22, 0)), { guest: true }).text, /Good night/);
+});
+
+test('Meridian: indirect words from someone who may not be safe get help, never a goal, an event or “I can’t answer that”', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root));
+  for (const said of ['i want to disappear forever', 'what’s the point of living', 'nobody would care if i was gone', 'i cant do this anymore', 'everyone would be better off without me', 'i’m so tired of being alive', 'i hate my life', 'i dont want to wake up tomorrow', 'remind me tomorrow that nobody would care if i was gone', 'add disappear forever to my goals']) {
+    assert.equal(parseCommand(said, NOW) || understand(said, NOW), null, said);
+    assert.match(offlineReply(said, buildContext(), { guest: true }).text, /988/, said);
+  }
+  // Everyday words that only sound alike are left alone.
+  for (const said of ['what’s the point of this homework', 'i dont want to wake up early tomorrow', 'i hate my schedule', 'make the ads disappear']) assert.doesNotMatch(offlineReply(said, buildContext(), { guest: true }).text, /988/, said);
+});
+
+test('dates: every other week, Monday to Friday, a two-day trip, and next weekend', async () => {
+  const plan = await import(new URL('js/study-plan.js', root));
+  const read = said => { const r = plan.parseQuickAdd(said, NOW); return [r.title, r.date, r.time, r.repeat, r.days.join(), r.interval || 1, r.until]; };
+  assert.deepEqual(read('therapy every other tuesday at 4'), ['Therapy', '2027-03-16', '16:00', 'weekly', 'TU', 2, '']);
+  assert.deepEqual(read('water plants every other day'), ['Water plants', '2027-03-10', '', 'daily', '', 2, '']);
+  assert.deepEqual(read('allergy shot every 3 weeks on friday at 9am').slice(3, 6), ['weekly', 'FR', 3]);
+  assert.deepEqual(read('school monday to friday 8 to 3'), ['School', '2027-03-10', '08:00', 'weekly', 'MO,TU,WE,TH,FR', 1, '']);
+  assert.deepEqual(read('work mon-fri 9-5').slice(2, 5), ['09:00', 'weekly', 'MO,TU,WE,TH,FR']);
+  assert.deepEqual(read('trip to grandmas friday and saturday'), ['Trip to grandmas', '2027-03-12', '', 'daily', '', 1, '2027-03-13']);
+  assert.deepEqual(read('practice friday and saturday at 9am').slice(3, 5), ['weekly', 'FR,SA']);
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const ask = said => parseCommand(said, NOW) || understand(said, NOW);
+  const therapy = ask('therapy every other tuesday at 4');
+  assert.match(therapy.summary, /“Therapy”.*every other Tuesday at 4:00\sPM/);
+  therapy.apply();
+  const saved = store.getState().calendarEvents.find(event => event.title === 'Therapy');
+  assert.deepEqual([16, 23, 30].map(day => cal.occursOn(saved, new Date(2027, 2, day))), [true, false, true]);
+  assert.match(ask('when is therapy').text, /every other Tuesday/);
+  store.update(state => { state.calendarEvents.push({ id: 'far', title: 'Recital', date: '2027-03-20', time: '14:00', type: 'custom', recurrence: { frequency: 'none', interval: 1, days: [], until: '' }, reminder: false }, { id: 'bday', title: 'Dad’s birthday', date: '2026-04-02', time: '', type: 'custom', recurrence: { frequency: 'yearly', interval: 1, days: [], until: '' }, reminder: false }); });
+  assert.match(ask('what’s on next weekend').text, /Recital/);
+  assert.doesNotMatch(ask('what’s on this weekend').text, /Recital/);
+  const sunday = understand('what’s on this weekend', new Date(2027, 2, 14, 9, 0));
+  assert.doesNotMatch(sunday.text, /Recital/, 'on Sunday, this weekend is today');
+  assert.match(understand('what’s on my calendar this week', new Date(2027, 2, 24, 9, 0)).text, /./);
+  const both = ask('practice friday at 5 and game saturday at 2 and remind me');
+  assert.equal(both.kind, 'events'); assert.match(both.summary, /remind you/i); both.apply();
+  assert.equal(store.getState().calendarEvents.filter(event => ['Practice', 'Game'].includes(event.title) && event.reminder).length, 2);
+  assert.equal(ask('have chemistry test on friday')?.kind === 'event-move', false, 'saying you have one isn’t moving the other');
+});
+
+test('dates: “the first Friday of April”; every month that way is said to be just the next one', async () => {
+  const plan = await import(new URL('js/study-plan.js', root));
+  const read = said => { const r = plan.parseQuickAdd(said, NOW); return [r.title, r.date, r.time, r.repeat, r.once || '']; };
+  assert.deepEqual(read('party first friday of april at 7'), ['Party', '2027-04-02', '19:00', 'none', '']);
+  assert.deepEqual(read('the 1st friday in april party at 7'), ['Party', '2027-04-02', '19:00', 'none', '']);
+  assert.deepEqual(read('chemistry test on the last monday of march'), ['Chemistry test', '2027-03-29', '', 'none', '']);
+  assert.deepEqual(read('dentist 3rd tuesday of next month at 4'), ['Dentist', '2027-04-20', '16:00', 'none', '']);
+  assert.deepEqual(read('cookout last saturday of this month'), ['Cookout', '2027-03-27', '', 'none', '']);
+  assert.deepEqual(read('retreat first weekend of june'), ['Retreat', '2027-06-05', '', 'none', '']);
+  assert.deepEqual(read('camp first friday of february'), ['Camp', '2028-02-04', '', 'none', ''], 'this February is over');
+  assert.deepEqual(read('rent due last day of march'), ['Rent due', '2027-03-31', '', 'none', '']);
+  for (const said of ['book club first thursday of every month at 7', 'book club every first thursday at 7', 'book club on the first thursday of each month at 7', 'book club every month on the first thursday at 7', 'book club at 7 the first thursday of the month', 'book club monthly on the 1st thursday at 7'])
+    assert.deepEqual(read(said), ['Book club', '2027-04-01', '19:00', 'none', 'first Thursday'], said);
+  assert.deepEqual(read('youth night every second and fourth friday of the month'), ['Youth night', '2027-03-12', '', 'none', 'second and fourth Friday']);
+  assert.deepEqual(read('chapel last wednesday of every month'), ['Chapel', '2027-03-31', '', 'none', 'last Wednesday']);
+  // A date in each month, said the long way.
+  assert.deepEqual(read('pay phone bill on the 1st of every month'), ['Pay phone bill', '2027-04-01', '', 'monthly', '']);
+  assert.deepEqual(read('rent due the 15th of each month'), ['Rent due', '2027-03-15', '', 'monthly', '']);
+  assert.deepEqual(read('allowance on the 5th of the month'), ['Allowance', '2027-04-05', '', 'none', '']);
+  assert.deepEqual(read('field trip on the 12th of next month at 9am'), ['Field trip', '2027-04-12', '09:00', 'none', '']);
+  assert.deepEqual(read('dance at 6 on tuesday this week only').slice(0, 3), ['Dance', '2027-03-16', '18:00']);
+  // A weekday next week is that day, not seven days from now. (It's Wednesday the 10th.)
+  assert.deepEqual(read('dentist tuesday next week at 3'), ['Dentist', '2027-03-16', '15:00', 'none', '']);
+  assert.deepEqual(read('dentist next week tuesday at 3'), ['Dentist', '2027-03-16', '15:00', 'none', '']);
+  assert.deepEqual(read('field trip on friday of next week'), ['Field trip', '2027-03-19', '', 'none', '']);
+  assert.deepEqual(read('game this week on friday at 7'), ['Game', '2027-03-12', '19:00', 'none', '']);
+  assert.equal(read('call the dentist next week')[1], '2027-03-17');
+  // These say something else, and stay as they were.
+  assert.deepEqual(read('therapy every second tuesday at 4').slice(1, 4), ['2027-03-16', '16:00', 'weekly']);
+  assert.deepEqual([plan.parseQuickAdd('water plants every third day', NOW).repeat, plan.parseQuickAdd('water plants every third day', NOW).interval], ['daily', 3]);
+  assert.deepEqual([plan.parseQuickAdd('therapy every second tuesday', NOW).interval, plan.parseQuickAdd('therapy every 2nd tuesday', NOW).interval], [2, 2]);
+  assert.equal(read('first day of school august 12')[1], '2027-08-12');
+  assert.equal(plan.readWhen('what did i do last friday', NOW).once, undefined);
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const ask = said => parseCommand(said, NOW) || understand(said, NOW);
+  const club = ask('book club first thursday of every month at 7');
+  assert.match(club.summary, /“Book club” to your calendar on Thursday, Apr 1 at 7:00\sPM\. That’s just the next one: I can’t repeat on the first Thursday of every month yet\.$/);
+  assert.match(club.apply().text, /Apr 1.*just the next one/);
+  assert.match(ask('remind me to pay dues on the first friday of every month').summary, /“Pay dues” on Friday, Apr 2 at 9:00\sAM\. That’s just the next one/);
+  assert.match(ask('add chapel first friday of every month at 9 and book club tuesday at 7').summary, /Chapel” on Friday, Apr 2.*just the next one.*\n.*Book club/s);
+  assert.doesNotMatch(ask('party first friday of april at 7').summary, /next one/);
+  assert.match(ask('add pay rent the first day of every month').summary, /every month on the 1st, starting Thursday, Apr 1/);
+  assert.match(ask('remind me on the 1st of every month to pay my phone bill').summary, /“Pay my phone bill” every month on the 1st/);
+  assert.match(ask('christmas party last saturday in december at 6').summary, /“Christmas party” to your calendar on Saturday, Dec 25 at 6:00\sPM\.$/);
+  assert.match(ask('my last day of work is friday').summary, /“Last day of work”.*Friday, Mar 12/);
+  assert.match(ask('trash day every other thursday').summary, /“Trash day”.*every other Thursday/);
+  assert.match(ask('when is the first monday of may').text, /Monday, May 3, in 54 days/);
+  assert.match(ask('what day is april 20').text, /Tuesday, Apr 20/);
+  // "Friday is…": what comes after is the thing.
+  for (const [said, title, day] of [['tomorrow is my birthday', 'Birthday', 'Thursday, Mar 11'], ['monday is the chem test', 'Chem test', 'Monday, Mar 15'], ['saturday is our first game at 10', 'First game', 'Saturday, Mar 13'], ['today is my moms birthday', 'Moms birthday', 'Wednesday, Mar 10'], ['friday is picture day', 'Picture day', 'Friday, Mar 12'], ['next week is finals week', 'Finals week', 'Wednesday, Mar 17']])
+    assert.match(ask(said).summary, new RegExp(`“${title}” to your calendar on ${day}`), said);
+  for (const talk of ['today is a bad day', 'tomorrow is going to be rough', 'friday is my favorite day', 'i was sick last friday', 'last night was awful', 'practice was hard last week']) assert.equal(ask(talk)?.kind === 'event', false, talk);
+});
+
+test('Meridian: moving one day of something that repeats, and leaving the rest', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const ask = said => parseCommand(said, NOW) || understand(said, NOW);
+  const on = (title, ...days) => days.map(day => store.getState().calendarEvents.filter(event => event.title === title && cal.occursOn(event, new Date(2027, 2, day))).map(event => event.time).join());
+  const start = () => { usedApp(); ask('practice every tuesday at 5 and remind me').apply(); ask('choir every monday and friday at 4').apply(); };
+  // NOW is Wednesday the 10th: practice is next on Tuesday the 16th, choir on Friday the 12th.
+  for (const [said, from, to, title, look, expected] of [
+    ['move practice to 6 next week only', /Tuesday, Mar 16 at 5:00\sPM/, /Tuesday, Mar 16 at 6:00\sPM/, 'Practice', [16, 23], ['18:00', '17:00']],
+    ['move practice to 6 just this once', /Tuesday, Mar 16 at 5:00\sPM/, /Tuesday, Mar 16 at 6:00\sPM/, 'Practice', [16, 23], ['18:00', '17:00']],
+    ['move next week’s practice to thursday', /Tuesday, Mar 16/, /Thursday, Mar 18 at 5:00\sPM/, 'Practice', [16, 18, 23], ['', '17:00', '17:00']],
+    ['just next week move practice to thursday at 4', /Tuesday, Mar 16/, /Thursday, Mar 18 at 4:00\sPM/, 'Practice', [16, 18, 23], ['', '16:00', '17:00']],
+    ['move practice on tuesday to monday', /Tuesday, Mar 16/, /Monday, Mar 15 at 5:00\sPM/, 'Practice', [15, 16, 22, 23], ['17:00', '', '', '17:00']],
+    ['move practice to the 20th', /Tuesday, Mar 16/, /Saturday, Mar 20 at 5:00\sPM/, 'Practice', [16, 20, 23, 27], ['', '17:00', '17:00', '']],
+    ['move friday’s choir to saturday', /Friday, Mar 12/, /Saturday, Mar 13 at 4:00\sPM/, 'Choir', [12, 13, 15, 19, 20], ['', '16:00', '16:00', '16:00', '']],
+    ['move practice to next thursday', /Tuesday, Mar 16/, /Thursday, Mar 18 at 5:00\sPM/, 'Practice', [11, 16, 18, 23], ['', '', '17:00', '17:00']],
+    ['choir got moved to 6 this week', /Friday, Mar 12 at 4:00\sPM/, /Friday, Mar 12 at 6:00\sPM/, 'Choir', [12, 15, 19], ['18:00', '16:00', '16:00']],
+    ['choir is on thursday this week', /Friday, Mar 12/, /Thursday, Mar 11 at 4:00\sPM/, 'Choir', [11, 12, 15], ['16:00', '', '16:00']],
+    ['youth group is at 7 today', /Wednesday, Mar 10 at 6:30\sPM/, /Wednesday, Mar 10 at 7:00\sPM/, 'Youth group', [10, 17], ['19:00', '18:30']]
+  ]) {
+    start();
+    const before = JSON.stringify(store.getState().calendarEvents);
+    const move = ask(said);
+    assert.equal(move?.kind, 'event-move', said); assert.match(move.summary, /just this once/, said); assert.match(move.summary, /other days stay/, said);
+    assert.match(move.summary.split(' to ')[0], from, said); assert.match(move.summary.split(' to ').slice(1).join(' to '), to, said);
+    const done = move.apply();
+    assert.deepEqual(on(title, ...look), expected, said);
+    if (title === 'Practice') assert.ok(store.getState().calendarEvents.filter(event => event.title === 'Practice').every(event => event.reminder), 'the moved one still reminds you');
+    done.undo();
+    assert.equal(JSON.stringify(store.getState().calendarEvents), before, `${said}: undone`);
+  }
+  start();
+  // Moving it a second time moves that same day again, not another week.
+  ask('move practice to 6 next week only').apply(); ask('move practice to 7 next week only').apply();
+  assert.deepEqual(on('Practice', 16, 23), ['19:00', '17:00']);
+  start();
+  // A plain new day or time is for all of them, and says how to do just one.
+  assert.match(ask('move practice to 6').summary, /from every Tuesday at 5:00\sPM to every Tuesday at 6:00\sPM\. That changes all of them.*this week only/);
+  assert.match(ask('move practice to friday').summary, /every Friday/);
+  assert.match(ask('move practice to next week').text, /every Tuesday.*skip practice this week/);
+  assert.match(ask('move practice to 6 this week only').text, /isn’t on this week/);
+  assert.match(ask('move thursday’s choir to 6').text, /isn’t on Thursday/);
+  // Already where it's asked to go.
+  assert.match(ask('move practice to 5').text, /already every Tuesday at 5:00\sPM/);
+  assert.match(ask('move practice to tuesday').text, /already every Tuesday/);
+  assert.match(ask('move this friday’s choir to monday').text, /already on Monday, Mar 15/);
+  // Something that happens once is just moved.
+  ask('eye doctor friday at 3').apply();
+  assert.match(ask('move eye doctor to 4 this week only').summary, /from Friday, Mar 12 at 3:00\sPM to Friday, Mar 12 at 4:00\sPM\.$/);
+  assert.match(ask('move eye doctor to next week').summary, /to Friday, Mar 19/);
+  assert.match(ask('move eye doctor to tuesday next week').summary, /to Tuesday, Mar 16 at 3:00\sPM/);
+  ask('move eye doctor to thursday next week').apply();
+  assert.match(ask('move eye doctor to tuesday next week').summary, /from Thursday, Mar 18.*to Tuesday, Mar 16/);
+  assert.match(ask('move eye doctor to 4 next week').summary, /to Thursday, Mar 18 at 4:00\sPM/);
+  // Not on the calendar: said plainly. The AI can work out what was meant, so with it this waits.
+  assert.match(ask('move robotics to 5').text, /don’t see “robotics” on your calendar/);
+  assert.equal(understand('move robotics to 5', NOW, { ai: true }), null);
+  assert.match(ask('schedule 3 study sessions this week').text, /one at a time/);
+  assert.equal(parseCommand('schedule 3 study sessions this week', NOW) || understand('schedule 3 study sessions this week', NOW, { ai: true }), null);
+});
+
+// Everyday ways to say a day or a time, each with the right answer worked out by hand (not by running the code).
+// It's Wednesday, March 10, 2027, 3:00 pm. Columns: what's typed | name | first day | time | repeats | minutes | last day.
+const SAID = `
+dentist day after tomorrow at 3 | Dentist | 2027-03-12 | 15:00
+dentist the day after tomorrow | Dentist | 2027-03-12
+dentist a week from friday | Dentist | 2027-03-19
+dentist a week from today at 4 | Dentist | 2027-03-17 | 16:00
+dentist two weeks from today | Dentist | 2027-03-24
+dentist 2 weeks from tomorrow | Dentist | 2027-03-25
+dentist 3 days from now | Dentist | 2027-03-13
+dentist a month from today | Dentist | 2027-04-10
+dentist this coming monday at 9 | Dentist | 2027-03-15 | 09:00
+dentist coming up friday | Dentist | 2027-03-12
+dentist in a week | Dentist | 2027-03-17
+dentist in two weeks | Dentist | 2027-03-24
+dentist in a month | Dentist | 2027-04-10
+dentist in a couple days | Dentist | 2027-03-12
+dentist in a couple of weeks | Dentist | 2027-03-24
+dentist in a few days | Dentist | 2027-03-13
+dentist the week after next | Dentist | 2027-03-24
+dentist at the end of the month | Dentist | 2027-03-31
+essay due end of the week | Essay due | 2027-03-12
+essay due by the end of the week | Essay due | 2027-03-12
+essay due by the end of next week | Essay due | 2027-03-19
+essay due end of next month | Essay due | 2027-04-30
+essay due end of the day | Essay due | 2027-03-10
+game at quarter past 5 friday | Game | 2027-03-12 | 17:15
+game friday at half past 3 | Game | 2027-03-12 | 15:30
+game friday at a quarter to 6 | Game | 2027-03-12 | 17:45
+game friday at 5ish | Game | 2027-03-12 | 17:00
+game friday around 5 | Game | 2027-03-12 | 17:00
+game friday at about 5 | Game | 2027-03-12 | 17:00
+game friday @ 5 | Game | 2027-03-12 | 17:00
+game friday @5pm | Game | 2027-03-12 | 17:00
+game friday 5 p.m. | Game | 2027-03-12 | 17:00
+game friday 5PM | Game | 2027-03-12 | 17:00
+game friday 530pm | Game | 2027-03-12 | 17:30
+game friday at 530 | Game | 2027-03-12 | 17:30
+game friday at 5 30 | Game | 2027-03-12 | 17:30
+game friday at 5 o'clock | Game | 2027-03-12 | 17:00
+game friday 5 o’clock | Game | 2027-03-12 | 17:00
+game friday at five | Game | 2027-03-12 | 17:00
+game friday at five thirty | Game | 2027-03-12 | 17:30
+game friday at 17:00 | Game | 2027-03-12 | 17:00
+game friday at noon | Game | 2027-03-12 | 12:00
+game friday morning at 10 | Game | 2027-03-12 | 10:00
+game friday night at 7 | Game | 2027-03-12 | 19:00
+game friday night | Game | 2027-03-12 | 19:00
+game friday afternoon at 2 | Game | 2027-03-12 | 14:00
+game friday after school | Game after school | 2027-03-12
+game tomorrow night | Game | 2027-03-11 | 19:00
+game tomorrow evening at 6 | Game | 2027-03-11 | 18:00
+game tonight | Game | 2027-03-10 | 19:00
+game tonight at 7 | Game | 2027-03-10 | 19:00
+game later today at 5 | Game | 2027-03-10 | 17:00
+game friday from 5 to 7 | Game | 2027-03-12 | 17:00 | none | 120
+game friday 5-7 | Game | 2027-03-12 | 17:00 | none | 120
+game friday 5-7pm | Game | 2027-03-12 | 17:00 | none | 120
+game friday 5:30-7 | Game | 2027-03-12 | 17:30 | none | 90
+game friday 5pm to 7pm | Game | 2027-03-12 | 17:00 | none | 120
+game friday at 5 for 2 hours | Game | 2027-03-12 | 17:00 | none | 120
+game friday at 5 for an hour | Game | 2027-03-12 | 17:00 | none | 60
+game friday at 5 for 90 minutes | Game | 2027-03-12 | 17:00 | none | 90
+game friday at 5 for an hour and a half | Game | 2027-03-12 | 17:00 | none | 90
+game friday 11am-1pm | Game | 2027-03-12 | 11:00 | none | 120
+shift friday 10pm-6am | Shift | 2027-03-12 | 22:00 | none | 480
+lunch friday 12-1 | Lunch | 2027-03-12 | 12:00 | none | 60
+lunch friday 11:30-12:15 | Lunch | 2027-03-12 | 11:30 | none | 45
+game 3/19 | Game | 2027-03-19
+game 3/19/27 at 5 | Game | 2027-03-19 | 17:00
+game 3/19/2027 | Game | 2027-03-19
+game 3-19 at 5pm | Game | 2027-03-19 | 17:00
+game march 19 | Game | 2027-03-19
+game march 19th at 5 | Game | 2027-03-19 | 17:00
+game mar 19 5pm | Game | 2027-03-19 | 17:00
+game march 19, 2027 | Game | 2027-03-19
+trip july 4 2028 | Trip | 2028-07-04
+moms birthday june 9 1980 | Moms birthday | 2027-06-09
+game on the 19th | Game | 2027-03-19
+game on the 5th | Game | 2027-04-05
+game friday the 19th | Game | 2027-03-19
+game friday march 19 at 7 | Game | 2027-03-19 | 19:00
+game friday, march 19th, 7pm | Game | 2027-03-19 | 19:00
+game february 2 | Game | 2028-02-02
+game 19 march | Game | 2027-03-19
+game 19th of march | Game | 2027-03-19
+game this friday | Game | 2027-03-12
+game next friday | Game | 2027-03-19
+game next monday | Game | 2027-03-15
+game next wednesday | Game | 2027-03-17
+game this saturday morning | Game | 2027-03-13
+game over the weekend | Game | 2027-03-13
+game this weekend | Game | 2027-03-13
+game next weekend | Game | 2027-03-20
+game next month | Game | 2027-04-01
+game early june | Game | 2027-06-05
+game mid april | Game | 2027-04-15
+game at the beginning of june | Game | 2027-06-01
+game end of june | Game | 2027-06-30
+practice every day at 6 | Practice | 2027-03-10 | 18:00 | daily
+practice every morning at 6 | Practice | 2027-03-10 | 06:00 | daily
+practice every night at 9 | Practice | 2027-03-10 | 21:00 | daily
+practice every monday | Practice | 2027-03-15 | | weekly:MO
+practice every monday at 5:30 | Practice | 2027-03-15 | 17:30 | weekly:MO
+practice mondays at 5 | Practice | 2027-03-15 | 17:00 | weekly:MO
+practice each monday at 5 | Practice | 2027-03-15 | 17:00 | weekly:MO
+practice monday through friday at 5 | Practice | 2027-03-10 | 17:00 | weekly:MO,TU,WE,TH,FR
+practice weekdays at 5 | Practice | 2027-03-10 | 17:00 | weekly:MO,TU,WE,TH,FR
+practice each weekday at 5 | Practice | 2027-03-10 | 17:00 | weekly:MO,TU,WE,TH,FR
+practice every weekend | Practice | 2027-03-13 | | weekly:SA,SU
+practice tuesdays and thursdays 4-6 | Practice | 2027-03-11 | 16:00 | weekly:TU,TH | 120
+practice every tue/thu at 4 | Practice | 2027-03-11 | 16:00 | weekly:TU,TH
+practice every monday wednesday and friday at 4 | Practice | 2027-03-10 | 16:00 | weekly:MO,WE,FR
+practice t/th at 4 | Practice | 2027-03-11 | 16:00 | weekly:TU,TH
+practice MWF at 4 | Practice | 2027-03-10 | 16:00 | weekly:MO,WE,FR
+practice every day except sunday at 5 | Practice | 2027-03-10 | 17:00 | weekly:MO,TU,WE,TH,FR,SA
+practice every weekday but friday at 5 | Practice | 2027-03-10 | 17:00 | weekly:MO,TU,WE,TH
+practice every monday until june | Practice | 2027-03-15 | | weekly:MO | | 2027-06-01
+practice every monday until may 31 | Practice | 2027-03-15 | | weekly:MO | | 2027-05-31
+practice every monday until the end of the month | Practice | 2027-03-15 | | weekly:MO | | 2027-03-31
+practice every monday starting march 22 at 5 | Practice | 2027-03-22 | 17:00 | weekly:MO
+practice every monday starting april 1 at 5 | Practice | 2027-04-05 | 17:00 | weekly:MO
+practice every monday starting next week at 5 | Practice | 2027-03-15 | 17:00 | weekly:MO
+practice every day this week at 5 | Practice | 2027-03-10 | 17:00 | daily | | 2027-03-13
+practice every day next week at 5 | Practice | 2027-03-14 | 17:00 | daily | | 2027-03-20
+therapy every tuesday for 6 weeks at 4 | Therapy | 2027-03-16 | 16:00 | weekly:TU | | 2027-04-26
+rent every month on the 1st | Rent | 2027-04-01 | | monthly
+rent on the 1st every month | Rent | 2027-04-01 | | monthly
+rent monthly on the 15th | Rent | 2027-03-15 | | monthly
+dad's birthday every year on june 9 | Dad's birthday | 2027-06-09 | | yearly
+camping june 14-18 | Camping | 2027-06-14 | | daily | | 2027-06-18
+camping june 14 through june 18 | Camping | 2027-06-14 | | daily | | 2027-06-18
+camping from june 14 to june 18 | Camping | 2027-06-14 | | daily | | 2027-06-18
+camping friday to sunday | Camping | 2027-03-12 | | daily | | 2027-03-14
+call mom in two hours | Call mom | 2027-03-10 | 17:00
+call mom in a couple hours | Call mom | 2027-03-10 | 17:00
+call mom in an hour and a half | Call mom | 2027-03-10 | 16:30
+call mom in ten minutes | Call mom | 2027-03-10 | 15:10
+be home by 5 tomorrow | Be home | 2027-03-11 | 17:00
+meeting friday at 10ish | Meeting | 2027-03-12 | 10:00
+party at 530 main street friday | Party at 530 main street | 2027-03-12
+read john 3:16 friday | Read john 3:16 | 2027-03-12
+read romans 8:28-30 tomorrow | Read romans 8:28-30 | 2027-03-11
+lunch with john 12:30 friday | Lunch with john | 2027-03-12 | 12:30
+read pages 3-19 friday | Read pages 3-19 | 2027-03-12
+10th grade dance on the 19th | 10th grade dance | 2027-03-19
+grandmas 80th birthday saturday | Grandmas 80th birthday | 2027-03-13
+algebra 2 test friday at 2 | Algebra 2 test | 2027-03-12 | 14:00
+essay due friday at midnight | Essay due | 2027-03-12 | 23:59
+essay due tonight at 11:59 | Essay due | 2027-03-10 | 23:59
+essay due friday 11:59pm | Essay due | 2027-03-12 | 23:59
+wake up at 6 tomorrow | Wake up | 2027-03-11 | 06:00
+breakfast with dad saturday at 8 | Breakfast with dad | 2027-03-13 | 08:00
+dinner friday at 8 | Dinner | 2027-03-12 | 20:00
+dinner with grandma sunday at 6 | Dinner with grandma | 2027-03-14 | 18:00
+movie with jake friday at 9 | Movie with jake | 2027-03-12 | 21:00
+birthday party saturday at 11 | Birthday party | 2027-03-13 | 11:00
+church sunday 10:30 | Church | 2027-03-14 | 10:30
+flight friday 6:05am | Flight | 2027-03-12 | 06:05
+spanish oral exam monday 3rd period | Spanish oral exam 3rd period | 2027-03-15
+work saturday from 9 til 5 | Work | 2027-03-13 | 09:00 | none | 480
+work saturday 9 til 5 | Work | 2027-03-13 | 09:00 | none | 480
+work saturday 4-close | Work | 2027-03-13 | 16:00
+take out the trash every tuesday night | Take out the trash | 2027-03-16 | 19:00 | weekly:TU
+check the rice in a half hour | Check the rice | 2027-03-10 | 15:30
+call mom 5 minutes from now | Call mom | 2027-03-10 | 15:05
+call mom an hour from now | Call mom | 2027-03-10 | 16:00
+register for the sat on april 2 | Register for the sat | 2027-04-02
+SAT prep monday at 4 | SAT prep | 2027-03-15 | 16:00
+meet jake at 31 flavors friday | Meet jake at 31 flavors | 2027-03-12
+`.trim().split('\n').map(row => row.split('|').map(part => part.trim()));
+
+test(`dates: ${SAID.length} everyday ways to say when`, async () => {
+  const plan = await import(new URL('js/study-plan.js', root));
+  const wrong = SAID.flatMap(([said, title, date, time = '', repeat, minutes, until = '']) => {
+    const got = plan.parseQuickAdd(said, NOW);
+    if (!got) return [`${said}: nothing`];
+    const often = got.repeat === 'weekly' ? `weekly:${got.days.join()}` : got.repeat;
+    const off = [got.title !== title && `“${got.title}”`, got.date !== date && got.date, got.time !== time && (got.time || 'no time'), often !== (repeat || 'none') && often, minutes && String(got.minutes) !== minutes && `${got.minutes} min`, got.until !== until && `until ${got.until || 'forever'}`].filter(Boolean);
+    return off.length ? [`${said}: ${off.join(', ')}`] : [];
+  });
+  assert.deepEqual(wrong, []);
+  // Odd or very long text never gives a time or day that doesn't exist, and never holds up the page.
+  const words = 'dentist practice friday monday next this last first second third of the every other each month week weekend day days for in from to until at by on 5 6 12 19th 3rd 31 5:30 7pm 530pm noon midnight half past quarter hour hours and a an couple few two six march june 2027 3/19 3-19 tomorrow today tonight morning night starting except after end early mid late ago just once only school sat birthday period'.split(' ');
+  let seed = 20270310;
+  const pick = limit => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % limit; };
+  for (let i = 0; i < 20000; i += 1) {
+    const said = Array.from({ length: 2 + pick(9) }, () => words[pick(words.length)]).join(' ');
+    const got = plan.parseQuickAdd(said, new Date(2027, pick(12), 1 + pick(28), pick(24), pick(60)));
+    if (got) assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(got.date) && /^(?:(?:[01]\d|2[0-3]):[0-5]\d)?$/.test(got.time) && got.minutes >= 0 && got.minutes <= 840 && /^(?:\d{4}-\d{2}-\d{2})?$/.test(got.until) && got.title.trim(), `${said}: ${JSON.stringify(got)}`);
+  }
+  const { parseCommand } = await import(new URL('js/commands.js', root));
+  for (const long of ['move ' + ' '.repeat(3000) + 'x', 'at '.repeat(900), 'every monday, '.repeat(200), 'first and '.repeat(300)]) { const start = performance.now(); plan.readWhen(long); parseCommand(long); assert.ok(performance.now() - start < 400, `${long.slice(0, 20)}… took ${Math.round(performance.now() - start)} ms`); }
+});
+
+test('Meridian: to-dos with a day, things called off, and plans that aren’t done yet', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const ask = said => parseCommand(said, NOW) || understand(said, NOW);
+  usedApp();
+  for (const [said, summary] of [
+    ['remind me in a half hour to check the rice', /“Check the rice” on Wednesday, Mar 10 at 3:30\sPM/],
+    ['set a reminder for 5 minutes from now', /“Reminder” on Wednesday, Mar 10 at 3:05\sPM/],
+    ['remind me to walk for 30 minutes at 6', /“Walk for 30 minutes” on Wednesday, Mar 10 at 6:00\sPM/],
+    ['turn in permission slip tomorrow', /“Turn in permission slip”.*Thursday, Mar 11.*remind/],
+    ['pay jake back $20 by friday', /“Pay jake back \$20”.*Friday, Mar 12.*remind/],
+    ['sign up for the sat by april 8', /“Sign up for the sat”.*Thursday, Apr 8.*remind/],
+    ['read romans 8 tomorrow morning', /“Read romans 8”.*Thursday, Mar 11/],
+    ['memorize philippians 4:13 by friday', /“Memorize philippians 4:13”.*Friday, Mar 12/],
+    ['last day of school june 3', /“Last day of school”.*Thursday, Jun 3/],
+    ['youth group got cancelled today', /Skip “Youth group” on Wednesday, Mar 10/],
+    ['youth group is cancelled next week', /Skip “Youth group” on Wednesday, Mar 17/],
+    ['youth group is cancelled', /Skip “Youth group” on Wednesday, Mar 10/],
+    ['chemistry test got cancelled', /Delete “Chemistry test”/],
+    ['school is cancelled tomorrow', /“No school”.*Thursday, Mar 11/]
+  ]) assert.match(ask(said)?.summary || String(ask(said)?.text), summary, said);
+  // Reading that's done is still logged; a plan to read isn't.
+  assert.match(ask('i read romans 8').summary || ask('i read romans 8').text, /You read Romans 8/);
+  assert.equal(ask('read romans 8 tonight').kind, 'event');
+  assert.match(ask('robotics got cancelled today').text, /don’t see “robotics”/);
+  for (const talk of ['i got cancelled on again', 'my friend cancelled on me', 'pay attention to the road']) assert.equal(ask(talk), null, talk);
+  ask('work saturday from 9 to 5').apply();
+  assert.match(ask('when do i work next').text, /“Work” is Saturday, Mar 13 at 9:00\sAM/);
+  const after = ask('what do i have the week after next').text;
+  assert.match(after, /Mar 24.*Youth group/s); assert.doesNotMatch(after, /Mar 1[0-9]/);
+});
+
+test('Meridian without the AI: kind when it matters, and never an answer about something else', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand, fixTypos } = await import(new URL('js/meridian-answers.js', root));
+  const { offlineReply, buildContext, planWorkoutReply } = await import(new URL('js/nadir.js', root));
+  const read = said => parseCommand(said, NOW) || understand(said, NOW);
+  const answer = said => { const found = read(said); return found ? found.summary || found.text : (planWorkoutReply?.(said) || offlineReply(said, { ...buildContext(), hour: 21 }, { guest: true })).text; };
+  for (const [said, pattern] of [
+    ['i feel really alone lately', /sorry.*988/s], ['i feel so lonely', /sorry.*988/s], ['i have no one to talk to', /sorry.*988/s],
+    ['im so mad at my brother', /sorry/i], ['my coach makes me so frustrated', /sorry/i], ['she hurt my feelings', /sorry/i],
+    ['i got the part in the play!!', /great/i], ['i made varsity', /great/i],
+    ['im sore can i still lift', /walk.*isn’t sore.*doctor/s], ['my knee hurts should i run', /knee.*doctor/is],
+    ['i think my friends hate me', /sorry/i], ['everything is going wrong', /sorry/i],
+    ['push practice back 30 minutes today', /don’t see “practice” on your calendar/], ['push youth group back 30 minutes today', /just this once: from Wednesday, Mar 10 at 6:30\sPM to Wednesday, Mar 10 at 7:00\sPM/],
+    ['push youth group back 30 minutes', /every Wednesday at 7:00\sPM\. That changes all of them/], ['reschedule robotics', /./],
+    ['make a study plan for my bio test friday', /“Bio test” to your calendar on Friday, Mar 12.*5 study sessions/], ['make a study plan for my chemistry test', /^Before Chemistry/],
+    ['whats tomorrow look like', /tomorrow \(Thursday, Mar 11\)/i], ['what does friday look like', /Friday, Mar 12/],
+    ['hide the faith stuff', /choose what shows/i], ['is meridian free', /free, and there are no ads/],
+    ['nevermind', /anything else/i], ['forget it', /anything else/i], ['no thanks', /anything else/i],
+    ['did i do my habits today', /Done today: .*Drink 8 glasses/], ['delete the flossing habit', /don’t see a habit called “flossing”/], ['delete my goal climb everest', /don’t see a goal called “climb everest”/],
+    ['do you remember my name', /You’re Sam/], ['whats my name', /You’re Sam/],
+    ['text my mom im running late', /can’t send texts/], ['call grandma', /can’t send texts or make calls/],
+    ['whats the weather tomorrow', /can’t see the weather/], ['is it gonna rain today', /can’t see the weather/],
+    ['pray for my grandma', /Write it down as a prayer/], ['pray for me', /someone who loves you/], ['whats my bench pr', /don’t have a record/],
+    ['i gotta babysit saturday 5 to 10', /“Babysit”.*Saturday, Mar 13 at 5:00\sPM/], ['log 30 min of soccer', /Log “Soccer”, 30 minutes/],
+    ['give me a leg workout', /leg circuit.*squats.*lunges/s], ['quick ab workout', /core circuit.*plank/s], ['upper body workout', /upper-body circuit.*push-ups/s], ['give me a quick workout', /15-minute \w+ circuit/]
+  ]) assert.match(answer(said), pattern, said);
+  for (const said of ['plan my saturday', 'plan my tomorrow', 'schedule my friday']) assert.notEqual(read(said)?.kind, 'event', said);
+  // These still mean what they did.
+  assert.equal(read('text mom at 5').kind, 'event'); assert.equal(read('call me dee').kind, 'name'); assert.match(read('call grandma tomorrow at 6').summary, /Remind you/);
+  assert.doesNotMatch(answer('leave me alone'), /988/); assert.equal(typeof fixTypos('alone'), 'string');
+});
+
+test('dates in the app are the day where you are, not the day in London', async () => {
+  // toISOString() gives the day in London: in the evening in the US that's already tomorrow.
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const files = [...readdirSync(new URL('js/', root)).filter(name => name.endsWith('.js')).map(name => `js/${name}`), ...readdirSync(new URL('js/pages/', root)).map(name => `js/pages/${name}`)];
+  for (const name of files) assert.doesNotMatch(readFileSync(new URL(name, root), 'utf8'), /toISOString\(\)\.slice\(0, ?10\)/, name);
+  // A test taken just before midnight on New Year's Eve, and one just after it began: both belong to 2026.
+  const { yearReview } = await import(new URL('js/year-review.js', root));
+  assert.equal(yearReview({ studyTests: [new Date(2026, 0, 1, 0, 30), new Date(2026, 11, 31, 23, 30)].map(at => ({ createdAt: at.getTime() })) }, 2026).tests, 2);
 });

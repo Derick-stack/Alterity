@@ -4,6 +4,8 @@
 // header; and a swipe right anywhere to go back. Desktop keeps the header nav (search opens with "/").
 import { tick } from './haptics.js';
 import { h, icon, applyTheme } from './ui.js';
+import { dayText } from './calendar-utils.js';
+import { PLACES } from './places.js';
 import { getState, subscribe, update } from './store.js';
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce';
@@ -12,7 +14,7 @@ const page = href => href.split('#')[0];
 // Long-press a tab for these.
 export const SHORTCUTS = {
   'index.html': [['Your habits', 'index.html#quick-habits'], ['Ask the Meridian coach', 'index.html#nadir'], ['Today’s devotional', 'index.html#devotional']],
-  'faith.html': [['Today’s reading', 'faith.html#bible-plan'], ['Write a prayer', 'faith.html#prayer-entry-form'], ['Gratitude', 'faith.html#gratitude-form']],
+  'faith.html': [['Today’s reading', 'faith.html#bible-plan'], ['Write a prayer', 'journal.html#prayer'], ['Gratitude', 'journal.html#gratitude']],
   'workouts.html': [['This week’s plan', 'workouts.html#plan'], ['Ask the coach', 'workouts.html#coach'], ['Exercise library', 'workouts.html#exercise-library-section']],
   'focus.html': [['Start a focus timer', 'focus.html#timer'], ['Notes', 'focus.html#notes'], ['Study', 'focus.html#study']],
   'focus.html#study': [['Study and flashcards', 'focus.html#study'], ['Notes', 'focus.html#notes'], ['Start a focus timer', 'focus.html#timer']]
@@ -21,8 +23,6 @@ export const SHORTCUTS = {
 /** What the search sheet looks through: pages, shortcuts and the person's own things (all on this device). */
 // Things the command menu can do, not just places it can go.
 export const ACTIONS = [
-  { label: 'How to use Alterity (guide)', url: 'start.html#guide', kind: 'Guide', keywords: 'help tutorial how start setup sync install' },
-  { label: 'Sync your phone and computer', url: 'start.html#guide-sync', kind: 'Guide', keywords: 'help sync devices iphone account' },
   { label: 'Start a focus timer', url: 'focus.html#timer', kind: 'Action', keywords: 'pomodoro timer' },
   { label: 'Write a new note', url: 'focus.html#notes', kind: 'Action', keywords: 'study' },
   { label: 'Add a habit', url: 'habits.html#habit-form-heading', kind: 'Action', keywords: 'new' },
@@ -34,15 +34,15 @@ export const ACTIONS = [
 ];
 
 export function searchIndex(state, pages) {
-  const items = [...pages.map(([url, label]) => ({ label, url, kind: 'Page' })), ...ACTIONS];
-  const seen = new Set(items.map(item => item.url));
-  Object.values(SHORTCUTS).flat().forEach(([label, url]) => { if (!seen.has(url)) { seen.add(url); items.push({ label, url, kind: 'Shortcut' }); } });
+  // Every page and part of a page, also ones hidden from the menu: searching for something means you want it.
+  const listed = new Set(PLACES.map(item => item.url));
+  const items = [...PLACES, ...pages.filter(([url]) => !listed.has(url)).map(([url, label]) => ({ label, url, kind: 'Page' })), ...ACTIONS];
   const add = (list, kind, url, label = item => item.title) => (list || []).forEach(item => { const text = String(label(item) || '').trim(); if (text) items.push({ label: text, url, kind }); });
   add((state.habitDefinitions || []).filter(habit => !habit.archived), 'Habit', 'habits.html');
   add(state.workoutRoutines, 'Workout', 'workouts.html#routine-builder');
   add(state.studyNotes, 'Note', 'focus.html#notes');
   add(state.goals, 'Goal', 'future.html');
-  add(state.calendarEvents, 'Event', 'calendar.html', event => `${event.title || ''}${event.date ? ` · ${event.date}` : ''}`);
+  add(state.calendarEvents, 'Event', 'calendar.html', event => `${event.title || ''}${event.date ? ` · ${dayText(event.date)}` : ''}`);
   add(state.prayerRequests, 'Prayer', 'faith.html#prayer-request-form');
   // Personal search: what's inside your things, not just their names. Matching words in a note's body,
   // a goal's steps or a reflection find it too, and a short snippet shows where.
@@ -56,7 +56,7 @@ export function searchIndex(state, pages) {
   add(state.vision, 'Vision', 'future.html#vision');
   body(state.vision, 'Vision', 'future.html#vision', item => item.title, item => [item.why, item.trade, ...(item.steps || []).map(step => step.title || step.text || '')].filter(Boolean).join(' · '));
   add(state.studyTests, 'Practice test', 'focus.html#study', test => test.title || test.deck);
-  add(state.scriptureCards, 'Scripture', 'faith.html#scripture-cards', card => `${card.reference || ''}${card.text ? ` · ${String(card.text).slice(0, 60)}` : ''}`);
+  add(state.scriptureCards, 'Scripture', 'faith.html#flashcard-review', card => `${card.reference || ''}${card.text ? ` · ${String(card.text).slice(0, 60)}` : ''}`);
   // Cards you made yourself (cards made from notes are found through the note).
   Object.values(state.studyCards || {}).filter(card => card?.manual).slice(0, 400).forEach(card => {
     const front = String(card.front || '').trim();
@@ -67,9 +67,9 @@ export function searchIndex(state, pages) {
   add(state.studyMemory, 'Meridian remembers', 'settings.html#meridian-mentor', fact => fact.text);
   // Reflections are private: they only show in search on this device, and Private mode hides them.
   if (!state.appPrefs?.privateMode) {
-    body(state.journal, 'Reflection', 'faith.html', entry => `${entry.type === 'devotional' ? 'Devotional reflection' : 'Reflection'} · ${entry.date || ''}`, entry => entry.text);
-    body(state.gratitude, 'Gratitude', 'faith.html', entry => `Gratitude · ${entry.date || ''}`, entry => entry.text);
-    body(state.prayerEntries, 'Prayer', 'faith.html', entry => `Prayer · ${entry.date || ''}`, entry => entry.text || entry.note);
+    body(state.journal, 'Reflection', 'journal.html', entry => `${entry.type === 'devotional' ? 'Devotional reflection' : 'Reflection'} · ${entry.date || ''}`, entry => entry.text);
+    body(state.gratitude, 'Gratitude', 'journal.html', entry => `Gratitude · ${entry.date || ''}`, entry => entry.text);
+    body(state.prayerEntries, 'Prayer', 'journal.html', entry => `Prayer · ${entry.date || ''}`, entry => entry.text || entry.note);
   }
   return items;
 }
@@ -85,18 +85,62 @@ export function searchSnippet(item, query) {
   return `${start ? '…' : ''}${item.text.slice(start, start + 90).trim()}${start + 90 < item.text.length ? '…' : ''}`;
 }
 
+// Words that say you're looking, not what for: "how do I change my name" is a search for "name".
+const FILLER = new Set('a an and the my me i to of in on for how do does can where is what when change set find see open go show turn use get'.split(' '));
+// "goals" finds "goal", "studying" finds "study".
+const root = word => (word.length < 4 ? word : word.endsWith('ies') ? `${word.slice(0, -3)}y` : /[^s]s$/.test(word) ? word.slice(0, -1) : word.length > 5 && word.endsWith('ing') ? word.slice(0, -3) : word);
+const has = (text, word) => text.includes(word) || text.includes(root(word));
+/** Letters to add, drop, swap or change to get from one word to the other, up to a small limit. */
+function typos(from, to, limit) {
+  if (Math.abs(from.length - to.length) > limit) return limit + 1;
+  const rows = [Array.from({ length: to.length + 1 }, (_, index) => index)];
+  for (let i = 1; i <= from.length; i += 1) {
+    rows[i] = [i];
+    for (let j = 1; j <= to.length; j += 1) {
+      const cost = from[i - 1] === to[j - 1] ? 0 : 1;
+      rows[i][j] = Math.min(rows[i - 1][j] + 1, rows[i][j - 1] + 1, rows[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && from[i - 1] === to[j - 2] && from[i - 2] === to[j - 1]) rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
+    }
+  }
+  return rows[from.length][to.length];
+}
+function respell(items, words) {
+  const known = new Set(items.flatMap(item => `${item.label} ${item.keywords || ''}`.toLowerCase().split(/[^\p{L}\p{N}]+/u)).filter(word => word.length > 3));
+  return words.map(word => {
+    if (word.length < 4) return word;
+    const limit = word.length > 7 ? 2 : 1;
+    const [best] = [...known].map(candidate => [candidate, typos(word, candidate, limit)]).filter(([, distance]) => distance <= limit).sort((a, b) => a[1] - b[1]);
+    return best ? best[0] : word;
+  });
+}
+
 export function searchMatches(items, query, limit = 30) {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return items.filter(item => item.kind === 'Page' || item.kind === 'Action').slice(0, limit);
+  const typed = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!typed.length) return items.filter(item => item.kind === 'Page' || item.kind === 'Action').slice(0, limit);
+  const useful = typed.filter(word => !FILLER.has(word));
+  const words = useful.length ? useful : typed;
+  const found = rank(items, words, limit);
+  return found.length ? found : rank(items, respell(items, words), limit);
+}
+
+function rank(items, words, limit) {
   const scored = items.map(item => {
-    const named = `${item.label} ${item.kind} ${item.keywords || ''}`.toLowerCase();
+    const label = item.label.toLowerCase();
+    const named = `${label} ${item.kind} ${item.keywords || ''}`.toLowerCase();
     const text = item.text ? `${named} ${item.text.toLowerCase()}` : named;
-    if (!words.every(word => text.includes(word))) return null;
-    // Name matches rank above matches found only inside the text.
-    return { item, score: (item.label.toLowerCase().startsWith(words[0]) ? 0 : 1) + (item.kind === 'Page' ? 0 : 0.5) + (words.every(word => named.includes(word)) ? 0 : 2) };
+    if (!words.every(word => has(text, word))) return null;
+    // Its own name ranks first, then the other words for it, then matches found only inside the text.
+    const how = words.every(word => has(label, word)) ? (label.startsWith(words[0]) || label.startsWith(root(words[0])) ? 0 : 0.6) : words.every(word => has(named, word)) ? 1.4 : 3;
+    return { item, score: how + (item.kind === 'Page' ? 0 : item.kind === 'Action' ? 0.1 : 0.3) };
   }).filter(Boolean);
+  // One result per link among places and actions; your own things each keep theirs.
   const seen = new Set();
-  return scored.sort((a, b) => a.score - b.score).filter(({ item }) => { const id = `${item.kind}|${item.label}|${item.url}`; if (seen.has(id)) return false; seen.add(id); return true; }).slice(0, limit).map(entry => entry.item);
+  return scored.sort((a, b) => a.score - b.score).filter(({ item }) => {
+    const id = item.keywords !== undefined && item.url ? item.url : `${item.kind}|${item.label}|${item.url}`;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  }).slice(0, limit).map(entry => entry.item);
 }
 
 export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
@@ -238,7 +282,7 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
     results.replaceChildren(...(found.length ? found.map(item => h('li', {}, item.run
       ? h('button', { type: 'button', class: 'search-action', 'data-run': item.run }, h('span', {}, item.label), h('small', {}, item.kind))
       : h('a', { href: item.url }, h('span', {}, item.label), ...[searchSnippet(item, input.value) && h('em', { class: 'search-snippet' }, searchSnippet(item, input.value))].filter(Boolean), h('small', {}, item.kind))))
-      : [h('li', { class: 'search-empty' }, `Nothing of yours matches “${input.value.trim()}”. Search looks through what you’ve saved in Alterity, not the web.`)]));
+      : [h('li', { class: 'search-empty' }, `Nothing in Alterity matches “${input.value.trim()}”.`), h('li', {}, h('a', { href: 'index.html#nadir' }, h('span', {}, 'Ask Meridian instead'), h('small', {}, 'Chat')))]));
   };
   const openSearch = () => {
     index = searchIndex(getState(), pages);

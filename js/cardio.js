@@ -2,6 +2,7 @@
 // A cardio entry also counts as a workout, so it checks off fitness for the day.
 import { getDayKey, getState, recordWorkout, update } from './store.js';
 import { $, h, saved, toast } from './ui.js';
+import { dayText } from './calendar-utils.js';
 
 const KM_PER_MI = 1.609344;
 /** Minutes per km (or mile) → "5:42". */
@@ -55,11 +56,11 @@ export function mountCardio() {
         ? `${logs.length} logged · ${Math.round(dist(logs.reduce((sum, log) => sum + (log.distanceKm || 0), 0)) * 10) / 10} ${show} in all${Object.keys(bests).length ? ` · best pace: ${Object.entries(bests).map(([type, { log }]) => `${type} ${describeDistance(log, show).pace}`).join(', ')}` : ''}`
         : 'Log a run, walk or ride. It also counts as your workout for the day.';
       $('#cardio-list').replaceChildren(...logs.slice(0, 12).map(log => {
-        const remove = h('button', { type: 'button', class: 'link-btn', 'aria-label': `Delete ${log.type} on ${log.date}` }, 'Delete');
+        const remove = h('button', { type: 'button', class: 'link-btn', 'aria-label': `Delete ${log.type} on ${dayText(log.date)}` }, 'Delete');
         remove.addEventListener('click', () => { update(state => { state.cardioLogs = state.cardioLogs.filter(item => item.id !== log.id); }); render(); toast('Deleted'); });
         const isBest = bests[log.type]?.log.id === log.id;
         const shown = describeDistance(log, show);
-        return h('li', { class: 'cardio-item' }, h('span', {}, h('strong', {}, `${log.type}${isBest ? ' ★' : ''}`), ` · ${log.date}`), h('span', {}, [shown.distance, `${log.minutes} min`, shown.pace].filter(Boolean).join(' · ')), remove);
+        return h('li', { class: 'cardio-item' }, h('span', {}, h('strong', {}, `${log.type}${isBest ? ' ★' : ''}`), ` · ${dayText(log.date)}`), h('span', {}, [shown.distance, `${log.minutes} min`, shown.pace].filter(Boolean).join(' · ')), remove);
       }));
     };
     render();

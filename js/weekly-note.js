@@ -47,8 +47,13 @@ export function describeWeek(summary) {
   return lines.join('\n');
 }
 
-/** The note written on this device, for guests and whenever the AI is unavailable. */
-export function localNote(summary) {
+/** The note written on this device, for guests and whenever the AI is unavailable. `grace`: no counting (Settings › Appearance). */
+export function localNote(summary, grace = false) {
+  if (grace) {
+    const kept = Object.entries(summary.areas).filter(([, count]) => count).map(([area]) => AREA_INFO[area].label.toLowerCase());
+    return [kept.length ? `You showed up for ${kept.length > 1 ? `${kept.slice(0, -1).join(', ')} and ${kept.at(-1)}` : kept[0]} this week.` : 'A quiet week. That happens, and a new one starts now.',
+      'Next step: one small thing on Monday. That’s enough.', '“His compassions fail not. They are new every morning” (Lamentations 3:22–23).'].join(' ');
+  }
   const [best, bestCount] = summary.strongest;
   const [weak, weakCount] = summary.weakest;
   const opener = summary.full >= 6 ? `A strong week: all three on ${summary.full} of 7 days.`
@@ -59,7 +64,7 @@ export function localNote(summary) {
   const gap = empties === 1 ? `${summary.emptyDays[0]} was your gap day; plan one small thing for it next week.`
     : empties >= 2 && empties <= 3 ? `${summary.emptyDays.join(' and ').replace(/ and (?=.* and )/g, ', ')} slipped by; pick the easiest action for those days.` : '';
   const next = !bestCount ? 'Next step: choose one area and do two minutes of it on Monday. Small counts.'
-    : weakCount < 7 && weak !== best ? `Next step: one ${AREA_INFO[weak].label.toLowerCase()} action on Monday, even two minutes.` : 'Next step: keep the same rhythm and rest well.';
+    : weakCount < 7 && weak !== best ? `Next step: ${AREA_INFO[weak].one} on Monday, even two minutes.` : 'Next step: keep the same rhythm and rest well.';
   const verse = summary.full >= 3 ? '“Let us not be weary in well doing” (Galatians 6:9).' : '“His compassions fail not. They are new every morning” (Lamentations 3:22–23).';
   return [opener, gap, next, verse].filter(Boolean).join(' ');
 }
@@ -95,7 +100,11 @@ export function mountWeeklyNote(now = new Date()) {
     card.hidden = false;
   };
   const current = getState().weeklyNote;
-  if (current.week !== week || !current.text) {
+  const { grace } = getState().appPrefs;
+  if (grace) {
+    // Grace mode: nothing counted, and no counts sent to the AI.
+    if (current.week !== week || current.source !== 'grace') update(draft => { draft.weeklyNote = { week, text: localNote(weekSummary(getState(), week), true), source: 'grace' }; });
+  } else if (current.week !== week || !current.text || current.source === 'grace') {
     const summary = weekSummary(getState(), week);
     update(draft => { draft.weeklyNote = { week, text: localNote(summary), source: 'local' }; });
     void aiNote(summary).then(text => {

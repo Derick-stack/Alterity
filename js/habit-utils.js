@@ -55,6 +55,34 @@ export function habitChain(habit, logs, today = new Date(), lookback = 365) {
   return chain;
 }
 
+/**
+ * The last 7 days of one habit, oldest first, and the same thing in words ("5 of the last 7 days").
+ * Skipped days, days it wasn't planned for, days before you started and an unfinished today don't count
+ * against you. A times-per-week habit counts this week (from Monday) instead.
+ */
+export function habitWeek(habit, logs, today = new Date()) {
+  const schedule = habit.schedule || { type: 'daily' };
+  const end = new Date(today);
+  end.setHours(12, 0, 0, 0);
+  const todayKey = habitDateKey(end);
+  const statusOn = key => logs[key]?.[habit.id]?.status;
+  const first = Object.keys(logs).filter(statusOn).sort()[0];
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 6 + index, 12);
+    const key = habitDateKey(date);
+    const status = statusOn(key) || (!first || key < first ? 'before' : !isScheduled(habit, date, logs) ? 'off' : key === todayKey ? 'open' : schedule.type === 'weekly' ? 'off' : 'missed');
+    return { key, date, status };
+  });
+  const done = days.filter(day => day.status === 'yes').length;
+  const due = done + days.filter(day => day.status === 'no' || day.status === 'missed').length;
+  let text = '';
+  if (first && schedule.type === 'weekly') {
+    const monday = habitDateKey(mondayOf(end));
+    text = `${days.filter(day => day.key >= monday && day.status === 'yes').length} of ${schedule.target || 3} this week`;
+  } else if (due) text = `${done} of the last ${due} ${schedule.type === 'weekdays' ? 'planned ' : ''}day${due === 1 ? '' : 's'}`;
+  return { days, done, due, text };
+}
+
 export function lastTwelveWeeks(today = new Date()) {
   const currentMonday = mondayOf(today);
   return Array.from({ length: 84 }, (_, index) => {

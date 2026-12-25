@@ -4,25 +4,23 @@ import { mountSharedPrayers } from '../shared-prayers.js';
 import { BIBLE_PLANS, formatRanges, passageUrl, planStatus } from '../bible-plans.js';
 import { readPassage, readsInApp } from '../bible-reader.js';
 import { mountMusic } from '../music.js';
+import { clearDraft, keepDraft } from '../drafts.js';
 
 export function initFaith() {
   let readings = [];
   let revealedCardId = '';
+  keepDraft($('#devotional-note'), 'devotional');
   loadReadings();
   $('#reading-plan-form').addEventListener('submit', choosePlan);
   $('#devotional-form').addEventListener('submit', saveReflection);
   $('#mark-reading').addEventListener('click', markRead);
-  $('#prayer-entry-form').addEventListener('submit', savePrayerEntry);
   $('#prayer-request-form').addEventListener('submit', addPrayerRequest);
   $('#scripture-card-form').addEventListener('submit', addScriptureCard);
-  $('#gratitude-form').addEventListener('submit', addGratitude);
   renderPlan();
   renderBiblePlan();
   mountSharedPrayers();
-  renderPrayerEntries();
   renderPrayerRequests();
   renderFlashcards();
-  renderGratitude();
 
   async function loadReadings() {
     try {
@@ -148,7 +146,7 @@ export function initFaith() {
     $('#reading-reference').textContent = entry.reference;
     $('#reading-reflection').textContent = entry.reflection;
     $('#reading-prayer').textContent = entry.prayer;
-    $('#reading-plan-progress').textContent = length ? `${plan.completedDays.length} of ${length} days completed.` : 'Choose a 7, 14, or 30-day plan to track progress.';
+    $('#reading-plan-progress').textContent = length ? `${plan.completedDays.length} of ${length} days completed.` : 'Start a plan to track your days.';
     $('#mark-reading').disabled = done;
     $('#mark-reading').textContent = done ? 'Read today' : 'Mark today read';
     const savedReflection = getState().journal.find(item => item.date === getDayKey() && item.type === 'devotional');
@@ -162,9 +160,10 @@ export function initFaith() {
     update(state => {
       const existing = state.journal.find(item => item.date === getDayKey() && item.type === 'devotional');
       if (existing) existing.text = text;
-      else state.journal.unshift({ date: getDayKey(), text, type: 'devotional' });
+      else state.journal.unshift({ id: `devotional-${crypto.randomUUID()}`, date: getDayKey(), at: Date.now(), text, type: 'devotional' });
     });
-    $('#devotional-status').textContent = 'Reflection saved privately.';
+    clearDraft('devotional');
+    $('#devotional-status').textContent = 'Saved privately, in your Journal.';
     saved('Reflection saved.');
   }
 
@@ -176,29 +175,6 @@ export function initFaith() {
     if (plan.planId && !plan.completedDays.includes(entry.day)) update(state => { state.faithPlan.completedDays.push(entry.day); });
     renderPlan();
     saved('Reading marked complete.');
-  }
-
-  function savePrayerEntry(event) {
-    event.preventDefault();
-    const input = $('#prayer-entry');
-    const text = input.value.trim();
-    if (!text) return;
-    update(state => state.prayerEntries.unshift({ id: `prayer-${crypto.randomUUID()}`, date: getDayKey(), text }));
-    input.value = '';
-    saved('Prayer entry saved.');
-    renderPrayerEntries();
-  }
-
-  function renderPrayerEntries() {
-    const list = $('#prayer-entry-list');
-    list.replaceChildren();
-    const entries = getState().prayerEntries.slice(0, 10);
-    if (!entries.length) list.append(emptyState('li', 'Nothing written yet. One honest sentence is a prayer.', 'Write today’s prayer', '#prayer-entry'));
-    entries.forEach(entry => {
-      const row = h('li', {}, h('span', {}, `${entry.date}: ${entry.text}`), h('button', { class: 'x', type: 'button', 'aria-label': 'Delete prayer entry' }, '×'));
-      row.querySelector('button').addEventListener('click', () => removeWithUndo('prayerEntries', entry.id, renderPrayerEntries, 'Prayer entry deleted.'));
-      list.append(row);
-    });
   }
 
   function addPrayerRequest(event) {
@@ -273,29 +249,6 @@ export function initFaith() {
     revealedCardId = '';
     toast(remembered ? 'Card scheduled for later review.' : 'Card returned to the first box.');
     renderFlashcards();
-  }
-
-  function addGratitude(event) {
-    event.preventDefault();
-    const input = $('#gratitude-entry');
-    const text = input.value.trim();
-    if (!text) return;
-    update(state => state.gratitude.unshift({ id: `gratitude-${crypto.randomUUID()}`, date: getDayKey(), text }));
-    input.value = '';
-    saved('Gratitude entry saved.');
-    renderGratitude();
-  }
-
-  function renderGratitude() {
-    const list = $('#gratitude-list');
-    list.replaceChildren();
-    const entries = getState().gratitude.slice(0, 14);
-    if (!entries.length) list.append(emptyState('li', 'Name one thing you’re thankful for today.', 'Add gratitude', '#gratitude-entry'));
-    entries.forEach(entry => {
-      const row = h('li', {}, h('span', {}, `${entry.date}: ${entry.text}`), h('button', { class: 'x', type: 'button', 'aria-label': 'Delete gratitude entry' }, '×'));
-      row.querySelector('button').addEventListener('click', () => removeWithUndo('gratitude', entry.id, renderGratitude, 'Gratitude entry deleted.'));
-      list.append(row);
-    });
   }
 
   function removeWithUndo(collection, id, render, message) {

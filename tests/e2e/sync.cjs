@@ -5,34 +5,7 @@ const { chromium } = require('playwright');
 let fails = 0; const ok = (c, m, x = '') => { console.log((c ? 'PASS ' : 'FAIL ') + m + (c ? '' : ' — ' + x)); if (!c) fails++; };
 const BASE = 'http://localhost:8765/';
 const ME = { id: '00000000-0000-4000-8000-000000000001', email: 'me@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: { provider: 'email' } };
-const db = {};
-const writes = [];
-
-function filters(url) {
-  return [...url.searchParams].filter(([key]) => !['select', 'on_conflict', 'order', 'limit'].includes(key)).map(([key, value]) => [key, value.replace(/^eq\./, '')]);
-}
-async function fakeRest(route) {
-  const req = route.request();
-  const url = new URL(req.url());
-  const table = url.pathname.replace(/.*\/rest\/v1\//, '');
-  const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
-  if (table.startsWith('rpc/')) return json([]);
-  db[table] ??= [];
-  const match = row => filters(url).every(([key, value]) => String(row[key]) === value);
-  if (req.method() === 'GET') return json(db[table].filter(match));
-  if (req.method() === 'POST') {
-    const rows = [].concat(JSON.parse(req.postData() || '[]'));
-    const keys = (url.searchParams.get('on_conflict') || 'user_id').split(',');
-    for (const row of rows) {
-      const index = db[table].findIndex(existing => keys.every(key => String(existing[key]) === String(row[key])));
-      if (index >= 0) db[table][index] = { ...db[table][index], ...row }; else db[table].push(row);
-    }
-    writes.push(table);
-    return route.fulfill({ status: 201, contentType: 'application/json', body: '' });
-  }
-  if (req.method() === 'DELETE') { db[table] = db[table].filter(row => !match(row)); return route.fulfill({ status: 204, body: '' }); }
-  return json([]);
-}
+const { db, rest: fakeRest } = require('../fake-database.cjs')();
 
 async function device(browser, name) {
   const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: name === 'phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 } });

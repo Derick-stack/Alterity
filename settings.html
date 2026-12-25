@@ -54,7 +54,7 @@
 <section class="settings-panel" role="tabpanel" id="panel-profile" aria-labelledby="tab-profile">
 <h2>Profile</h2>
 <div class="setting-group" id="daily-three">
-<h3>Your Daily Three</h3><fieldset class="setting-row setting-stack"><legend class="setting-text"><span class="setting-label">What Today asks for each day</span><p>Today shows one action from each of these three. The bottom tab bar follows your pick.</p></legend><div class="track-options" id="track-options"></div></fieldset>
+<h3>Your Daily Three</h3><fieldset class="setting-row setting-stack"><legend class="setting-text"><span class="setting-label">What Today asks for each day</span><p>Pick three. Today shows one action for each, and the bottom tab bar follows.</p></legend><div class="track-options" id="track-options"></div></fieldset>
 <div class="setting-row"><div class="setting-text"><label for="rest-day">Weekly rest day</label><p>An empty rest day never breaks your streak. You also get one automatic streak saver each month for a missed day.</p></div><select id="rest-day"><option value="-1">No rest day</option><option value="0">Sunday</option><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option></select></div>
 </div>
 <div class="setting-group" id="sections">
@@ -81,7 +81,7 @@
 <div class="setting-row"><div class="setting-text"><label for="experience">Fitness level</label><p>Sets the default workout suggestions and worship-workout level.</p></div><select id="experience"><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option></select></div>
 <div class="setting-row"><div class="setting-text"><label for="workout-days">Workout days per week</label><p>Your weekly target in progress summaries.</p></div><select id="workout-days"></select></div>
 <div class="setting-row"><div class="setting-text"><label for="workout-equipment">Equipment you have</label><p>Workout ideas, quick workouts and coach suggestions match it.</p></div><select id="workout-equipment"><option value="bodyweight">Bodyweight only</option><option value="dumbbells">Dumbbells</option><option value="gym">Full gym</option></select></div>
-<div class="setting-row"><div class="setting-text"><label for="weight-unit">Weight unit</label><p>Used when you log sets and in your history.</p></div><select id="weight-unit"><option value="kg">Kilograms (kg)</option><option value="lb">Pounds (lb)</option></select></div>
+<div class="setting-row"><div class="setting-text"><label for="weight-unit">Weight and distance</label><p>Used when you log sets and cardio, and in your history.</p></div><select id="weight-unit"><option value="lb">Pounds and miles</option><option value="kg">Kilograms and km</option></select></div>
 </div>
 </section>
 
@@ -108,7 +108,7 @@
 <div class="setting-row"><div class="setting-text"><span class="setting-label" id="text-size-label">Text size</span><p>Larger text across every page.</p></div><div class="segmented segmented-sm" role="radiogroup" aria-labelledby="text-size-label" id="text-options"></div></div>
 <div class="setting-row"><div class="setting-text"><label for="reduce-motion">Reduce motion</label><p>Turns off animations. When off, Alterity follows your device setting.</p></div><input type="checkbox" role="switch" class="switch" id="reduce-motion"></div>
 <div class="setting-row"><div class="setting-text"><label for="haptics">Haptics</label><p>A light tap you can feel when you switch tabs, finish a habit or hold to confirm. Works on Android, and on iPhone with iOS 18 or later when you tap. Nothing depends on it.</p></div><input type="checkbox" role="switch" class="switch" id="haptics"></div>
-<div class="setting-row"><div class="setting-text"><label for="hide-xp">Hide XP and levels</label><p>For anyone who’d rather not see points. Your progress still counts.</p></div><input type="checkbox" role="switch" class="switch" id="hide-xp"></div>
+<div class="setting-row"><div class="setting-text"><label for="hide-xp">Hide XP and levels</label><p>They’re only in one closed section on Progress. This hides them there too.</p></div><input type="checkbox" role="switch" class="switch" id="hide-xp"></div>
 <div class="setting-row"><div class="setting-text"><label for="day-start">My day starts at</label><p>For shift workers and night owls: greetings (“Good morning”) and evening reminders follow your day, not the clock.</p></div><input type="time" id="day-start"></div>
 <div class="setting-row"><div class="setting-text"><label for="grace-mode">Grace mode</label><p>Hides streak counts and the habit-consistency chart. Just today, no scoreboard.</p></div><input type="checkbox" role="switch" class="switch" id="grace-mode"></div>
 <div class="setting-row"><div class="setting-text"><label for="bible-version">Bible translation</label><p>Used for reading-plan and verse links.</p></div><select id="bible-version"><option value="KJV">KJV (reads in the app)</option><option value="WEB">WEB, World English (reads in the app)</option><option value="NIV">NIV</option><option value="ESV">ESV</option><option value="NLT">NLT</option><option value="NABRE">NABRE (Catholic)</option><option value="RSVCE">RSV Catholic Edition</option><option value="DRA">Douay-Rheims, Catholic (reads in the app)</option></select></div>
@@ -126,9 +126,10 @@
 </div>
 <form class="setting-group" id="reminderForm">
 <h3>Daily reminder</h3>
-<div class="setting-row"><div class="setting-text"><label for="reminder-enabled">Daily check-in reminder</label><p>A browser notification to pray, move and focus.</p></div><input type="checkbox" role="switch" class="switch" id="reminder-enabled"></div>
-<div class="setting-row"><div class="setting-text"><label for="reminder-time">Reminder time</label><p>Signed in, it arrives even with Alterity closed (best when installed as an app). As a guest, it shows only while a tab is open.</p></div><input id="reminder-time" type="time" required></div>
+<div class="setting-row"><div class="setting-text"><label for="reminder-enabled">Daily check-in reminder</label><p>Says what’s left of your three, and stays quiet once you’re done.</p></div><input type="checkbox" role="switch" class="switch" id="reminder-enabled"></div>
+<div class="setting-row"><div class="setting-text"><label for="reminder-time">Reminder time</label><p>Signed in with notifications allowed, it can reach you with Alterity closed. Otherwise it shows while Alterity is open, or when you next open it.</p></div><input id="reminder-time" type="time" required></div>
 <div class="setting-actions"><button>Save reminder</button><small id="reminder-status" aria-live="polite"></small></div>
+<div class="setting-row"><div class="setting-text"><span class="setting-label">With Alterity closed</span><p>Put the daily reminder in your phone’s own calendar. No account needed.</p></div><button type="button" class="ghost" id="reminder-phone">Add to phone calendar</button></div>
 </form>
 </section>
 

@@ -60,16 +60,16 @@
 </div>
 </div>
 <div class="sr" id="time-announcer" aria-live="polite"></div>
-<div class="task-pick">
-<label for="focus-task-select">What are you working on?</label>
-<div class="task-pick-row"><select id="focus-task-select"><option value="">Just focusing</option></select><button type="button" class="ghost" id="quick-task" aria-label="Add a new task">+ Task</button></div>
-</div>
 <div class="timer-controls">
 <button id="reset" type="button" class="icon-btn" aria-label="Restart this interval" title="Restart interval"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 <button id="start" type="button" class="start-btn">Start focus</button>
 <button id="skip" type="button" class="icon-btn" aria-label="Skip to the next interval" title="Skip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l9 7-9 7V5zM18 5v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 </div>
 <p id="note" class="timer-note" aria-live="polite"></p>
+<div class="task-pick">
+<label for="focus-task-select">What are you working on?</label>
+<div class="task-pick-row"><select id="focus-task-select"><option value="">Just focusing</option></select><button type="button" class="ghost" id="quick-task" aria-label="Add a new task">+ Task</button></div>
+</div>
 <p class="key-hint timer-keys">Keyboard: <kbd>Space</kbd> or <kbd>Enter</kbd> start/pause · <kbd>F</kbd> full screen · in Notes, <kbd>Ctrl</kbd>+<kbd>S</kbd> saves now</p>
 <div class="presets" role="group" aria-label="Timer presets" id="presets"></div>
 <form class="parking" id="parking-form">
@@ -97,7 +97,7 @@
 <div class="timer-side">
 <section class="card today-card"><h2>Today</h2><div id="focus-stats" class="focus-stats"></div><ol id="focus-chart" class="week-bars" aria-label="Focus minutes, last 7 days"></ol></section>
 <section class="card" data-tour="focus-tasks"><h2>Tasks</h2><form id="focus-task-form" class="task-add"><label for="focus-task-title" class="sr">New task</label><input id="focus-task-title" type="text" maxlength="100" placeholder="Add a task…" required><button aria-label="Add task">Add</button></form><ul id="focus-task-list" class="task-list"></ul></section>
-<section class="card" data-tour="focus-garden"><p class="eyebrow">Grows as you focus</p><h2>Your focus skill tree</h2><div id="garden-history" class="skill-slot"></div><p id="plantNote" class="field-note"></p><p id="garden-status" class="field-note" aria-live="polite"></p></section>
+<section class="card" data-tour="focus-garden"><h2>Your garden</h2><p id="plantNote"></p><p id="garden-status" class="field-note" aria-live="polite"></p></section>
 </div>
 </div>
 </section>

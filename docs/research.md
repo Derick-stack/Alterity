@@ -48,7 +48,7 @@ claims; the repeated themes are more reliable than any single number.
 
 - **Doing it with friends.** Shared reading plans or accountability partners were the strongest stay-factor for YouVersion, but they need accounts, sharing and moderation on the server.
 - **Home-screen widget or installable app.** YouVersion added a streak widget; a web app could offer "Add to Home Screen" with a manifest and service worker.
-- **Reminders that work when the site is closed.** Browser reminders only work while the page is open; push notifications would need a service worker and a server.
+- **Reminders that work when the site is closed.** Browser reminders only work while the page is open; push notifications need a service worker and a server. Added in December 2026 (`supabase/functions/send-reminders`).
 
 ## Notes and Study (added December 2026)
 

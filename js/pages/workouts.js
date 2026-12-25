@@ -1,13 +1,14 @@
-import { getDayKey, getState, subscribe, update } from '../store.js';
-import { renderSkillTree, workoutTree } from '../skill-tree.js';
+import { clearHabitLog, completeWorkoutHabit, getDayKey, getState, update } from '../store.js';
 import { $, $$, confirmDialog, h, saved, toast, unfold, emptyState } from '../ui.js';
 import { glide, growInto, holdToConfirm } from '../interactions.js';
+import { clearWorkoutRun, isStaleWorkout, readWorkoutRun, resumedWorkout, saveWorkoutRun, setsLabel, setsLogged, trainingSeconds } from '../in-progress.js';
 import { initWorship } from '../worship.js';
 import { mountMusic, stopMusic } from '../music.js';
 import { initWorkoutCoach } from '../workout-coach.js';
 import { mountBuildPlanner } from '../build-planner.js';
 import { announceWorkout } from '../workout-habit.js';
 import { MUSCLE_GROUPS } from '../workout-plan.js';
+import { dayText } from '../calendar-utils.js';
 import { mountCardio } from '../cardio.js';
 import { EQUIPMENT_LABELS, WARM_UP, bestSet, compareScores, describeBest, formCues, formatSet, formatVolume, fromDisplayWeight, toDisplayWeight, weightUnit } from '../fitness.js';
 
@@ -24,23 +25,6 @@ const programs = [
 
 // "Jump to" row: stays at the top while you scroll, its pill slides to the section you're in,
 // and you can drag a finger along it to glide between sections.
-// The fitness skill tree: redrawn only when a count it shows changes (a workout, a session, a cardio log).
-function mountSkillTree() {
-  const slot = $('#workout-tree');
-  if (!slot) return;
-  let drawn = '';
-  const draw = () => {
-    const tree = workoutTree(getState());
-    const key = tree.branches.map(branch => `${branch.have}/${branch.extra?.have ?? ''}`).join(',');
-    if (key === drawn) return;
-    drawn = key;
-    slot.replaceChildren(renderSkillTree(tree, { id: 'workout-tree-map' }));
-    if (!getState().workoutLogs.length) slot.append(emptyState('p', 'Finish or log your first workout to light up the first skill.', 'Start with a program', '#programs'));
-  };
-  draw();
-  subscribe(draw);
-}
-
 // The real length of a workout, timed from Start to Finish (warm-up, sets and rests all count): "42 min 15 s".
 const exactTime = seconds => { const total = Math.max(1, Math.round(seconds)); const m = Math.floor(total / 60); const sec = total % 60; return m ? `${m} min${sec ? ` ${sec} s` : ''}` : `${sec} s`; };
 
@@ -76,14 +60,11 @@ export function initWorkouts() {
     hint.querySelector('[data-hide-hint]').addEventListener('click', () => { localStorage.setItem('alterity-beginner-hint', '1'); hint.hidden = true; });
   }
   mountJumpRow();
-  mountSkillTree();
   let library = [];
   let draft = null;
   let activeRun = null;
   let restTimer = null;
   let restEndsAt = 0;
-  let photoData = '';
-  const PHOTO_BUDGET = 2_500_000;
   let muscleGroup = '';
   const routineSelect = $('#routine-select');
   const libraryList = $('#exercise-library');
@@ -97,13 +78,21 @@ export function initWorkouts() {
   renderPrograms();
   renderRoutineSelect();
   renderHistory();
-  renderPosts();
   if (getState().workoutRoutines.length) {
     draft = getState().workoutRoutines[0];
     routineSelect.value = draft.id;
     renderBuilder();
   } else newRoutine();
   bindFilters();
+  const unfinished = readWorkoutRun();
+  if (unfinished) { if (isStaleWorkout(unfinished)) askAboutUnfinished(unfinished); else resumeWorkout(unfinished); }
+  window.addEventListener('pagehide', keepRun);
+  document.addEventListener('visibilitychange', () => {
+    if (!activeRun) return;
+    // Hours in a pocket aren't training time either, even when the page was never closed.
+    if (!document.hidden) { const last = readWorkoutRun(); if (last) activeRun.awayMs = resumedWorkout({ ...activeRun, activeAt: last.activeAt }).awayMs; }
+    keepRun();
+  });
 
   $('#new-routine').addEventListener('click', newRoutine);
   routineSelect.addEventListener('change', () => {
@@ -116,9 +105,7 @@ export function initWorkouts() {
   $('#delete-routine').addEventListener('click', deleteRoutine);
   $('#start-workout').addEventListener('click', startWorkout);
   // Hold to end: no pop-up, and a stray tap mid-set can't end the workout.
-  holdToConfirm($('#cancel-workout'), () => cancelWorkout(true), { label: 'Hold to end the workout' });
-  $('#post-form').addEventListener('submit', savePost);
-  $('#post-photo').addEventListener('change', loadPhoto);
+  holdToConfirm($('#cancel-workout'), endWorkout, { label: 'Hold to end the workout' });
 
   async function loadLibrary() {
     try {
@@ -130,6 +117,8 @@ export function initWorkouts() {
       coach.renderWeek();
       renderPrograms();
       renderRoutineExercises();
+      // A workout picked up from before was drawn without its instructions; fill them in now.
+      if (activeRun && !activeRun.warmUp && !restTimer) renderSessionStage();
     } catch {
       $('#exercise-count').textContent = 'The exercise catalog could not be loaded.';
       libraryList.replaceChildren(h('li', { class: 'empty' }, 'Check that data/exercises.json is available from this site.'));
@@ -385,26 +374,76 @@ export function initWorkouts() {
     newRoutine();
   }
 
-  function startWorkout() {
+  // The workout is saved as it goes (js/in-progress.js), so another page, a reload or a locked phone never loses a set.
+  function keepRun() { if (activeRun) saveWorkoutRun(activeRun); }
+
+  async function startWorkout() {
     if (!draft?.id || !draft.exercises.length) {
       $('#routine-status').textContent = 'Save a routine with at least one exercise before starting.';
       return;
     }
-    activeRun = { id: `session-${crypto.randomUUID()}`, routineId: draft.id, title: draft.title, startedAt: Date.now(), index: 0, warmUp: getState().workoutPrefs.warmUp, exercises: draft.exercises.map(item => ({ ...item, plannedSets: item.sets, sets: [] })) };
-    // Grows to screen: the Start button morphs into the guided session.
+    // One workout at a time: sets already logged in another one are saved, never dropped.
+    const before = activeRun || readWorkoutRun();
+    if (before && setsLogged(before)) {
+      if (!(await confirmDialog({ title: 'Start a new workout?', message: `“${before.title}” isn’t finished, with ${setsLabel(before)} logged. It’s saved first.`, confirmLabel: 'Save it and start' }))) return;
+      const waiting = !activeRun;
+      activeRun = before;
+      finishWorkout({ finishedAt: waiting ? before.activeAt : Date.now() });
+    }
+    window.clearInterval(restTimer);
+    restTimer = null;
+    activeRun = { id: `session-${crypto.randomUUID()}`, routineId: draft.id, title: draft.title, startedAt: Date.now(), index: 0, warmUp: getState().workoutPrefs.warmUp, exercises: draft.exercises.map(item => ({ ...item, plannedSets: item.sets, sets: [] })), rest: null, awayMs: 0 };
+    keepRun();
+    // Grows to screen: the Start button morphs into the guided session. The scroll belongs in here: the
+    // section is hidden until this runs, and a hidden section can't be scrolled to.
     growInto($('#start-workout'), $('#active-workout'), () => {
-      $('#active-workout').hidden = false;
-      $('#session-summary').hidden = true;
-      $('#session-title').textContent = draft.title;
-      renderSessionStage();
+      openSession();
+      $('#active-workout').scrollIntoView({ behavior: 'instant', block: 'start' });
     });
-    $('#active-workout').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function openSession() {
+    $('#active-workout').hidden = false;
+    $('#session-summary').hidden = true;
+    $('#unfinished-workout').hidden = true;
+    $('#session-title').textContent = activeRun.title;
+    renderSessionStage();
+  }
+
+  /** Puts a saved workout back on the page where you left it, mid-rest if you were resting. */
+  function resumeWorkout(run) {
+    activeRun = resumedWorkout(run);
+    const { rest } = activeRun;
+    openSession();
+    if (!rest) { keepRun(); return; }
+    const next = rest.next ? activeRun.exercises[activeRun.index + 1] || null : null;
+    const left = Math.ceil((rest.endsAt - Date.now()) / 1000);
+    if (left > 0) { startRest(left, { next }); return; }
+    if (next) activeRun.index += 1;
+    activeRun.rest = null;
+    keepRun();
+    renderSessionStage();
+  }
+
+  /** Left hours ago (or yesterday): ask, instead of carrying on as if you never stopped. */
+  function askAboutUnfinished(run) {
+    if (!setsLogged(run)) { clearWorkoutRun(); return; }
+    const box = $('#unfinished-workout');
+    const day = new Date(run.startedAt).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+    const button = (label, action, style = '') => { const element = h('button', { type: 'button', class: style }, label); element.addEventListener('click', () => { box.hidden = true; action(); }); return element; };
+    box.replaceChildren(h('h2', { id: 'unfinished-title' }, 'You have an unfinished workout'),
+      h('p', {}, `“${run.title}” from ${day}, with ${setsLabel(run)} logged.`),
+      h('div', { class: 'coach-actions' },
+        button('Save what I did', () => { activeRun = run; finishWorkout({ finishedAt: run.activeAt }); }),
+        button('Keep going', () => resumeWorkout(run), 'ghost'),
+        button('Delete it', () => { clearWorkoutRun(); toast('Unfinished workout deleted.', { actionLabel: 'Undo', duration: 6000, onAction: () => { saveWorkoutRun(run, run.activeAt); askAboutUnfinished(run); } }); }, 'ghost')));
+    box.hidden = false;
   }
 
   function renderWarmUp(stage) {
     const begin = h('button', { type: 'button' }, 'Start 2-minute timer');
     const skip = h('button', { type: 'button', class: 'ghost' }, 'Skip warm-up');
-    const done = () => { window.clearInterval(restTimer); restTimer = null; activeRun.warmUp = false; renderSessionStage(); };
+    const done = () => { window.clearInterval(restTimer); restTimer = null; activeRun.warmUp = false; keepRun(); renderSessionStage(); };
     skip.addEventListener('click', done);
     begin.addEventListener('click', () => {
       const time = h('div', { class: 'time', role: 'timer', 'aria-live': 'off' }, '02:00');
@@ -433,7 +472,7 @@ export function initWorkouts() {
     const previous = getState().workoutSessions.find(session => session.exercises?.some(item => sameExercise(item) && item.sets?.length));
     const prior = previous?.exercises?.find(item => sameExercise(item) && item.sets?.length);
     stage.replaceChildren();
-    const previousText = prior?.sets?.length ? `Last time (${previous.date}): ${prior.sets.map(formatSet).join(', ')}` : 'No previous sets logged for this exercise.';
+    const previousText = prior?.sets?.length ? `Last time (${dayText(previous.date)}): ${prior.sets.map(formatSet).join(', ')}` : 'No previous sets logged for this exercise.';
     const cues = formCues(exercise || { id: entry.id, name: entry.name });
     stage.append(...[h('p', { class: 'eyebrow' }, `${entry.section ? `${entry.section} · ` : ''}Exercise ${activeRun.index + 1} of ${activeRun.exercises.length}`), h('h3', {}, entry.name || exercise?.name || entry.id), h('p', {}, exercise?.instructions || ''),
       cues.length ? h('details', { class: 'form-cue-box', open: activeRun.index === 0 && !entry.sets.length }, h('summary', {}, 'Form cues'), h('ul', { class: 'form-cues' }, cues.map(cue => h('li', {}, cue)))) : null,
@@ -467,6 +506,7 @@ export function initWorkouts() {
         const weightValue = fromDisplayWeight(weight.value);
         if (repsValue < 1 || !Number.isFinite(weightValue) || weightValue < 0) return;
         entry.sets.push({ reps: repsValue, weight: weightValue, unit: entry.unit || 'reps', completedAt: Date.now() });
+        keepRun();
         // Remember it on the routine too, so the next workout (and the routine editor) starts here.
         if (weightValue !== entry.weight) {
           entry.weight = weightValue;
@@ -485,7 +525,7 @@ export function initWorkouts() {
       const next = h('button', { type: 'button' }, activeRun.index === activeRun.exercises.length - 1 ? 'Finish workout' : 'Next exercise');
       next.addEventListener('click', () => {
         if (activeRun.index === activeRun.exercises.length - 1) finishWorkout();
-        else { activeRun.index += 1; renderSessionStage(); }
+        else { activeRun.index += 1; keepRun(); renderSessionStage(); }
       });
       stage.append(h('p', { class: 'field-note' }, 'All planned sets are logged for this exercise.'), next);
     }
@@ -494,15 +534,17 @@ export function initWorkouts() {
   function startRest(seconds, { next = null } = {}) {
     window.clearInterval(restTimer);
     const stage = $('#session-stage');
-    if (!seconds) { if (next) activeRun.index += 1; renderSessionStage(); return; }
+    if (!seconds) { if (next) activeRun.index += 1; keepRun(); renderSessionStage(); return; }
     let time = h('div', { class: 'time', role: 'timer', 'aria-live': 'polite' }, formatClock(seconds));
     const skip = h('button', { type: 'button', class: 'ghost', 'data-skip-rest': '' }, next ? 'Start next exercise' : 'Skip rest');
-    const stopRest = () => { window.clearInterval(restTimer); restTimer = null; playRestCue(); if (next) activeRun.index += 1; renderSessionStage(); };
+    const stopRest = () => { window.clearInterval(restTimer); restTimer = null; playRestCue(); if (next) activeRun.index += 1; activeRun.rest = null; keepRun(); renderSessionStage(); };
     skip.addEventListener('click', stopRest);
     const nextName = next ? next.name || library.find(item => item.id === next.id)?.name || next.id : '';
     stage.replaceChildren(h('h3', {}, next ? 'Rest before the next exercise' : 'Rest between sets'), time,
       h('p', { 'data-rest-next': '' }, next ? `Up next: ${nextName}.` : 'Take a comfortable recovery break.'), skip);
     restEndsAt = Date.now() + seconds * 1000;
+    activeRun.rest = { endsAt: restEndsAt, next: Boolean(next) };
+    keepRun();
     restTimer = window.setInterval(() => {
       const left = Math.max(0, Math.ceil((restEndsAt - Date.now()) / 1000));
       time.textContent = formatClock(left);
@@ -530,21 +572,23 @@ export function initWorkouts() {
     } catch { /* Sound is optional and may be blocked by the browser. */ }
   }
 
-  async function cancelWorkout(held = false) {
+  /** Ending early keeps what you did: any sets you logged are saved like a finished workout. */
+  function endWorkout() {
     if (!activeRun) return;
-    if (!held && !(await confirmDialog({ title: 'End this workout?', message: 'Unfinished session sets will not be saved.', confirmLabel: 'End workout', danger: true }))) return;
+    if (setsLogged(activeRun)) { finishWorkout(); return; }
     window.clearInterval(restTimer);
     restTimer = null;
     activeRun = null;
+    clearWorkoutRun();
     $('#active-workout').hidden = true;
     stopMusic($('#active-workout'));
     toast('Workout ended.');
   }
 
-  function finishWorkout() {
+  function finishWorkout({ finishedAt = Date.now() } = {}) {
     if (!activeRun) return;
     window.clearInterval(restTimer);
-    const finishedAt = Date.now();
+    restTimer = null;
     const exerciseEntries = activeRun.exercises.filter(item => item.sets.length).map(item => ({ id: item.id, name: item.name || library.find(exercise => exercise.id === item.id)?.name || item.id, muscle: library.find(exercise => exercise.id === item.id)?.muscle || 'Other', unit: item.unit || 'reps', sets: item.sets }));
     const volume = exerciseEntries.reduce((sum, exercise) => sum + exercise.sets.reduce((subtotal, set) => subtotal + set.reps * set.weight, 0), 0);
     const prs = exerciseEntries.filter(exercise => {
@@ -552,27 +596,48 @@ export function initWorkouts() {
       const current = bestSet(exercise.sets);
       return current && (!previous || compareScores(current.score, previous.score) > 0);
     }).map(exercise => `${exercise.name} (${describeBest(bestSet(exercise.sets).set)})`);
-    const session = { id: activeRun.id, routineId: activeRun.routineId, title: activeRun.title, date: getDayKey(new Date(activeRun.startedAt)), startedAt: activeRun.startedAt, finishedAt, durationSeconds: Math.max(1, Math.round((finishedAt - activeRun.startedAt) / 1000)), volume, prs, exercises: exerciseEntries };
+    const planned = activeRun.exercises.reduce((count, item) => count + Math.max(item.plannedSets, item.sets.length), 0);
+    const done = setsLogged(activeRun);
+    const session = { id: activeRun.id, routineId: activeRun.routineId, title: activeRun.title, date: getDayKey(new Date(activeRun.startedAt)), startedAt: activeRun.startedAt, finishedAt, durationSeconds: trainingSeconds(activeRun, finishedAt), volume, prs, exercises: exerciseEntries };
     update(state => {
       state.workoutSessions.unshift(session);
       state.workoutLogs.unshift({ id: session.id, title: session.title, minutes: Math.max(1, Math.round(session.durationSeconds / 60)), date: session.date });
       state.firstWeek.workoutLogged = true;
     });
     activeRun = null;
+    clearWorkoutRun();
     $('#active-workout').hidden = true;
     stopMusic($('#active-workout'));
-    renderSummary(session);
     renderHistory();
-    renderPosts();
-    announceWorkout('Workout complete.', session.date);
+    const habit = announceWorkout(done < planned ? 'Workout saved.' : 'Workout complete.', session.date);
+    renderSummary(session, { done, planned, habit });
   }
 
-  function renderSummary(session) {
+  function deleteSession(session, habit) {
+    const { workoutSessions, workoutLogs } = getState();
+    const log = workoutLogs.find(item => item.id === session.id);
+    update(state => {
+      state.workoutSessions = workoutSessions.filter(item => item.id !== session.id);
+      state.workoutLogs = workoutLogs.filter(item => item.id !== session.id);
+    });
+    if (habit) clearHabitLog(habit.id, session.date);
+    $('#session-summary').hidden = true;
+    renderHistory();
+    toast('Workout deleted.', { actionLabel: 'Undo', duration: 6000, onAction: () => {
+      update(state => { state.workoutSessions.unshift(session); if (log) state.workoutLogs.unshift(log); });
+      if (habit) completeWorkoutHabit(session.date);
+      renderHistory();
+    } });
+  }
+
+  function renderSummary(session, { done, planned, habit }) {
     const summary = $('#session-summary');
     summary.hidden = false;
     summary.className = 'workout-section session-summary';
-    summary.replaceChildren(h('h2', {}, 'Workout complete'), h('p', { 'data-workout-time': '' }, `${exactTime(session.durationSeconds)} · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'} · ${session.volume ? `${formatVolume(session.volume)} total volume` : `${totalReps(session)} total reps (bodyweight)`}`), h('p', {}, session.prs.length ? `New personal best: ${session.prs.join(', ')}` : 'No new best set today. Consistency counts.'), h('button', { type: 'button', class: 'ghost' }, 'Dismiss'));
-    summary.querySelector('button').addEventListener('click', () => { summary.hidden = true; });
+    const early = done < planned;
+    summary.replaceChildren(h('h2', {}, early ? 'Workout saved' : 'Workout complete'), early ? h('p', {}, `You did ${done} of ${planned} sets.`) : '', h('p', { 'data-workout-time': '' }, `${exactTime(session.durationSeconds)} · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'} · ${session.volume ? `${formatVolume(session.volume)} total volume` : `${totalReps(session)} total reps (bodyweight)`}`), h('p', {}, session.prs.length ? `New personal best: ${session.prs.join(', ')}` : 'No new best set today. Consistency counts.'), h('div', { class: 'coach-actions' }, h('a', { class: 'btn', href: 'journal.html#workout' }, 'Add a note or photo'), h('button', { type: 'button', class: 'ghost', 'data-close-summary': '' }, 'Dismiss'), h('button', { type: 'button', class: 'ghost', 'data-delete-session': '' }, 'Delete this workout')));
+    summary.querySelector('[data-close-summary]').addEventListener('click', () => { summary.hidden = true; });
+    summary.querySelector('[data-delete-session]').addEventListener('click', () => deleteSession(session, habit));
     summary.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
@@ -588,7 +653,7 @@ export function initWorkouts() {
     const list = $('#session-history');
     list.replaceChildren();
     if (!sessions.length) list.append(emptyState('li', 'No finished workouts yet.', 'Start a 10-minute workout', quickStart));
-    sessions.slice(0, 20).forEach(session => list.append(h('li', {}, h('div', {}, h('strong', {}, session.title), h('span', {}, `${session.date} · ${Math.max(1, Math.round(session.durationSeconds / 60))} min · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'}`)), h('span', {}, session.volume ? formatVolume(session.volume) : `Bodyweight · ${totalReps(session)} reps`))));
+    sessions.slice(0, 20).forEach(session => list.append(h('li', {}, h('div', {}, h('strong', {}, session.title), h('span', {}, `${dayText(session.date)} · ${Math.max(1, Math.round(session.durationSeconds / 60))} min · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'}`)), h('span', {}, session.volume ? formatVolume(session.volume) : `Bodyweight · ${totalReps(session)} reps`))));
     const groups = new Map();
     sessions.forEach(session => (session.exercises || []).forEach(exercise => {
       const volume = exercise.sets.reduce((sum, set) => sum + set.reps * set.weight, 0);
@@ -609,138 +674,6 @@ export function initWorkouts() {
     records.replaceChildren();
     if (!bests.size) records.append(h('li', { class: 'empty' }, 'Personal bests appear after you log sets: heaviest weight, or most reps and longest holds for bodyweight moves.'));
     [...bests.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10).forEach(record => records.append(h('li', {}, h('span', {}, record.name), h('span', {}, describeBest(record.set)))));
-  }
-
-  function latestPostExercises() {
-    const todaySession = getState().workoutSessions.find(session => session.date === getDayKey());
-    const options = $('#post-exercise-options');
-    if (!options) return;
-    options.replaceChildren(h('legend', {}, 'Exercises from today’s session'));
-    const items = todaySession?.exercises || [];
-    if (!items.length) options.append(h('p', { class: 'field-note' }, 'Finish a workout today to attach its exercise list.'));
-    items.forEach(exercise => options.append(h('label', { class: 'choice' }, h('input', { type: 'checkbox', name: 'post-exercise', value: exercise.id, checked: true }), h('span', {}, exercise.name))));
-  }
-
-  async function loadPhoto(event) {
-    const file = event.target.files?.[0];
-    photoData = '';
-    const preview = $('#post-photo-preview');
-    preview.replaceChildren();
-    if (!file) return;
-    // Only plain bitmaps: SVG can carry script. Redrawing on a canvas below also drops EXIF data such as GPS location.
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
-      $('#post-status').textContent = 'Choose a JPEG, PNG or WebP image under 8 MB.';
-      event.target.value = '';
-      return;
-    }
-    try {
-      const image = await createImageBitmap(file);
-      const scale = Math.min(1, 800 / Math.max(image.width, image.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(image.width * scale);
-      canvas.height = Math.round(image.height * scale);
-      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-      photoData = canvas.toDataURL('image/jpeg', 0.72);
-      if (photoData.length > 700000) throw new Error('Photo too large after compression.');
-      preview.append(h('img', { src: photoData, alt: 'Selected workout photo preview' }));
-      $('#post-status').textContent = 'Photo ready. It will stay in this browser with the private post.';
-    } catch {
-      photoData = '';
-      $('#post-status').textContent = 'That photo could not be prepared. Try a smaller image.';
-    }
-  }
-
-  function savePost(event) {
-    event.preventDefault();
-    const text = $('#post-text').value.trim();
-    const selectedIds = $$('input[name="post-exercise"]:checked').map(input => input.value);
-    const todaySession = getState().workoutSessions.find(session => session.date === getDayKey());
-    const exercises = (todaySession?.exercises || []).filter(exercise => selectedIds.includes(exercise.id)).map(exercise => ({ id: exercise.id, name: exercise.name, sets: exercise.sets }));
-    if (!text && !exercises.length && !photoData) { $('#post-status').textContent = 'Add a note, select a session exercise, or attach a photo.'; return; }
-    // Browser storage holds about 5 MB for the whole app, so photos share a fixed budget.
-    const photoBytes = getState().workoutPosts.reduce((sum, item) => sum + (item.photo?.length || 0), 0);
-    if (photoData && photoBytes + photoData.length > PHOTO_BUDGET) {
-      $('#post-status').textContent = 'Photo storage is full. Delete an older post with a photo, or save this one without the photo.';
-      return;
-    }
-    const post = { id: `post-${crypto.randomUUID()}`, date: getDayKey(), text, mood: $('#post-mood').value, energy: Number($('#post-energy').value), exercises, photo: photoData, private: true };
-    if (!update(state => state.workoutPosts.unshift(post))) {
-      update(state => { state.workoutPosts = state.workoutPosts.filter(item => item.id !== post.id); });
-      $('#post-status').textContent = 'This browser’s storage is full, so the post was not saved. Export a backup and delete older photos or data, then try again.';
-      return;
-    }
-    $('#post-text').value = '';
-    $('#post-photo').value = '';
-    photoData = '';
-    $('#post-photo-preview').replaceChildren();
-    $('#post-status').textContent = 'Saved privately on this device.';
-    toast('Private workout post saved.');
-    renderPosts();
-  }
-
-  function renderPosts() {
-    latestPostExercises();
-    const list = $('#post-history');
-    if (!list) return;
-    list.replaceChildren();
-    const posts = getState().workoutPosts;
-    if (!posts.length) list.append(emptyState('li', 'Jot down how today’s training felt. Notes stay private.', 'Write a note', '#post-text'));
-    posts.slice(0, 20).forEach(post => {
-      const article = h('li', { class: 'workout-post' }, h('div', {}, h('strong', {}, `${post.date} · Private`), h('span', {}, `${post.mood} mood · energy ${post.energy}/10`)));
-      if (post.photo) article.append(h('img', { src: post.photo, alt: 'Photo attached to private workout post' }));
-      if (post.text) article.append(h('p', {}, post.text));
-      if (post.exercises?.length) article.append(h('ul', {}, post.exercises.map(exercise => h('li', {}, `${exercise.name} · ${exercise.sets.map(formatSet).join(', ')}`))));
-      const share = h('button', { type: 'button', class: 'ghost' }, 'Download share card');
-      share.addEventListener('click', () => exportShareCard(post));
-      article.append(share);
-      list.append(article);
-    });
-  }
-
-  async function exportShareCard(post) {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1080;
-    canvas.height = 720;
-    const context = canvas.getContext('2d');
-    context.fillStyle = '#101b31';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.fillStyle = '#f3d68f';
-    context.font = 'bold 38px Georgia';
-    context.fillText('Alterity · Workout log', 64, 82);
-    context.fillStyle = '#e8ecf4';
-    context.font = '28px Arial';
-    context.fillText(`${post.date} · ${post.mood} · energy ${post.energy}/10`, 64, 140);
-    let y = 205;
-    const lines = [post.text, ...(post.exercises || []).map(exercise => `${exercise.name}: ${exercise.sets.map(formatSet).join(', ')}`)].filter(Boolean);
-    lines.forEach(line => {
-      for (const wrapped of wrapCanvasText(context, line, 930)) {
-        if (y > 640) break;
-        context.fillText(wrapped, 64, y);
-        y += 44;
-      }
-    });
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-    if (!blob) { toast('Could not create the share image.'); return; }
-    const url = URL.createObjectURL(blob);
-    const link = h('a', { href: url, download: `alterity-workout-${post.date}.png` });
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast('Private share card downloaded.');
-  }
-
-  function wrapCanvasText(context, text, maxWidth) {
-    const words = String(text).split(/\s+/);
-    const lines = [];
-    let line = '';
-    words.forEach(word => {
-      const candidate = line ? `${line} ${word}` : word;
-      if (context.measureText(candidate).width > maxWidth && line) { lines.push(line); line = word; }
-      else line = candidate;
-    });
-    if (line) lines.push(line);
-    return lines;
   }
 
   function chooseDays(count) {

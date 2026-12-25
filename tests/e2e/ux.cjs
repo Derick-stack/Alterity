@@ -27,7 +27,7 @@ const key = off => { const d = new Date(); d.setDate(d.getDate() - off); return 
   ok('Meridian: Shift+Enter adds a line', (await page.inputValue('#chatInput')).includes('\n'));
   await page.press('#chatInput', 'Enter'); await page.waitForTimeout(700);
   ok('Meridian: Enter sends', (await page.inputValue('#chatInput')) === '' && /line two/.test(await page.textContent('[data-nadir-log]')));
-  await page.reload(); await page.waitForTimeout(500);
+  await page.reload(); await page.waitForTimeout(500); await page.locator('[data-nadir-log] .nadir-action:has-text("Workout idea")').first().waitFor({ timeout: 6000 }).catch(() => {});
   ok('Meridian: reply buttons still work after reload', (await page.$$('[data-nadir-log] .nadir-action:has-text("Workout idea")')).length === 1);
   await page.click('[data-nadir-log] .nadir-action:has-text("Workout idea")'); await page.waitForTimeout(700);
   ok('Meridian: workout idea answers', /circuit/.test(await page.textContent('[data-nadir-log]')));
@@ -60,7 +60,7 @@ const key = off => { const d = new Date(); d.setDate(d.getDate() - off); return 
   ok('Footer: links to data settings', (await page.getAttribute('footer a', 'href')) === 'settings.html#data');
 
   // 5. Habits page
-  await page.goto(B + 'habits.html'); await page.waitForTimeout(400);
+  await page.goto(B + 'habits.html'); await page.waitForSelector('#habit-presets .starter-chip');
   const chips = await page.$$eval('#habit-presets .starter-chip', els => els.map(e => e.textContent));
   ok('Habits: quick-add chips shown', chips.length >= 6 && !chips.some(c => /Drink 8 glasses/.test(c)), chips.join(' | '));
   ok('Habits: status help visible', await page.isVisible('.habit-status-help'));
@@ -83,7 +83,8 @@ const key = off => { const d = new Date(); d.setDate(d.getDate() - off); return 
   await page.goto(B + 'progress.html'); await page.waitForTimeout(400);
   await page.fill('#prayerIn', '7'); await page.click('#prayerForm button'); await page.waitForTimeout(150);
   ok('Toast: prayer minutes confirmed', /7 prayer minutes logged/.test(await lastToast()) && await page.$('.toast-success'), await lastToast());
-  await page.fill('#journalIn', 'Grateful today'); await page.press('#journalIn', 'Control+Enter'); await page.waitForTimeout(150);
+  await page.goto(B + 'journal.html'); await page.waitForTimeout(400);
+  await page.fill('#journal-text', 'Grateful today'); await page.press('#journal-text', 'Control+Enter'); await page.waitForTimeout(150);
   ok('Journal: Ctrl+Enter saves', (await state()).journal?.[0]?.text === 'Grateful today');
   ok('Journal: shortcut hint shown', (await page.$$('.key-hint')).length > 0);
 

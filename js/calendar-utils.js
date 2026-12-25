@@ -4,6 +4,13 @@ export const dateKey = date => `${date.getFullYear()}-${String(date.getMonth() +
 export const fromKey = key => { const [year, month, day] = key.split('-').map(Number); return new Date(year, month - 1, day); };
 export const addDays = (date, amount) => { const result = new Date(date); result.setDate(result.getDate() + amount); return result; };
 export const startOfWeek = date => addDays(date, -date.getDay());
+/** "2027-01-19" as people write it: "Tue, Jan 19", with the year only when it's half a year away or more. */
+export function dayText(key, today = new Date()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key || '')) return key || '';
+  const date = fromKey(key);
+  const far = date.getFullYear() !== today.getFullYear() && Math.abs(date - today) > 183 * 86400000;
+  return date.toLocaleDateString(undefined, far ? { month: 'short', day: 'numeric', year: 'numeric' } : { weekday: 'short', month: 'short', day: 'numeric' });
+}
 
 export function routinesForDate(routines, date) {
   // A routine can skip single dates ("Skip this day" on the calendar) without leaving the weekly plan.
@@ -12,13 +19,18 @@ export function routinesForDate(routines, date) {
 
 export function occursOn(event, date) {
   const key = dateKey(date);
-  if (key < event.date || (event.recurrence?.until && key > event.recurrence.until)) return false;
+  if (key < event.date || (event.recurrence?.until && key > event.recurrence.until) || event.skip?.includes(key)) return false; // skip: single days taken out of a repeating event
   const frequency = event.recurrence?.frequency || 'none';
   if (frequency === 'none') return key === event.date;
   const start = fromKey(event.date);
   const interval = Math.max(1, event.recurrence?.interval || 1);
   // Round, not floor: across a daylight-saving change two local midnights are 23 or 25 hours apart.
   if (frequency === 'daily') return Math.round((fromKey(key) - start) / 86400000) % interval === 0;
+  // The 31st (or February 29) falls on the last day of a shorter month.
+  if (frequency === 'monthly' || frequency === 'yearly') {
+    const months = (date.getFullYear() - start.getFullYear()) * 12 + date.getMonth() - start.getMonth();
+    return months % (frequency === 'yearly' ? 12 * interval : interval) === 0 && date.getDate() === Math.min(start.getDate(), new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate());
+  }
   const days = event.recurrence?.days?.length ? event.recurrence.days : [dayCodes[start.getDay()]];
   const elapsedWeeks = Math.round((startOfWeek(fromKey(key)) - startOfWeek(start)) / 604800000);
   return elapsedWeeks >= 0 && elapsedWeeks % interval === 0 && days.includes(dayCodes[date.getDay()]);
@@ -40,13 +52,17 @@ function parseICSDate(value) {
     const local = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5])));
     return { date: dateKey(local), time: `${String(local.getHours()).padStart(2, '0')}:${String(local.getMinutes()).padStart(2, '0')}` };
   }
-  return { date: `${match[1]}-${match[2]}-${match[3]}`, time: match[4] ? `${match[4]}:${match[5]}` : '09:00' };
+  return { date: `${match[1]}-${match[2]}-${match[3]}`, time: match[4] ? `${match[4]}:${match[5]}` : '' };
 }
 
 export function serializeICS(events) {
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Alterity//Calendar//EN', 'CALSCALE:GREGORIAN'];
   events.forEach(event => {
-    lines.push('BEGIN:VEVENT', `UID:${escapeICS(event.id)}@lassitude`, `DTSTART:${event.date.replaceAll('-', '')}T${(event.time || '09:00').replace(':', '')}00`, `SUMMARY:${escapeICS(event.title)}`, `CATEGORIES:${escapeICS(event.type || 'custom')}`);
+    const day = event.date.replaceAll('-', '');
+    // An event without a time is an all-day event in every calendar.
+    lines.push('BEGIN:VEVENT', `UID:${escapeICS(event.id)}@lassitude`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`, event.time ? `DTSTART:${day}T${event.time.replace(':', '')}00` : `DTSTART;VALUE=DATE:${day}`);
+    if (event.time && Number(event.minutes) > 0) lines.push(`DURATION:PT${Math.round(Number(event.minutes))}M`);
+    lines.push(`SUMMARY:${escapeICS(event.title)}`, `CATEGORIES:${escapeICS(event.type || 'custom')}`);
     const frequency = event.recurrence?.frequency || 'none';
     if (frequency !== 'none') {
       const rule = [`FREQ=${frequency.toUpperCase()}`];
@@ -54,7 +70,10 @@ export function serializeICS(events) {
       if (event.recurrence.days?.length) rule.push(`BYDAY=${event.recurrence.days.join(',')}`);
       if (event.recurrence.until) rule.push(`UNTIL=${event.recurrence.until.replaceAll('-', '')}`);
       lines.push(`RRULE:${rule.join(';')}`);
+      (event.skip || []).forEach(key => lines.push(event.time ? `EXDATE:${key.replaceAll('-', '')}T${event.time.replace(':', '')}00` : `EXDATE;VALUE=DATE:${key.replaceAll('-', '')}`));
     }
+    // Rings at the time (all-day: 9 in the morning).
+    if (event.reminder) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escapeICS(event.title)}`, event.time ? 'TRIGGER:PT0M' : 'TRIGGER:PT9H', 'END:VALARM');
     lines.push('END:VEVENT');
   });
   lines.push('END:VCALENDAR');
@@ -74,7 +93,9 @@ export function parseICS(text) {
           const at = part.indexOf('=');
           return at > -1 ? [part.slice(0, at).toUpperCase(), part.slice(at + 1)] : ['', ''];
         }).filter(([key]) => key));
-        const frequency = rule.FREQ === 'DAILY' ? 'daily' : rule.FREQ === 'WEEKLY' ? 'weekly' : 'none';
+        // "The second Tuesday" and lists of dates aren't something the app can repeat: those come in as one event.
+        const plain = !rule.BYDAY && !rule.BYSETPOS && !/,/.test(`${rule.BYMONTHDAY || ''}${rule.BYMONTH || ''}`);
+        const frequency = ['DAILY', 'WEEKLY'].includes(rule.FREQ) || (['MONTHLY', 'YEARLY'].includes(rule.FREQ) && plain) ? rule.FREQ.toLowerCase() : 'none';
         const until = rule.UNTIL ? parseICSDate(rule.UNTIL)?.date || '' : '';
         const categories = (current.categories || '').toLowerCase();
         const type = categories.includes('workout') ? 'workout' : categories.includes('faith') || categories.includes('prayer') ? 'faith' : categories.includes('focus') ? 'focus' : categories.includes('deadline') ? 'deadline' : 'custom';
@@ -115,6 +136,8 @@ export function googleCalendarUrl(event, minutes = 60) {
     dates = `${day}/${next.getFullYear()}${String(next.getMonth() + 1).padStart(2, '0')}${String(next.getDate()).padStart(2, '0')}`;
   }
   const params = new URLSearchParams({ action: 'TEMPLATE', text: event.title || 'Alterity event', dates, details: 'Added from Alterity' });
+  const { frequency, interval, days, until } = event.recurrence || {};
+  if (frequency && frequency !== 'none') params.set('recur', `RRULE:${[`FREQ=${frequency.toUpperCase()}`, interval > 1 && `INTERVAL=${interval}`, days?.length && `BYDAY=${days.join(',')}`, until && `UNTIL=${until.replaceAll('-', '')}`].filter(Boolean).join(';')}`);
   try { params.set('ctz', Intl.DateTimeFormat().resolvedOptions().timeZone); } catch { /* local time */ }
   return `https://calendar.google.com/calendar/render?${params}`;
 }

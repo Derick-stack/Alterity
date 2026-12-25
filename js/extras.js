@@ -1,11 +1,12 @@
 // Small touches that make Alterity feel like yours: Private mode, app sounds, smart reminders,
 // profiles, home layout, a greeting that follows your priorities, and milestone memories.
-import { getDayKey, getState, personalHour, subscribe, update } from './store.js';
+import { showReminder } from './reminders.js';
+import { RUN_KEYS, getDayKey, getState, personalHour, subscribe, update } from './store.js';
 import { h, toast } from './ui.js';
 
 /* ---------- Private mode: blur journals, prayers, notes and chats until tapped ---------- */
 // Elements on any page that hold personal writing. Blurred while Private mode is on; tap one to peek.
-const PRIVATE = ['[data-nadir-log]', '#prayer-entry-list', '#prayer-request-list', '#gratitude-list', '#reading-reflection', '#devotional-note', '#note-list', '.note-editor', '.future-letters', '#future-letter', '.shared-prayers', '.memory-list'];
+const PRIVATE = ['[data-nadir-log]', '#journal-list', '#journal-text', '#prayer-request-list', '#reading-reflection', '#devotional-note', '#note-list', '.note-editor', '.future-letters', '#future-letter', '.shared-prayers', '.memory-list'];
 export function applyPrivateMode(on = getState().appPrefs.privateMode) {
   document.documentElement.classList.toggle('private-mode', Boolean(on));
   if (!on) document.querySelectorAll('[data-private-peek]').forEach(element => element.removeAttribute('data-private-peek'));
@@ -70,9 +71,7 @@ function checkNudges() {
   const [nudge] = smartNudges();
   if (!nudge) return;
   markFired(nudge.id);
-  if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-    try { const note = new Notification(nudge.title, { body: nudge.body, tag: `alterity-${nudge.id}` }); note.onclick = () => { focus(); location.href = nudge.url; }; return; } catch { /* fall back to a toast */ }
-  }
+  if (document.hidden) { void showReminder({ title: nudge.title, body: nudge.body, url: nudge.url, tag: `alterity-${nudge.id}` }); return; }
   toast(`${nudge.title}. ${nudge.body}`, { duration: 9000, actionLabel: 'Open', onAction: () => { location.href = nudge.url; } });
 }
 
@@ -92,6 +91,13 @@ export function switchProfile(id) {
   if (id === all.active || !all.list.some(item => item.id === id)) return false;
   if (signedIn()) { toast('Sign out first: your account syncs one profile.'); return false; }
   localStorage.setItem(`${DATA}@${all.active}`, localStorage.getItem(DATA) || '{}');
+  // A timer or workout in progress stays with the person who started it.
+  Object.values(RUN_KEYS).forEach(key => {
+    const [mine, theirs] = [localStorage.getItem(key), localStorage.getItem(`${key}@${id}`)];
+    if (mine) localStorage.setItem(`${key}@${all.active}`, mine);
+    if (theirs) localStorage.setItem(key, theirs); else localStorage.removeItem(key);
+    localStorage.removeItem(`${key}@${id}`);
+  });
   const next = all.list.find(item => item.id === id);
   const stored = localStorage.getItem(`${DATA}@${id}`);
   localStorage.setItem(DATA, stored || JSON.stringify({ name: '', onboarding: { completed: true, skipped: true, startedAt: Date.now() } }));
@@ -118,7 +124,7 @@ export function renameProfile(id, name) {
 export function deleteProfile(id) {
   const all = profiles();
   if (id === all.active || id === 'main') return false;
-  localStorage.removeItem(`${DATA}@${id}`);
+  [DATA, ...Object.values(RUN_KEYS)].forEach(key => localStorage.removeItem(`${key}@${id}`));
   saveProfiles({ ...all, list: all.list.filter(item => item.id !== id) });
   return true;
 }
@@ -229,12 +235,14 @@ export function liteGlass(nav = navigator) {
 
 /* ---------- What's new: a short note after an update, once ---------- */
 export const WHATS_NEW = {
-  version: '2026-12-24',
+  version: '2026-12-25',
   items: [
-    'Meridian knows your goals, and you can type “Add a goal” or “Schedule Chem Friday”.',
-    'Search finds words inside your notes, cards and glossary.',
-    'Private mode, smart reminders, profiles and home layout in Settings.',
-    'Cardio log and 1-rep max in Workouts. Faith can be hidden.'
+    'Meridian understands plain sentences: “Chem test Friday at 8”, “I ran 3 miles in 28 minutes”, “I got a 92 on my chem test”. Say “undo” to take one back.',
+    'Leave whenever you like: a timer, workout, practice test or lesson you started is still there when you come back.',
+    'One streak to watch: full days of your Daily Three.',
+    'Reminders show on every page, and can go in your phone’s calendar.',
+    'One Journal for reflections, gratitude, prayers and workout notes.',
+    'Search finds every page and setting, typos included. Workout plans start with strength or your sport.'
   ]
 };
 function renderWhatsNew() {

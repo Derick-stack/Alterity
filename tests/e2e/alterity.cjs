@@ -63,11 +63,11 @@ const key = (o = 0) => { const d = new Date(); d.setDate(d.getDate() - o); retur
   const deckTest = new Date(); deckTest.setDate(deckTest.getDate() + 4);
   ({ ctx, p, errs } = await make({ studyCards: { c1: { manual: true, front: 'Mitosis', back: 'Cell division', deck: 'Biology' }, c2: { manual: true, front: 'ATP', back: 'Energy', deck: 'Biology' } }, studyExams: { Biology: `${deckTest.getFullYear()}-${String(deckTest.getMonth() + 1).padStart(2, '0')}-${String(deckTest.getDate()).padStart(2, '0')}` } }));
   await p.goto(B + 'settings.html#profile', { waitUntil: 'networkidle' });
-  ok((await p.locator('.track-option').count()) === 4, 'four Daily Three tracks offered');
-  await p.check('#track-student');
-  ok(JSON.stringify((await state(p)).dailyPicks) === JSON.stringify(['faith', 'study', 'focus']), 'student track saved');
+  ok((await p.locator('#track-options input').count()) === 5, 'five areas to pick your three from');
+  await p.uncheck('#track-options input[value=fitness]'); await p.check('#track-options input[value=study]');
+  ok(JSON.stringify((await state(p)).dailyPicks) === JSON.stringify(['faith', 'focus', 'study']), 'your three are saved');
   await p.goto(B + 'index.html', { waitUntil: 'networkidle' });
-  ok(JSON.stringify(await p.locator('.tabbar a span').allInnerTexts()) === JSON.stringify(['Today', 'Faith', 'Study', 'Focus']), 'tab bar shows Study');
+  ok(JSON.stringify(await p.locator('.tabbar a span').allInnerTexts()) === JSON.stringify(['Today', 'Faith', 'Focus', 'Study']), 'tab bar shows Study');
   const study = await p.textContent('#today [data-area=study]');
   ok(/Review 2 flashcards/.test(study) && /Biology test in 4 days/.test(study), 'study item shows due cards and test countdown', study);
   await p.click('#today [data-area=study] .today-go');
@@ -101,8 +101,9 @@ const key = (o = 0) => { const d = new Date(); d.setDate(d.getDate() - o); retur
   ok(await p.isVisible('#active-workout'), 'empty-state action starts a workout');
   await p.goto(B + 'faith.html', { waitUntil: 'networkidle' });
   ok(await p.locator('[data-tour=prayer-requests]').evaluate(s => s.hasAttribute('data-folded')), 'faith requests folded (heading created)');
-  await p.click('[data-tour=gratitude] .empty-go');
-  ok(await p.evaluate(() => document.activeElement?.id) === 'gratitude-entry', 'gratitude empty state focuses the input');
+  await p.goto(B + 'journal.html', { waitUntil: 'networkidle' });
+  await p.click('#journal-list .empty-go');
+  ok(await p.evaluate(() => document.activeElement?.id) === 'journal-text', 'the empty journal’s button goes to the writing box');
   ok(errs.length === 0, 'no errors on folds', errs.join('|'));
   await ctx.close();
 
@@ -118,6 +119,11 @@ const key = (o = 0) => { const d = new Date(); d.setDate(d.getDate() - o); retur
   ok((await p.locator('.chart-table').count()) === (await p.locator('[data-chart]').count()), 'every chart has a table view');
   ok(errs.length === 0, 'no errors on progress', errs.join('|'));
   await ctx.close();
+  // The same lifts for someone who reads weights in pounds: the numbers change with the unit.
+  ({ ctx, p, errs } = await make({ workoutSessions: sessions, workoutPrefs: { unit: 'lb' } }));
+  await p.goto(B + 'progress.html', { waitUntil: 'networkidle' });
+  ok(/110 lb/.test(await p.textContent('[data-chart="lift"] .chart-value')), 'the lift chart is in pounds when you are', await p.textContent('[data-chart="lift"] .chart-value'));
+  await ctx.close();
 
   // 6. Reminder fallback message without push config
   ({ ctx, p, errs } = await make({}));
@@ -126,7 +132,7 @@ const key = (o = 0) => { const d = new Date(); d.setDate(d.getDate() - o); retur
   await p.check('#reminder-enabled');
   await p.click('#reminderForm button');
   await p.waitForFunction(() => document.querySelector('#reminder-status')?.textContent);
-  ok(/only show it while Alterity is open|only while Alterity is open/.test(await p.textContent('#reminder-status')), 'honest in-tab reminder message', await p.textContent('#reminder-status'));
+  ok(/shows while Alterity is open, or when you next open it/.test(await p.textContent('#reminder-status')), 'honest in-tab reminder message', await p.textContent('#reminder-status'));
   ok((await state(p)).reminders.push === false, 'push flag off without config');
   ok(errs.length === 0, 'no errors on reminders', errs.join('|'));
   await ctx.close();

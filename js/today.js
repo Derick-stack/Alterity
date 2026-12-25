@@ -8,7 +8,7 @@ const CIRCUMFERENCE = 2 * Math.PI * 15.9;
 // Morning and evening: the Today card leads with what fits the time of day.
 // Before noon, prayer and movement; from 5 pm, focus or study, and a short evening wrap-up.
 export const partOfDay = (hour = new Date().getHours()) => (hour >= 4 && hour < 12 ? 'morning' : hour >= 17 || hour < 4 ? 'evening' : 'day');
-const LEAD_ORDER = { morning: ['faith', 'fitness', 'focus', 'study'], day: ['focus', 'study', 'fitness', 'faith'], evening: ['study', 'focus', 'faith', 'fitness'] };
+const LEAD_ORDER = { morning: ['faith', 'fitness', 'habits', 'focus', 'study'], day: ['focus', 'study', 'habits', 'fitness', 'faith'], evening: ['study', 'focus', 'habits', 'faith', 'fitness'] };
 const shortDay = key => { const [year, month, day] = key.split('-').map(Number); return new Date(year, month - 1, day).toLocaleDateString(undefined, { weekday: 'long' }); };
 
 export function mountToday() {
@@ -56,9 +56,10 @@ export function mountToday() {
     const line = $('[data-three-line]');
     if (line) { const [a, b, c] = state.dailyPicks.map(area => AREA_INFO[area].label.toLowerCase()); line.textContent = `One daily routine for ${a}, ${b} and ${c}.`; }
     const count = doneCount(state, day);
-    const { streak, saved } = streakInfo(state);
+    // Grace mode (Settings › Appearance): just today, no counting.
+    const { streak, saved } = state.appPrefs.grace ? { streak: 0, saved: [] } : streakInfo(state);
     const recentSave = saved.find(key => key >= getDayKey(new Date(Date.now() - 6 * 864e5)));
-    const grace = isRestDay(state) && count < 3
+    const grace = state.appPrefs.grace ? '' : isRestDay(state) && count < 3
       ? ' Rest day: your streak is safe today, and anything you do still counts.'
       : recentSave ? ` Your monthly streak saver covered ${shortDay(recentSave)}.` : '';
     $('[data-today-count]', card).textContent = `${count}/3`;
@@ -68,7 +69,7 @@ export function mountToday() {
     arc.style.opacity = count ? '1' : '0';
     card.classList.toggle('is-complete', count === 3);
     $('[data-today-foot]', card).textContent = count === 3
-      ? `Day complete. ${streak > 1 ? `${streak} full days in a row.` : 'Day 1 of a new run. See you tomorrow.'}`
+      ? `Day complete. ${streak > 1 ? `${streak} full days in a row.` : state.appPrefs.grace ? 'See you tomorrow.' : 'Day 1 of a new run. See you tomorrow.'}`
       : `${3 - count} to go.${streak ? ` Full-day streak: ${streak}.` : ' Small counts: any one action checks it off.'}${grace}`;
     // Celebrate once, when the third one lands while the page is open (or the first visit after).
     if (count === 3 && !state.dailyDone[day] && (lastCount === null || lastCount < 3)) {
@@ -110,8 +111,8 @@ function renderMoment(card) {
       event.preventDefault();
       const text = input.value.trim();
       if (!text) return;
-      update(draft => { draft.journal.unshift({ id: `evening-${crypto.randomUUID()}`, date: today, text, type: 'evening' }); });
-      toast('Reflection saved privately.');
+      update(draft => { draft.journal.unshift({ id: `evening-${crypto.randomUUID()}`, date: today, at: Date.now(), text, type: 'evening' }); });
+      toast('Saved privately, in your Journal.');
       renderMoment(card);
     });
     parts.push(form);
@@ -144,7 +145,7 @@ export function showDayComplete(streak) {
     h('div', { class: 'day-burst', 'aria-hidden': 'true' }, ...Array.from({ length: 14 }, (_, index) => h('i', { style: `--i:${index}` }))),
     h('p', { class: 'eyebrow' }, 'Daily Three complete'),
     h('h2', { id: 'day-complete-title' }, streak > 1 && !getState().appPrefs.grace ? `${streak} full days in a row` : 'You did all three today'),
-    h('p', {}, `${state.dailyPicks.map(area => AREA_INFO[area].label).join(', ')}: done.${state.appPrefs.hideXP ? '' : ' +30 XP.'}`),
+    h('p', {}, `${state.dailyPicks.map(area => AREA_INFO[area].label).join(', ')}: done.`),
     h('div', { class: 'dialog-actions' }, close, share));
   close.addEventListener('click', () => dialog.close());
   share.addEventListener('click', () => shareDay(streak));

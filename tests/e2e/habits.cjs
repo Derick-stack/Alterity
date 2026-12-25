@@ -1,5 +1,5 @@
-// Momentum over streaks on Habits: a charge bar that cools instead of resetting, floor reps,
-// the stalled-habit check-in, the all-habits trend, and a habit linked to a Future goal.
+// Habits in plain words: how the last 7 days went, floor reps, the stalled-habit check-in, the
+// all-habits trend, and a habit linked to a goal.
 const { chromium } = require('playwright');
 let fails = 0; const ok = (c, m, x = '') => { console.log((c ? 'PASS ' : 'FAIL ') + m + (c ? '' : ' — ' + x)); if (!c) fails++; };
 const BASE = 'http://localhost:8765/';
@@ -27,9 +27,7 @@ const key = offset => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate
   await page.goto(BASE + 'habits.html', { waitUntil: 'networkidle' });
 
   const run = page.locator('#habit-list li').filter({ has: page.getByRole('heading', { name: 'Run' }) });
-  const meter = run.getByRole('meter');
-  const before = Number(await meter.getAttribute('aria-valuenow'));
-  ok(before > 50 && before < 100, 'a missed day cooled Run but kept most of its momentum', String(before));
+  ok(/5 of the last 6 days · 10 done in all/.test(await run.innerText()), 'one missed day leaves the rest of the record standing', await run.innerText());
   ok(/Moves: Run a 5K/.test(await run.innerText()), 'Run shows its linked goal');
   ok(/Floor rep: Walk 10 minutes/.test(await run.innerText()), 'Run shows its floor rep');
 
@@ -38,8 +36,7 @@ const key = offset => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate
   const state = await page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')));
   const today = key(0);
   ok(state.habitLogs[today]?.run?.status === 'yes' && state.floorLogs[today]?.run === true, 'floor rep saves as done plus a floor mark', JSON.stringify(state.floorLogs));
-  const after = Number(await run.getByRole('meter').getAttribute('aria-valuenow'));
-  ok(after > before, 'a floor rep adds a little momentum', `${before} → ${after}`);
+  ok(/6 of the last 7 days · 11 done in all/.test(await run.innerText()), 'a floor rep counts as done', await run.innerText());
   await run.getByRole('button', { name: 'Yes', exact: true }).click();
   const full = await page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')));
   ok(!full.floorLogs[today]?.run, 'a full Yes replaces the floor mark');
@@ -62,10 +59,10 @@ const key = offset => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate
   ok(await page.locator('#momentum-chart svg[role="img"]').count() === 1, '14-day average line is drawn');
   ok(/14-day average: \d+%/.test(await page.locator('#momentum-summary').innerText()), 'trend summary has a number', await page.locator('#momentum-summary').innerText());
 
-  // Future page shows which habits move the goal.
+  // Goals shows which habits move the goal.
   await page.goto(BASE + 'future.html', { waitUntil: 'networkidle' });
   const goalRow = page.locator('#goalList li').first();
-  ok(/Moved by Run \(momentum \d+\), Read \(momentum \d+\)/.test(await goalRow.innerText()), 'goal lists the habits that move it', await goalRow.innerText());
+  ok(/Moved by Run \(6 of the last 7 days\), Read \(0 of the last 6 days\)/.test(await goalRow.innerText()), 'goal lists the habits that move it', await goalRow.innerText());
 
   ok(!errors.length, 'no page errors', errors.join(' | '));
   await browser.close();

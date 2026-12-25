@@ -1,9 +1,9 @@
-import { finishFocusSession, getDayKey, getState, update } from '../store.js';
-import { $, $$, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
+import { getDayKey, getState, update } from '../store.js';
+import { clearFocusRun, finishFocusRun, focusUnderway, noteFocusBack, noteFocusLeft, readFocusRun, saveFocusRun, secondsLeft } from '../in-progress.js';
+import { $, $$, arriveAt, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
 import { addToParkingLot, dueCount, initNotes, initStudy } from '../study.js';
 import { mountMusic } from '../music.js';
 import { glide, replay } from '../interactions.js';
-import { focusTree, renderSkillTree } from '../skill-tree.js';
 
 const RING = 2 * Math.PI * 100;
 const PRESETS = [
@@ -28,10 +28,14 @@ export function fillSound(type, channel, rate) {
       channel[index] = 0.32 * Math.sin(2 * Math.PI * 110 * t) + 0.18 * Math.sin(2 * Math.PI * 164.5 * t) + 0.1 * Math.sin(2 * Math.PI * 220 * t);
     } else channel[index] = white * (type === 'white' ? 0.35 : 0.55);
   }
+  // Filtered noise can wander past full volume now and then, which crackles: turn that loop down to fit.
+  const peak = channel.reduce((most, sample) => Math.max(most, Math.abs(sample)), 0);
+  if (peak > 0.98) for (let index = 0; index < channel.length; index += 1) channel[index] *= 0.98 / peak;
   return channel;
 }
 const SOUNDS = [['off', 'Off'], ['rain', 'Rain'], ['ocean', 'Ocean'], ['forest', 'Forest'], ['brown', 'Brown noise'], ['pink', 'Pink noise'], ['white', 'White noise'], ['drone', 'Soft drone']];
 const TABS = ['timer', 'notes', 'study'];
+const STUDY_PARTS = ['tutor', 'study-tools', 'glossary', 'study-classes'];
 const pageTitle = document.title;
 
 export function initFocus() {
@@ -43,7 +47,6 @@ export function initFocus() {
   let timer = null;
   let endsAt = 0;
   let sessionStartedAt = 0;
-  let hiddenAt = 0;
   let sessionWithered = false;
   let audioContext = null;
   let audioSource = null;
@@ -66,13 +69,15 @@ export function initFocus() {
   document.addEventListener('visibilitychange', handleVisibility);
   document.addEventListener('keydown', handleKeys);
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) document.body.classList.remove('focus-mode-on'); syncFocusModeButton(); });
-  window.addEventListener('pagehide', stopSound);
+  window.addEventListener('pagehide', () => { stopSound(); noteFocusLeft(); });
+  $('#focus-task-select').addEventListener('change', keepRun);
   loadPreferences();
   renderPresets();
   renderSounds();
   renderTasks();
   renderStats();
   renderGarden();
+  pickUpRun();
   updateDisplay();
   initNotes();
   mountMusic();
@@ -85,6 +90,8 @@ export function initFocus() {
       // A shared-quiz link (focus.html#quiz=CODE) opens Study and asks to open that quiz.
       const shared = /^quiz=([A-Za-z0-9]{12})$/.exec(tab || '');
       if (shared) { tab = 'study'; window.setTimeout(() => document.dispatchEvent(new CustomEvent('shared-quiz', { detail: shared[1].toUpperCase() })), 0); }
+      // focus.html#glossary (or #tutor, #study-tools…) is part of the Study tab.
+      if (STUDY_PARTS.includes(tab)) { const part = tab; tab = 'study'; window.setTimeout(() => arriveAt(document.getElementById(part)), 0); }
       if (!TABS.includes(tab)) tab = 'timer';
       tabs.forEach(button => {
         const selected = button.dataset.ftab === tab;
@@ -127,7 +134,7 @@ export function initFocus() {
   function applyPrefs(next, message) {
     prefs = { ...prefs, ...next };
     update(state => { state.focusPrefs = { ...state.focusPrefs, ...next }; });
-    if (!timer) { totalSeconds = remaining = phaseDuration() * 60; updateDisplay(); }
+    if (!timer) { totalSeconds = remaining = phaseDuration() * 60; sessionStartedAt = 0; sessionWithered = false; keepRun(); updateDisplay(); }
     loadPreferences();
     renderPresets();
     if (message) toast(message, { duration: 1800 });
@@ -149,14 +156,49 @@ export function initFocus() {
     }));
   }
 
+  // The timer is saved as it goes, so it's still here (and still counting) after another page or a reload.
+  function currentRun() {
+    return { phase, cycles, total: totalSeconds, remaining, running: Boolean(timer), endsAt: timer ? endsAt : 0, startedAt: sessionStartedAt, withered: sessionWithered, taskId: $('#focus-task-select').value, leftAt: 0, savedAt: Date.now() };
+  }
+  function keepRun() {
+    if (!timer && phase === 'focus' && !cycles && remaining === totalSeconds) clearFocusRun();
+    else saveFocusRun(currentRun());
+  }
+  function adoptRun(run) {
+    ({ phase, cycles } = run);
+    totalSeconds = run.total;
+    remaining = secondsLeft(run);
+    sessionStartedAt = run.startedAt;
+    sessionWithered = run.withered;
+    const select = $('#focus-task-select');
+    if ([...select.options].some(option => option.value === run.taskId)) select.value = run.taskId;
+  }
+  function pickUpRun() {
+    const away = noteFocusBack();
+    const done = finishFocusRun();
+    const run = readFocusRun();
+    if (!run) return;
+    // Yesterday's "Cycle 3 of 4" means nothing today: an interval nobody started is forgotten after 2 hours.
+    if (!done && !focusUnderway(run) && Date.now() - run.savedAt > 2 * 3600_000) { clearFocusRun(); return; }
+    adoptRun(run);
+    if (run.running) { endsAt = run.endsAt; beginTicking(); $('#note').textContent = phase === 'focus' ? 'Still going. It kept counting while you were on another page.' : 'Your break is still running.'; }
+    if (away) sayWithered(away);
+    if (done) announceFinished(done);
+  }
+  function beginTicking() {
+    timer = window.setInterval(tick, 200);
+    $('#timer-card').dataset.running = 'true';
+  }
+
   function phaseDuration() { return phase === 'short' ? prefs.shortBreakMinutes : phase === 'long' ? prefs.longBreakMinutes : prefs.focusMinutes; }
   function startTimer() {
     if (timer) return;
-    if (phase === 'focus' && !sessionStartedAt) sessionStartedAt = Date.now();
+    // A session paused on one day and finished on another counts for the day it's finished.
+    if (phase === 'focus' && (!sessionStartedAt || getDayKey(new Date(sessionStartedAt)) !== getDayKey())) sessionStartedAt = Date.now();
     endsAt = Date.now() + remaining * 1000;
-    timer = window.setInterval(tick, 200);
+    beginTicking();
     $('#note').textContent = phase === 'focus' ? 'Stay with it. Park any stray thoughts below.' : 'Stand up, stretch, drink some water.';
-    $('#timer-card').dataset.running = 'true';
+    keepRun();
     updateDisplay();
   }
   function pauseTimer() {
@@ -166,6 +208,7 @@ export function initFocus() {
     timer = null;
     $('#note').textContent = 'Paused.';
     delete $('#timer-card').dataset.running;
+    keepRun();
     updateDisplay();
   }
   function resetTimer() {
@@ -176,6 +219,7 @@ export function initFocus() {
     sessionWithered = false;
     delete $('#timer-card').dataset.running;
     $('#note').textContent = 'Interval restarted.';
+    keepRun();
     renderGarden();
     updateDisplay();
   }
@@ -190,6 +234,7 @@ export function initFocus() {
     if (phase === 'focus') { sessionStartedAt = 0; sessionWithered = false; phase = 'short'; $('#note').textContent = 'Skipped. Take a short break, or skip again to keep going.'; }
     else { phase = 'focus'; $('#note').textContent = 'Break skipped. Ready when you are.'; }
     totalSeconds = remaining = phaseDuration() * 60;
+    keepRun();
     renderGarden();
     updateDisplay();
   }
@@ -219,33 +264,26 @@ export function initFocus() {
     } catch { /* Sound is optional. */ }
   }
   function finishPhase() {
+    const done = finishFocusRun(Date.now(), currentRun());
     window.clearInterval(timer);
     timer = null;
     delete $('#timer-card').dataset.running;
     chime();
-    const finishedAt = Date.now();
-    if (phase === 'focus') {
-      const focusMinutes = Math.round(totalSeconds / 60);
-      finishFocusSession({ type: 'focus', date: getDayKey(new Date(sessionStartedAt)), startedAt: sessionStartedAt, finishedAt, focusMinutes, durationSeconds: totalSeconds, taskId: $('#focus-task-select').value, withered: sessionWithered });
-      const wasWithered = sessionWithered;
-      sessionWithered = false;
-      cycles += 1;
-      phase = cycles % prefs.longBreakEvery === 0 ? 'long' : 'short';
-      sessionStartedAt = 0;
-      $('#note').textContent = wasWithered ? 'Session complete, but your tree withered while you were away.' : `Well done! ${focusMinutes} minutes of focus. Your tree has grown.`;
-      toast(wasWithered ? 'Focus complete. Tree withered.' : `Focus complete. Cycle ${cycles} saved.`);
+    if (done) { adoptRun(done.next); announceFinished(done); }
+    updateDisplay();
+    $('#time-announcer').textContent = $('#note').textContent;
+  }
+  function announceFinished({ phase: finished, minutes, withered }) {
+    if (finished === 'focus') {
+      $('#note').textContent = withered ? 'Session complete, but your tree withered while you were away.' : `Well done! ${minutes} minutes of focus. Your tree has grown.`;
+      toast(withered ? 'Focus complete. Tree withered.' : `Focus complete. Cycle ${cycles} saved.`);
       renderGarden();
       renderStats();
       renderTasks();
     } else {
-      finishFocusSession({ type: 'break', date: getDayKey(), startedAt: finishedAt - totalSeconds * 1000, finishedAt, durationSeconds: totalSeconds });
-      phase = 'focus';
       $('#note').textContent = 'Break complete. Ready for another round?';
       toast('Break complete.');
     }
-    totalSeconds = remaining = phaseDuration() * 60;
-    updateDisplay();
-    $('#time-announcer').textContent = $('#note').textContent;
   }
   function updateDisplay() {
     const percent = totalSeconds ? (totalSeconds - remaining) / totalSeconds : 0;
@@ -270,17 +308,16 @@ export function initFocus() {
     document.title = timer ? `${clock} · ${label}` : pageTitle;
   }
   function handleVisibility() {
-    if (document.hidden) { if (timer && phase === 'focus') hiddenAt = Date.now(); return; }
-    if (!hiddenAt) return;
-    const awaySeconds = (Date.now() - hiddenAt) / 1000;
-    hiddenAt = 0;
-    if (prefs.witherOnLeave && phase === 'focus' && !sessionWithered && awaySeconds >= prefs.witherAfterSeconds && sessionStartedAt) {
-      sessionWithered = true;
-      $('#garden-status').textContent = `You were away for ${Math.floor(awaySeconds)} seconds, so this session’s tree withered. The timer kept counting.`;
-      renderGarden();
-      toast('Your tree withered while you were away.');
-    }
+    if (document.hidden) { noteFocusLeft(); return; }
+    const away = noteFocusBack();
+    if (away) sayWithered(away);
     if (timer) tick();
+  }
+  function sayWithered(awaySeconds) {
+    sessionWithered = true;
+    $('#garden-status').textContent = `You were away for ${Math.floor(awaySeconds)} seconds, so this session’s tree withered. The timer kept counting.`;
+    renderGarden();
+    toast('Your tree withered while you were away.');
   }
   function handleKeys(event) {
     if ($('#fpanel-timer').hidden || event.target.closest('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) return;
@@ -374,12 +411,8 @@ export function initFocus() {
   function renderGarden() {
     const state = getState();
     const withered = state.gardenHistory.filter(item => item.outcome === 'withered').length;
-    $('#plantNote').textContent = state.plant ? `${state.plant} tree${state.plant === 1 ? '' : 's'} grown${withered ? ` · ${withered} withered` : ''}` : '';
+    $('#plantNote').textContent = state.plant ? `${state.plant} tree${state.plant === 1 ? '' : 's'} grown${withered ? ` · ${withered} withered` : ''}` : 'No trees yet. Finish a focus session to grow the first one.';
     if (!sessionWithered) $('#garden-status').textContent = prefs.witherOnLeave ? `Leave this tab for more than ${prefs.witherAfterSeconds} seconds during focus and your tree withers.` : 'Each completed focus session grows a tree.';
-    // The garden is now a skill tree: sessions, hours, deep work and consistency branches light up as you go.
-    const row = $('#garden-history');
-    row.replaceChildren(renderSkillTree(focusTree(state), { id: 'focus-tree' }));
-    if (!state.gardenHistory.length) row.append(emptyState('p', 'Finish your first focus session to light up the first skill.', 'Start a session', '#start'));
   }
   function renderStats() {
     const sessions = getState().focusSessions.filter(session => session.type === 'focus');
@@ -387,13 +420,9 @@ export function initFocus() {
     const todaySessions = sessions.filter(session => session.date === today);
     const todayMinutes = todaySessions.reduce((sum, session) => sum + (session.focusMinutes || 0), 0);
     const days = Array.from({ length: 7 }, (_, index) => { const date = new Date(); date.setDate(date.getDate() - (6 - index)); const key = getDayKey(date); return { date, key, minutes: sessions.filter(session => session.date === key).reduce((sum, session) => sum + (session.focusMinutes || 0), 0) }; });
-    const dates = new Set(sessions.map(session => session.date));
-    let streak = 0;
-    const cursor = new Date();
-    if (!dates.has(getDayKey(cursor))) cursor.setDate(cursor.getDate() - 1);
-    while (dates.has(getDayKey(cursor))) { streak += 1; cursor.setDate(cursor.getDate() - 1); }
+    const weekMinutes = days.reduce((sum, day) => sum + day.minutes, 0);
     const stat = (value, label) => h('div', { class: 'focus-stat' }, h('strong', {}, value), h('span', {}, label));
-    $('#focus-stats').replaceChildren(stat(String(todaySessions.length), todaySessions.length === 1 ? 'session' : 'sessions'), stat(`${todayMinutes}`, 'minutes'), stat(`${streak}`, streak === 1 ? 'day streak' : 'day streak'));
+    $('#focus-stats').replaceChildren(stat(String(todaySessions.length), todaySessions.length === 1 ? 'session' : 'sessions'), stat(`${todayMinutes}`, 'minutes'), stat(`${weekMinutes}`, 'min in 7 days'));
     const max = Math.max(25, ...days.map(day => day.minutes));
     $('#focus-chart').replaceChildren(...days.map(day => h('li', { class: day.key === today ? 'is-today' : '' },
       h('span', { class: 'bar-value' }, day.minutes ? `${day.minutes}` : ''),

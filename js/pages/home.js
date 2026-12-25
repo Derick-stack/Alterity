@@ -1,7 +1,8 @@
 import { clearHabitLog, completeChallenge, exportData, getDayKey, getState, logHabit, markDevotionalRead, personalHour, recordWorkout, subscribe } from '../store.js';
 import { isScheduled, parseHabitDate } from '../habit-utils.js';
 import { EQUIPMENT_LABELS } from '../fitness.js';
-import { $, $$, activeDayCount, h, saved, toast } from '../ui.js';
+import { $, $$, h, saved, toast } from '../ui.js';
+import { activeDayCount, activeDays, isRestDay } from '../streak.js';
 import { plusMenu } from '../interactions.js';
 import { mountNadir, STARTERS } from '../nadir.js';
 import { announceWorkout } from '../workout-habit.js';
@@ -43,57 +44,46 @@ export function storageAtRisk(nav = navigator, media = matchMedia) {
   const installed = nav.standalone === true || media('(display-mode: standalone)').matches;
   return ios && !installed;
 }
+// One line on Today; opening it says why and offers each way out. It used to fill the first screen.
 function renderBackupNudge() {
   const nudge = $('#backup-nudge');
   if (!nudge) return;
-  const days = Object.keys(getState().habitLogs || {}).length;
+  const days = activeDayCount();
   const backedUp = Number(localStorage.getItem(BACKUP_AT_KEY)) || 0;
   const snoozed = Number(localStorage.getItem(BACKUP_SNOOZE_KEY)) || 0;
   const risky = storageAtRisk();
-  const started = days >= 1 || getState().xp > 0;
-  $('span', nudge).textContent = risky
-    ? 'On iPhone, Safari can erase this site’s data after 7 days without a visit. Add Alterity to your Home Screen (Share, then Add to Home Screen) or sign in to keep your progress.'
-    : 'Your progress only lives in this browser. Clearing it, or switching phones, erases it.';
-  // On iPhone without an account, the risk is real: after 3 days of progress with no backup, say it
-  // plainly and offer a one-tap backup file (it goes to Files and can be restored from Settings).
-  const stale = Date.now() - backedUp > 7 * 864e5;
-  if (risky && days >= 3 && stale) $('span', nudge).textContent = `Your ${days} days of progress could be erased by Safari if you don’t open Alterity for a week. Add it to your Home Screen (Share, then Add to Home Screen), sign in, or save a backup file now.`;
-  const quick = $('[data-quick-backup]', nudge);
-  if (quick) quick.hidden = !(risky && stale);
-  $('a', nudge).textContent = risky ? 'Sign in to keep it' : 'Back up or sync';
-  $('a', nudge).setAttribute('href', risky ? 'login.html' : 'settings.html#data');
-  nudge.hidden = risky
-    ? !started || Date.now() < snoozed
-    : days < 3 || Date.now() - backedUp < 30 * 864e5 || Date.now() < snoozed;
+  $('[data-backup-title]', nudge).textContent = risky ? (days >= 3 ? `Keep your ${days} days of progress safe` : 'Keep your progress safe') : 'Your progress is only in this browser';
+  $('[data-backup-why]', nudge).textContent = risky
+    ? 'Safari can erase this site’s data after 7 days without a visit. To stop that, tap Share, then Add to Home Screen. Or sign in, or save a backup file you can restore from Settings.'
+    : 'Clearing this browser or switching phones erases it. Sign in to keep it everywhere, or save a backup file you can restore from Settings.';
+  nudge.hidden = Date.now() < snoozed || (risky ? !days || Date.now() - backedUp < 7 * 864e5 : days < 3 || Date.now() - backedUp < 30 * 864e5);
 }
 const todayPick = values => values[Math.floor(Date.now() / 864e5) % values.length];
 
-// A first-week path: the next small step, then the next milestone, so day 2 has something to aim at.
+// A first-week path: the next small step, so day 2 has something to aim at.
 const FIRST_WEEK = [
   ['devotionalRead', 'Read today’s devotional', '#devotional'],
   ['habitAdded', 'Add a habit of your own', 'habits.html'],
   ['focusSession', 'Finish one focus session', 'focus.html'],
   ['workoutLogged', 'Log a workout', '#workout'],
-  ['journalWritten', 'Write a short reflection', 'progress.html'],
+  ['journalWritten', 'Write a short reflection', 'journal.html'],
   ['calendarEvent', 'Add one thing to your calendar', 'calendar.html']
 ];
-const MILESTONES = [3, 7, 14, 30, 60, 100];
-function renderFirstWeek(profile, fresh) {
+function renderFirstWeek(profile) {
   const line = $('#first-day');
   const done = FIRST_WEEK.filter(([key]) => profile.firstWeek[key]).length;
   const next = FIRST_WEEK.find(([key]) => !profile.firstWeek[key]);
-  const active = activeDayCount(profile);
-  const milestone = MILESTONES.find(target => target > active);
   const parts = [];
   if (next) parts.push(h('span', {}, `First week: ${done} of ${FIRST_WEEK.length} done. Next: `), h('a', { href: next[2] }, next[1]), '. ');
-  if (milestone && (fresh || next || active < 30)) parts.push(h('span', { class: 'first-week-milestone' }, `${active ? `${active} active ${active === 1 ? 'day' : 'days'}. ` : ''}Next milestone: ${milestone} active days.`));
   line.replaceChildren(...parts);
   line.hidden = !parts.length;
 }
 
 export function initHome() {
   // Plus menu: quick add from Today without hunting for the right page.
-  plusMenu([['💬 Ask Meridian', '#nadir'], ['✓ Check in a habit', 'habits.html'], ['✎ New note', 'focus.html#notes'], ['📅 Add an event', 'calendar.html#quick-add'], ['🏋 Log a workout', 'workouts.html#plan'], ['🙏 Write a prayer', 'faith.html#prayer-entry-form'], ['☀ Gratitude', 'faith.html#gratitude-form']]);
+  // Pages you've switched off aren't offered here either.
+  const off = page => getState().hiddenSections.includes(page);
+  plusMenu([['💬 Ask Meridian', '#nadir'], ['✓ Check in a habit', 'habits.html'], ['📓 Write in your journal', 'journal.html'], ['✎ New note', 'focus.html#notes'], ...(off('calendar') ? [] : [['📅 Add an event', 'calendar.html#quick-add']]), ...(off('workouts') ? [] : [['🏋 Log a workout', 'workouts.html#plan']])]);
   mountToday();
   // "Ask Meridian" (the + menu, the menu drawer, or a #nadir link) opens the fold and puts the cursor in the chat.
   const openChat = () => {
@@ -115,11 +105,8 @@ export function initHome() {
     const hour = personalHour(profile);
     const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
     $('#greet').textContent = profile.name ? `${hello}, ${profile.name}` : hello;
-    // A row of zeros on day one reads as failure; show one friendly next step until there's progress to show.
-    const fresh = !profile.xp;
-    $('.home-habits .stats').hidden = fresh;
-    renderFirstWeek(profile, fresh);
-    $('#comeback').hidden = fresh || !missedYesterday(profile);
+    renderFirstWeek(profile);
+    $('#comeback').hidden = !emptyYesterday(profile);
     if ($('#dashboard-priorities')) $('#dashboard-priorities').textContent = profile.profileGoals.length ? `Your priorities: ${profile.profileGoals.map(goal => goalLabels[goal] || goal).join(' · ')}` : 'Choose a small action and build from there.';
     $('#workoutPersonalization').textContent = `${profile.workoutExperience} level · ${profile.workoutDays} training days per week · ${EQUIPMENT_LABELS[profile.workoutPrefs.equipment].toLowerCase()}`;
   };
@@ -127,14 +114,14 @@ export function initHome() {
   subscribe(renderProfile);
   renderBackupNudge();
   subscribe(renderBackupNudge);
-  $('[data-quick-backup]')?.addEventListener('click', () => {
+  $('[data-quick-backup]').addEventListener('click', () => {
     const url = URL.createObjectURL(new Blob([exportData()], { type: 'application/json' }));
     const link = h('a', { href: url, download: `alterity-backup-${getDayKey()}.json` });
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
     localStorage.setItem(BACKUP_AT_KEY, String(Date.now()));
     saved('Backup saved. Restore it any time from Settings › Data.');
-    renderBackupNudge();
+    renderBackupNudge(); // backed up: the line goes away for a week
   });
   $('[data-dismiss-backup]').addEventListener('click', () => {
     localStorage.setItem(BACKUP_SNOOZE_KEY, String(Date.now() + (storageAtRisk() ? 3 : 14) * 864e5));
@@ -187,12 +174,12 @@ export function initHome() {
   const renderChallenge = () => {
     const done = Boolean(getState().chal[getDayKey()]);
     challengeButton.disabled = done;
-    challengeButton.textContent = done ? 'Completed' : getState().appPrefs.hideXP ? 'Mark complete' : 'Mark complete (+20 XP)';
+    challengeButton.textContent = done ? 'Completed' : 'Mark complete';
     $('#chalStatus').textContent = done ? 'Nice work. Come back tomorrow for a new one.' : '';
   };
   renderChallenge();
   challengeButton.addEventListener('click', () => {
-    if (completeChallenge()) toast(getState().appPrefs.hideXP ? 'Challenge completed.' : 'Challenge completed. +20 XP');
+    if (completeChallenge()) toast('Challenge completed.');
     renderChallenge();
   });
 
@@ -201,7 +188,7 @@ export function initHome() {
   const moreList = $('[data-more-list]');
   if (moreList) {
     const hidden = getState().hiddenSections;
-    moreList.textContent = ['coach', ['faith', 'devotional'], 'workout idea', ['challenge', 'challenge'], ['motivation', 'quote'], ['music', 'music']]
+    moreList.textContent = ['coach', ['faith', 'devotional'], ['workouts', 'workout idea'], ['challenge', 'challenge'], ['motivation', 'quote'], ['music', 'music']]
       .filter(item => !Array.isArray(item) || !hidden.includes(item[0])).map(item => (Array.isArray(item) ? item[1] : item)).join(', ');
   }
   const meridian = mountNadir($('#nadir'));
@@ -218,16 +205,13 @@ function todaysHabits(state) {
     .sort((a, b) => a.order - b.order).map(habit => ({ habit, done: logs[habit.id]?.status === 'yes' }));
 }
 
-// One tap per habit, plus "Mark all done", right under the progress ring.
-// True when a daily or weekday habit was due yesterday, wasn't done or skipped, and nothing is done yet today.
-function missedYesterday(state) {
-  const today = getDayKey();
+// True when yesterday had nothing at all in it (and wasn't your rest day), after an earlier start, and today
+// hasn't begun either. One thing done is a day that counts, so it never says this after a partly done day.
+function emptyYesterday(state) {
+  const days = activeDays(state);
   const date = new Date(); date.setDate(date.getDate() - 1);
   const yesterday = getDayKey(date);
-  const habits = state.habitDefinitions.filter(habit => !habit.archived && habit.schedule?.type !== 'weekly');
-  const doneToday = habits.some(habit => state.habitLogs[today]?.[habit.id]?.status === 'yes');
-  const started = Object.keys(state.habitLogs).some(key => key < yesterday);
-  return started && !doneToday && habits.some(habit => isScheduled(habit, parseHabitDate(yesterday), state.habitLogs) && !['yes', 'skip'].includes(state.habitLogs[yesterday]?.[habit.id]?.status));
+  return !days.has(yesterday) && !days.has(getDayKey()) && !isRestDay(state, date) && [...days].some(day => day < yesterday);
 }
 
 function renderQuickHabits(items) {
@@ -270,6 +254,8 @@ function mountAskBox(meridian) {
   const form = $('[data-ask-form]');
   if (!form || !meridian) return;
   const input = $('#ask-input');
+  // On a small phone it's one line; its buttons come up when you tap in, and stay (style-luxury.css).
+  input.addEventListener('focus', () => $('#ask-meridian').classList.add('is-open'));
   const open = () => {
     const fold = $('#more-today');
     if (fold) fold.open = true;

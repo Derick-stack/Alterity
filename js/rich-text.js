@@ -3,7 +3,7 @@
 // Until KaTeX loads (or if it can't), the math shows as plain text.
 import { resolveCalc } from './calc.js';
 
-const MATH = /\$\$([^$]{1,600}?)\$\$|\\\[([\s\S]{1,600}?)\\\]|\\\(([\s\S]{1,400}?)\\\)|\$(?!\s)([^$\n]{1,400}?)(?<!\s)\$/g;
+const MATH = /\$\$([^$]{1,600}?)\$\$|\\\[([\s\S]{1,600}?)\\\]|\\\(([\s\S]{1,400}?)\\\)|\$(?!\s)([^$\n]{0,399}?[^\s$])\$/g;
 const BASE = new URL('./vendor/katex/', import.meta.url);
 let loading = null;
 

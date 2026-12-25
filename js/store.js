@@ -1,17 +1,33 @@
-import { isScheduled, parseHabitDate } from './habit-utils.js';
 import { normalizeMusicPrefs, normalizePlaylists } from './music-links.js';
 import { normalizeGoal } from './goals.js';
 
 const STORAGE_KEY = 'lassitude';
 const SCHEMA_VERSION = 6;
 const listeners = new Set();
-export const DAILY_AREAS = ['faith', 'fitness', 'focus', 'study'];
+export const DAILY_AREAS = ['faith', 'fitness', 'focus', 'study', 'habits'];
 // Sections a person can hide in Settings when they never use them.
-export const HIDEABLE = ['faith', 'music', 'calendar', 'future', 'challenge', 'motivation', 'partners', 'groups'];
+export const HIDEABLE = ['faith', 'workouts', 'music', 'calendar', 'future', 'challenge', 'motivation', 'partners', 'groups'];
+// Pages that belong to one area. Setup hides the ones you don't pick, and picking the area brings its page back.
+export const AREA_PAGES = { faith: 'faith', fitness: 'workouts' };
 export const THEMES = ['midnight', 'emerald', 'royal', 'ocean', 'sunset', 'rose', 'violet'];
 
 // Rest timer lengths in seconds: whole numbers from 0 (no rest) to 10 minutes.
 const restSeconds = (value, fallback) => { const number = Number.parseInt(value, 10); return Number.isFinite(number) ? Math.max(0, Math.min(600, number)) : fallback; };
+
+// Pounds and miles in the US, kilograms and kilometers elsewhere. Where the phone is says more than its
+// language: "en-US" is the default in many countries. Without a real time zone, the language decides.
+const US_ZONES = /^(America\/(New_York|Detroit|Kentucky\/\w+|Indiana\/\w+|Louisville|Indianapolis|Chicago|Menominee|North_Dakota\/\w+|Denver|Boise|Phoenix|Los_Angeles|Anchorage|Juneau|Sitka|Metlakatla|Yakutat|Nome|Adak|Puerto_Rico)|Pacific\/(Honolulu|Guam|Saipan|Pago_Pago)|US\/\w+)$/;
+export function homeUnit(zone, language) {
+  const usual = /^(UTC|GMT|Etc\/.*)?$/.test(zone || '') ? /^\w+(-\w{4})?-US\b/i.test(language || '') : US_ZONES.test(zone);
+  return usual ? 'lb' : 'kg';
+}
+let localUnit = '';
+const unitHere = () => {
+  if (!localUnit) { try { localUnit = homeUnit(Intl.DateTimeFormat().resolvedOptions().timeZone, globalThis.navigator?.language); } catch { localUnit = 'kg'; } }
+  return localUnit;
+};
+const usesWeights = state => arrayOrEmpty(state.workoutSessions).some(session => arrayOrEmpty(session?.exercises).some(exercise => arrayOrEmpty(exercise?.sets).some(set => Number(set?.weight) > 0)))
+  || arrayOrEmpty(state.workoutRoutines).some(routine => arrayOrEmpty(routine?.exercises).some(exercise => Number(exercise?.weight) > 0));
 
 const defaults = () => ({
   schemaVersion: SCHEMA_VERSION,
@@ -47,7 +63,7 @@ const defaults = () => ({
   workoutRoutines: [],
   workoutSessions: [],
   workoutPosts: [],
-  workoutPrefs: { sound: false, vibration: false, equipment: 'bodyweight', unit: 'kg', warmUp: true, autoHabit: true, setRest: 90, exerciseRest: 120 },
+  workoutPrefs: { sound: false, vibration: false, equipment: 'bodyweight', unit: unitHere(), unitSet: false, warmUp: true, autoHabit: true, setRest: 90, exerciseRest: 120 },
   devotionalRead: {},
   prayer: {},
   faithPlan: { planId: '', startDate: '', completedDays: [] },
@@ -206,16 +222,17 @@ function migrate(value) {
     written: /^\d{4}-\d{2}-\d{2}$/.test(letter.written || '') ? letter.written : letter.opens, opens: letter.opens, opened: Boolean(letter.opened)
   }));
   next.calendarEvents = arrayOrEmpty(next.calendarEvents).map((event, index) => {
-    const item = objectOrEmpty(event);
+    const { skip, ...item } = objectOrEmpty(event);
+    const skipped = arrayOrEmpty(skip).filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day)).slice(-60); // single days taken out of a repeating event
     const recurrence = objectOrEmpty(item.recurrence);
-    const frequency = ['none', 'daily', 'weekly'].includes(recurrence.frequency) ? recurrence.frequency : 'none';
+    const frequency = ['none', 'daily', 'weekly', 'monthly', 'yearly'].includes(recurrence.frequency) ? recurrence.frequency : 'none';
     return {
       ...item,
       id: typeof item.id === 'string' && item.id ? item.id : `event-${index}`,
       title: typeof item.title === 'string' ? item.title : 'Untitled event',
       date: /^\d{4}-\d{2}-\d{2}$/.test(item.date || '') ? item.date : getDayKey(),
       type: ['workout', 'faith', 'focus', 'deadline', 'custom'].includes(item.type) ? item.type : 'custom',
-      time: /^\d{2}:\d{2}$/.test(item.time || '') ? item.time : '09:00',
+      time: item.time === '' || /^\d{2}:\d{2}$/.test(item.time || '') ? item.time : '09:00', // '' is an all-day event
       recurrence: {
         frequency,
         interval: Math.max(1, Math.min(30, Number.parseInt(recurrence.interval, 10) || 1)),
@@ -223,7 +240,8 @@ function migrate(value) {
         until: /^\d{4}-\d{2}-\d{2}$/.test(recurrence.until || '') ? recurrence.until : ''
       },
       reminder: Boolean(item.reminder),
-      remindedFor: typeof item.remindedFor === 'string' ? item.remindedFor : ''
+      remindedFor: typeof item.remindedFor === 'string' ? item.remindedFor : '',
+      ...(skipped.length ? { skip: skipped } : {})
     };
   });
   next.workoutLogs = arrayOrEmpty(next.workoutLogs);
@@ -283,8 +301,9 @@ function migrate(value) {
       private: true
     };
   });
+  const savedUnit = objectOrEmpty(previous.workoutPrefs).unit; // not the default: an old save may never have had one
   const workoutPrefs = { ...defaults().workoutPrefs, ...objectOrEmpty(next.workoutPrefs) };
-  next.workoutPrefs = { sound: Boolean(workoutPrefs.sound), vibration: Boolean(workoutPrefs.vibration), equipment: ['gym', 'dumbbells', 'bodyweight'].includes(workoutPrefs.equipment) ? workoutPrefs.equipment : 'bodyweight', unit: workoutPrefs.unit === 'lb' ? 'lb' : 'kg', warmUp: workoutPrefs.warmUp !== false, autoHabit: workoutPrefs.autoHabit !== false, setRest: restSeconds(workoutPrefs.setRest, 90), exerciseRest: restSeconds(workoutPrefs.exerciseRest, 120), avoid: arrayOrEmpty(workoutPrefs.avoid).filter(joint => ['knees', 'shoulders', 'back', 'wrists'].includes(joint)) };
+  next.workoutPrefs = { sound: Boolean(workoutPrefs.sound), vibration: Boolean(workoutPrefs.vibration), equipment: ['gym', 'dumbbells', 'bodyweight'].includes(workoutPrefs.equipment) ? workoutPrefs.equipment : 'bodyweight', unit: savedUnit === 'lb' ? 'lb' : workoutPrefs.unitSet || usesWeights(next) ? 'kg' : unitHere(), unitSet: Boolean(workoutPrefs.unitSet), warmUp: workoutPrefs.warmUp !== false, autoHabit: workoutPrefs.autoHabit !== false, setRest: restSeconds(workoutPrefs.setRest, 90), exerciseRest: restSeconds(workoutPrefs.exerciseRest, 120), avoid: arrayOrEmpty(workoutPrefs.avoid).filter(joint => ['knees', 'shoulders', 'back', 'wrists'].includes(joint)) };
   next.devotionalRead = objectOrEmpty(next.devotionalRead);
   next.prayer = objectOrEmpty(next.prayer);
   next.faithPlan = { ...defaults().faithPlan, ...objectOrEmpty(next.faithPlan), completedDays: arrayOrEmpty(next.faithPlan?.completedDays) };
@@ -401,14 +420,14 @@ function migrate(value) {
   next.hiddenSections = [...new Set(arrayOrEmpty(next.hiddenSections).filter(id => HIDEABLE.includes(id)))];
   const body = objectOrEmpty(next.buildProfile);
   next.buildProfile = {
-    build: typeof body.build === 'string' ? body.build.slice(0, 20) : '', age: ['under-16', '16-17', '18-29', '30+'].includes(body.age) ? body.age : '',
+    build: typeof body.build === 'string' ? body.build.slice(0, 20) : '', sport: typeof body.sport === 'string' ? body.sport.slice(0, 20) : '', age: ['under-16', '16-17', '18-29', '30+'].includes(body.age) ? body.age : '',
     height: typeof body.height === 'string' ? body.height.slice(0, 12) : '', weight: typeof body.weight === 'string' ? body.weight.slice(0, 12) : '',
     days: Math.min(6, Math.max(2, Number(body.days) || 3)), minutes: [30, 45, 60].includes(Number(body.minutes)) ? Number(body.minutes) : 45
   };
   const plan = objectOrEmpty(next.tomorrowPlan);
   next.tomorrowPlan = { date: /^\d{4}-\d{2}-\d{2}$/.test(plan.date || '') ? plan.date : '', text: typeof plan.text === 'string' ? plan.text.slice(0, 120) : '' };
   const note = objectOrEmpty(next.weeklyNote);
-  next.weeklyNote = { week: typeof note.week === 'string' ? note.week.slice(0, 10) : '', text: typeof note.text === 'string' ? note.text.slice(0, 1200) : '', source: note.source === 'ai' ? 'ai' : note.source === 'local' ? 'local' : '' };
+  next.weeklyNote = { week: typeof note.week === 'string' ? note.week.slice(0, 10) : '', text: typeof note.text === 'string' ? note.text.slice(0, 1200) : '', source: ['ai', 'local', 'grace'].includes(note.source) ? note.source : '' };
   return next;
 }
 
@@ -529,23 +548,6 @@ export function clearHabitLog(id, date = getDayKey()) {
   });
 }
 
-export function useHabitFreeze(id, date = getDayKey()) {
-  const parsed = new Date(`${date}T12:00:00`);
-  parsed.setDate(parsed.getDate() - ((parsed.getDay() + 6) % 7));
-  const week = getDayKey(parsed);
-  const existing = state.habitLogs[date]?.[id];
-  const habit = state.habitDefinitions.find(item => item.id === id);
-  if (!habit || !isScheduled(habit, parseHabitDate(date), state.habitLogs) || state.habitFreezeWeeks[week] || existing?.status === 'yes' || existing?.freeze) return false;
-  update(draft => {
-    draft.habitLogs[date] ??= {};
-    draft.habitLogs[date][id] = { status: 'skip', note: 'Weekly streak freeze used', updatedAt: Date.now(), freeze: true };
-    draft.habits[date] ??= {};
-    draft.habits[date][id] = false;
-    draft.habitFreezeWeeks[week] = { date, habitId: id };
-  });
-  return true;
-}
-
 export function setWater(amount) {
   return update(draft => {
     const key = getDayKey();
@@ -612,7 +614,7 @@ export function finishOnboarding(preferences = {}, skipped = false) {
     if (preferences.workoutDays) draft.workoutDays = preferences.workoutDays;
     if (['bodyweight', 'dumbbells', 'gym'].includes(preferences.equipment)) draft.workoutPrefs.equipment = preferences.equipment;
     if (preferences.reminders) draft.reminders = { ...draft.reminders, ...preferences.reminders };
-    if (Array.isArray(preferences.dailyPicks) && preferences.dailyPicks.length === 3 && preferences.dailyPicks.every(area => DAILY_AREAS.includes(area))) draft.dailyPicks = [...preferences.dailyPicks];
+    if (isThree(preferences.dailyPicks)) setThree(draft, preferences.dailyPicks, { hideRest: true });
     draft.onboarding = { completed: true, skipped, startedAt: draft.onboarding.startedAt || Date.now() };
   });
 }
@@ -630,9 +632,12 @@ export function recordWorkout(title, minutes, date = getDayKey()) {
   });
 }
 
+const stampOf = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 export function addCalendarEvent(event) {
   return update(draft => {
-    draft.calendarEvents.unshift({ ...event, id: event.id || `event-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` });
+    // Adding something that already happened today shouldn't ring straight away.
+    const passed = event.reminder && !event.remindedFor && `${event.date} ${event.time || '09:00'}` <= stampOf(new Date());
+    draft.calendarEvents.unshift({ ...event, ...(passed ? { remindedFor: getDayKey() } : {}), id: event.id || `event-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` });
     draft.firstWeek.calendarEvent = true;
   });
 }
@@ -644,8 +649,17 @@ export function updateCalendarEvent(id, changes) {
   });
 }
 
-export function setDailyPicks(picks) {
-  return update(draft => { draft.dailyPicks = picks; });
+const isThree = picks => Array.isArray(picks) && picks.length === 3 && new Set(picks).size === 3 && picks.every(area => DAILY_AREAS.includes(area));
+function setThree(draft, picks, { hideRest = false } = {}) {
+  draft.dailyPicks = [...picks];
+  const shown = picks.map(area => AREA_PAGES[area]).filter(Boolean);
+  const rest = hideRest ? Object.values(AREA_PAGES).filter(page => !shown.includes(page)) : [];
+  draft.hiddenSections = [...draft.hiddenSections.filter(page => !shown.includes(page) && !rest.includes(page)), ...rest];
+}
+/** Changes the Daily Three. Anything but three different areas is ignored. */
+export function pickThree(picks) {
+  if (!isThree(picks)) return false;
+  return update(draft => setThree(draft, picks));
 }
 
 export function toggleDailyCheck(area, done, date = getDayKey()) {
@@ -685,10 +699,15 @@ export function completeChallenge() {
   return true;
 }
 
+// What's unfinished on this device (a focus timer or workout in js/in-progress.js, half-written words in
+// js/drafts.js) is saved apart from the rest, but erased with it.
+export const RUN_KEYS = { focus: 'alterity-focus-run', workout: 'alterity-workout-run', study: 'alterity-study-run', drafts: 'alterity-drafts' };
+
 export function clearData() {
   const previous = clone(state);
   state = defaults();
   persist();
+  Object.values(RUN_KEYS).forEach(key => { try { localStorage.removeItem(key); } catch { /* storage blocked */ } });
   listeners.forEach(listener => listener(state));
   return previous;
 }

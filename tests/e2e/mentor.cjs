@@ -25,6 +25,7 @@ const BASE = 'http://localhost:8765/';
   await say('Add learning electrical circuits to my goals');
   await p.locator('[data-cancel]').last().click();
   ok((await state()).goals.length === 0 && /Nothing was changed/.test(await p.locator('.nadir-proposal-result').last().innerText()), 'Cancel changes nothing');
+  await p.waitForTimeout(650); // the same words again within 0.6 seconds count as a double tap (js/ui.js) and aren't sent twice
   await say('Add learning electrical circuits to my goals');
   await p.locator('[data-confirm]').last().click();
   ok((await state()).goals.some(goal => goal.title === 'Learning electrical circuits'), 'a goal can be added by asking');

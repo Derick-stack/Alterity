@@ -5,28 +5,35 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.0';
 import webpush from 'npm:web-push@3.6.7';
 
-const LABELS: Record<string, string> = { faith: 'faith', fitness: 'fitness', focus: 'focus', study: 'study' };
+const LABELS: Record<string, string> = { faith: 'faith', fitness: 'fitness', focus: 'focus', study: 'study', habits: 'habits' };
 const WINDOW_MINUTES = 45; // a late scheduler run still sends, but a reminder never arrives hours late
 const EVENT_WINDOW_MINUTES = 30; // an event reminder more than 30 minutes late is skipped
 const DAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 
-type CalendarEvent = { date?: string; time?: string; title?: string; reminder?: boolean; recurrence?: { frequency?: string; interval?: number; days?: string[]; until?: string } };
+type CalendarEvent = { date?: string; time?: string; title?: string; reminder?: boolean; skip?: string[]; recurrence?: { frequency?: string; interval?: number; days?: string[]; until?: string } };
 const dayNumber = (key: string) => { const [y, m, d] = key.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 86400000); };
 /** Same rule as js/calendar-utils.js occursOn: does this event happen on local day `key`? */
 export function occursOn(event: CalendarEvent, key: string) {
   const start = String(event.date || '');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || key < start || (event.recurrence?.until && key > event.recurrence.until)) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || key < start || (event.recurrence?.until && key > event.recurrence.until) || (Array.isArray(event.skip) && event.skip.includes(key))) return false;
   const frequency = event.recurrence?.frequency || 'none';
   if (frequency === 'none') return key === start;
   const interval = Math.max(1, Number(event.recurrence?.interval) || 1);
   const elapsed = dayNumber(key) - dayNumber(start);
   if (frequency === 'daily') return elapsed % interval === 0;
+  if (frequency === 'monthly' || frequency === 'yearly') {
+    const [y, m, d] = key.split('-').map(Number); const [startY, startM, startD] = start.split('-').map(Number);
+    return ((y - startY) * 12 + m - startM) % (frequency === 'yearly' ? 12 * interval : interval) === 0 && d === Math.min(startD, new Date(Date.UTC(y, m, 0)).getUTCDate());
+  }
   const weekday = (n: number) => (n + 4) % 7; // day 0 (1970-01-01) was a Thursday
   const days = event.recurrence?.days?.length ? event.recurrence.days : [DAY_CODES[weekday(dayNumber(start))]];
   const weekStart = (n: number) => n - weekday(n);
   const weeks = Math.round((weekStart(dayNumber(key)) - weekStart(dayNumber(start))) / 7);
   return weeks >= 0 && weeks % interval === 0 && days.includes(DAY_CODES[weekday(dayNumber(key))]);
 }
+/** "HH:MM", '' for an all-day event (due at 9 in the morning), or null when what's saved isn't a time. */
+const timeOf = (event: CalendarEvent) => { const time = String(event.time || ''); return !time || /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : null; };
+const dayBefore = (key: string) => new Date((dayNumber(key) - 1) * 86400000).toISOString().slice(0, 10);
 const twelveHour = (time: string) => { const [h, m] = time.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 
 function localParts(timeZone: string, now: Date) {
@@ -137,7 +144,7 @@ async function run(admin: any, siteUrl: string, now: Date) {
       const { error: claimError } = await admin.from('reminder_sends').insert({ user_id: job.user_id, event_id: job.event_id, day: job.local_date });
       if (claimError) return;
       const event = job.data || {};
-      const payload = JSON.stringify({ title: String(event.title || job.title || 'Reminder').slice(0, 80), body: `Reminder · ${twelveHour(String(event.time || '09:00'))}`, url: siteUrl ? `${siteUrl}/calendar.html` : 'calendar.html', tag: `event-${job.event_id}-${job.local_date}` });
+      const payload = JSON.stringify({ title: String(event.title || job.title || 'Reminder').slice(0, 80), body: timeOf(event) ? `Reminder · ${twelveHour(timeOf(event) as string)}` : 'Today, all day', url: siteUrl ? `${siteUrl}/calendar.html` : 'calendar.html', tag: `event-${job.event_id}-${job.local_date}` });
       await Promise.all((devices.get(job.user_id) || []).map(device => push(device, payload)));
       events += 1;
     });
@@ -185,18 +192,20 @@ async function scan(admin: any, now: Date) {
     if (!seenUsers.has(row.user_id)) {
       seenUsers.add(row.user_id);
       const { data: calendar } = await admin.from('calendar_events').select('event_id, title, data').eq('user_id', row.user_id).limit(1000);
-      const due = (calendar || []).filter((item: { data: CalendarEvent }) => {
-        const event = item.data || {};
-        const time = String(event.time || '');
-        if (!event.reminder || !/^\d{2}:\d{2}$/.test(time)) return false;
-        const [h, m] = time.split(':').map(Number);
-        const late = local.minutes - (h * 60 + m);
-        return late >= 0 && late <= EVENT_WINDOW_MINUTES && occursOn(event, local.date);
-      });
-      if (due.length) {
-        const { data: already } = await admin.from('reminder_sends').select('event_id').eq('user_id', row.user_id).eq('day', local.date).in('event_id', due.map((item: { event_id: string }) => item.event_id));
+      // Yesterday too: 11:58 pm is still due just after midnight.
+      for (const [day, past] of [[local.date, 0], [dayBefore(local.date), 1440]] as [string, number][]) {
+        const due = (calendar || []).filter((item: { data: CalendarEvent }) => {
+          const event = item.data || {};
+          const time = timeOf(event);
+          if (!event.reminder || time === null) return false;
+          const [h, m] = (time || '09:00').split(':').map(Number);
+          const late = local.minutes + past - (h * 60 + m);
+          return late >= 0 && late <= EVENT_WINDOW_MINUTES && occursOn(event, day);
+        });
+        if (!due.length) continue;
+        const { data: already } = await admin.from('reminder_sends').select('event_id').eq('user_id', row.user_id).eq('day', day).in('event_id', due.map((item: { event_id: string }) => item.event_id));
         const sentIds = new Set((already || []).map((item: { event_id: string }) => item.event_id));
-        due.filter((item: { event_id: string }) => !sentIds.has(item.event_id)).forEach((item: { event_id: string; title: string; data: CalendarEvent }) => eventJobs.push({ user_id: row.user_id, event_id: item.event_id, title: item.title, data: item.data, local_date: local.date }));
+        due.filter((item: { event_id: string }) => !sentIds.has(item.event_id)).forEach((item: { event_id: string; title: string; data: CalendarEvent }) => eventJobs.push({ user_id: row.user_id, event_id: item.event_id, title: item.title, data: item.data, local_date: day }));
       }
     }
     // 'none': this device only wants calendar reminders, not the daily nudge.

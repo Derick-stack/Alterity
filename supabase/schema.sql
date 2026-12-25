@@ -245,8 +245,9 @@ revoke all on public.reminder_sends from anon, authenticated;
 -- few people with something due (not every subscription). Server only (service role).
 -- Calendar reminders: events with "Remind me" on, whose time today (in the person's own time zone) was
 -- within the last p_window_minutes, not already sent. Repeating events are returned when they started on
--- or before today; the function checks the repeat pattern. A reminder in the minutes just before
--- midnight that is checked after midnight is skipped.
+-- or before that day; the function checks the repeat pattern. Yesterday is looked at too, so 11:58 pm still
+-- goes out just after midnight. All-day events (no time) are due at 9 in the morning. Times are only read
+-- once they've been checked, so one person's broken event can't stop everyone else's reminders.
 create or replace function public.due_event_reminders(p_window_minutes integer default 30, p_now timestamptz default now())
 returns table (user_id uuid, event_id text, title text, data jsonb, local_date date)
 language sql stable security definer set search_path = public as $$
@@ -258,16 +259,21 @@ language sql stable security definer set search_path = public as $$
   ), clock as (
     select people.user_id, (p_now at time zone people.zone) as local from people
   )
-  select e.user_id, e.event_id, e.title, e.data, clock.local::date
+  select e.user_id, e.event_id, e.title, e.data, days.day
   from public.calendar_events e
   join clock on clock.user_id = e.user_id
-  where coalesce((e.data->>'reminder')::boolean, false)
-    and e.event_date <= clock.local::date
-    and (e.event_date = clock.local::date or coalesce(e.recurrence->>'frequency', 'none') <> 'none')
-    and (e.data->>'time') ~ '^[0-2][0-9]:[0-5][0-9]$'
-    and clock.local::time >= (e.data->>'time')::time
-    and clock.local::time - (e.data->>'time')::time <= make_interval(mins => greatest(1, least(p_window_minutes, 120)))
-    and not exists (select 1 from public.reminder_sends r where r.user_id = e.user_id and r.event_id = e.event_id and r.day = clock.local::date)
+  cross join lateral (values (clock.local::date), (clock.local::date - 1)) as days(day)
+  cross join lateral (select case
+    when e.data->>'time' ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' then days.day + (e.data->>'time')::time
+    when coalesce(e.data->>'time', '') = '' then days.day + time '09:00'
+  end as at) as due
+  where e.data->>'reminder' = 'true'
+    and e.event_date <= days.day
+    -- Monthly and yearly events only say so in the event itself (js/sync.js: serverRecurrence).
+    and (e.event_date = days.day or coalesce(e.recurrence->>'frequency', 'none') <> 'none' or coalesce(e.data->'recurrence'->>'frequency', 'none') <> 'none')
+    and clock.local >= due.at
+    and clock.local - due.at <= make_interval(mins => greatest(1, least(p_window_minutes, 120)))
+    and not exists (select 1 from public.reminder_sends r where r.user_id = e.user_id and r.event_id = e.event_id and r.day = days.day)
   limit 20000;
 $$;
 
@@ -282,9 +288,9 @@ language sql stable security definer set search_path = public as $$
   )
   select clock.id, clock.user_id, clock.endpoint, clock.p256dh, clock.auth, clock.areas, clock.local::date
   from clock
-  where clock.reminder_time ~ '^[0-2][0-9]:[0-5][0-9]$'
-    and clock.local::time >= clock.reminder_time::time
-    and clock.local::time - clock.reminder_time::time <= make_interval(mins => greatest(1, least(p_window_minutes, 120)))
+  cross join lateral (select case when clock.reminder_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' then clock.reminder_time::time end as at) as due
+  where clock.local::time >= due.at
+    and clock.local::time - due.at <= make_interval(mins => greatest(1, least(p_window_minutes, 120)))
     and (clock.last_sent_date is null or clock.last_sent_date <> clock.local::date)
   limit 20000;
 $$;

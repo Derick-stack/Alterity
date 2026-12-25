@@ -9,13 +9,13 @@ const ok = (l, c, e = '') => console.log(`${c ? 'PASS' : 'FAIL'} ${l}${e ? ' —
   await p.goto('http://localhost:8765/index.html'); await p.waitForTimeout(900);
   
   const t1 = await p.evaluate(() => document.querySelector('dialog[open]').innerText);
-  ok('Wizard: welcome explains app', /Welcome to Alterity/.test(t1) && /Step 1 of 3/i.test(t1));
+  ok('Wizard: the first step explains the app', /one small thing/.test(t1) && /Step 1 of 3/i.test(t1));
   const box = await p.$eval('dialog[open] button[type=submit]', e => { const r = e.getBoundingClientRect(); return r.bottom <= innerHeight; });
   ok('Wizard: main button visible without scrolling', box);
-  await p.check('input[value="fitness"]'); await p.check('input[value="focus"]');
+  for (const area of ['fitness', 'focus', 'habits']) await p.check(`input[value="${area}"]`);
   await p.click('dialog[open] button[type=submit]'); await p.waitForTimeout(300);
   const picked = await p.$$eval('input[name="wizard-habit"]:checked', els => els.map(e => e.value));
-  ok('Wizard: habits pre-picked from priorities', picked.join() === 'workout,focus,walk', picked.join());
+  ok('Wizard: habits pre-picked from your three', picked.join() === 'workout,water,focus', picked.join());
   
   await p.click('dialog[open] button[type=submit]'); await p.waitForTimeout(300);
   ok('Wizard: step 3 merges training and reminder', /Step 3 of 3/i.test(await p.textContent('dialog[open]')) && !!(await p.$('#wizard-reminders')) && !!(await p.$('#wizard-equipment')));
@@ -24,8 +24,8 @@ const ok = (l, c, e = '') => console.log(`${c ? 'PASS' : 'FAIL'} ${l}${e ? ' —
   await p.click('dialog[open] button[type=submit]'); await p.waitForTimeout(700);
   ok('Wizard: finishes', !(await p.$('dialog[open]')));
   const st = await p.evaluate(() => JSON.parse(localStorage.getItem('lassitude')));
-  ok('Setup: chosen habits saved', st.habitDefinitions.map(h => h.id).join() === 'workout,focus,walk', st.habitDefinitions.map(h => h.id).join());
-  ok('Home: Day 1 line instead of zeros', await p.isVisible('#first-day') && !(await p.isVisible('.home-habits .stats')));
+  ok('Setup: chosen habits saved', st.habitDefinitions.map(h => h.id).join() === 'workout,water,focus', st.habitDefinitions.map(h => h.id).join());
+  ok('Home: Day 1 line instead of zeros', await p.isVisible('#first-day') && !(await p.locator('main [data-stat]').count()));
   ok('Home: greeting is time-of-day', /^Good (morning|afternoon|evening)$/.test(await p.textContent('#greet')), await p.textContent('#greet'));
   const order = await p.$$eval('.grid > section h2', els => els.slice(0, 3).map(e => e.textContent));
   ok('Home: Meridian then devotional then workout', order.join('|') === 'Meridian coach|Today’s devotional|Workout idea', order.join('|'));
@@ -33,7 +33,7 @@ const ok = (l, c, e = '') => console.log(`${c ? 'PASS' : 'FAIL'} ${l}${e ? ' —
   // The Ask Meridian box sits above it now; its heading and first item must still show on the first screen.
   ok('Home: Today card in first screen', qTop + 120 < await p.evaluate(() => innerHeight), qTop);
   await p.click('.quick-habit >> nth=0'); await p.waitForTimeout(250);
-  ok('Home: stats appear after first check-off, first-week path stays', await p.isVisible('.home-habits .stats') && /Next milestone/.test(await p.textContent('#first-day')));
+  ok('Home: first-week path stays after the first check-off, still without a scoreboard', /First week: \d of 6/.test(await p.textContent('#first-day')) && !(await p.locator('main [data-stat]').count()));
   
   await ctx.close();
   // B: just look around
@@ -44,6 +44,7 @@ const ok = (l, c, e = '') => console.log(`${c ? 'PASS' : 'FAIL'} ${l}${e ? ' —
   ok('Skip: friendly message', /four starter habits/.test(await p.textContent('#toast-region')));
   // C: deselect all habits blocks with help
   await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(800);
+  for (const area of ['faith', 'fitness', 'focus']) await p.check(`input[value="${area}"]`);
   await p.click('dialog[open] button[type=submit]'); await p.waitForTimeout(200);
   for (const el of await p.$$('input[name="wizard-habit"]:checked')) await el.uncheck();
   await p.click('dialog[open] button[type=submit]'); await p.waitForTimeout(200);

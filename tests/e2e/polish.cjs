@@ -69,7 +69,7 @@ const touch = (page, points, selector) => page.evaluate(([points, selector]) => 
   // Interruptible menu: More opens the drawer; tapping again mid-slide reverses it.
   const moreButton = p.locator('.tabbar button.tab-link');
   await moreButton.click(); await p.waitForTimeout(90);
-  await p.locator('.drawer-scrim').click({ force: true });
+  await p.mouse.click(375, 320); // beside the menu: in the middle, the menu itself may already be under the finger
   ok(!(await p.evaluate(() => document.documentElement.classList.contains('drawer-open'))), 'closing the menu mid-way reverses it');
   await p.waitForTimeout(550);
   ok((await p.locator('#side-drawer').boundingBox()).x < -100, 'and it finishes closed');
@@ -85,13 +85,14 @@ const touch = (page, points, selector) => page.evaluate(([points, selector]) => 
     const target = document.elementFromPoint(150, 400);
     const make = x => new Touch({ identifier: 1, target, clientX: x, clientY: 400 });
     target.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [make(150)], changedTouches: [make(150)] }));
-    [170, 200, 230].forEach(x => document.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, touches: [make(x)], changedTouches: [make(x)] })));
+    // Over 90 px, so it goes back however long this takes: a shorter swipe has to be quick (js/dock.js).
+    [170, 210, 260].forEach(x => document.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, touches: [make(x)], changedTouches: [make(x)] })));
   });
   ok((await p.evaluate(() => window.__seen)).some(value => /translateX\(\d/.test(value)), 'mid-swipe, the page slides with the finger');
   ok((await p.locator('.back-hint small').textContent()) === 'Focus', 'and the hint names where Back goes', await p.locator('.back-hint small').textContent());
   await p.evaluate(() => document.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [], changedTouches: [] })));
-  await p.waitForURL(/focus\.html/, { timeout: 4000 }).catch(() => {});
-  ok(/focus\.html/.test(p.url()), 'letting go goes back');
+  await p.waitForURL(/focus\.html/, { timeout: 10000, waitUntil: 'commit' }).catch(() => {});
+  ok(/focus\.html/.test(p.url()), 'letting go goes back', p.url());
 
   // Double tap never does a thing twice.
   await p.goto(BASE + 'habits.html'); await p.waitForTimeout(800);

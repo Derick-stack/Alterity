@@ -13,7 +13,7 @@ const file = (name, body) => { const path = join(dir, name); writeFileSync(path,
 const LESSON = { title: 'Stoichiometry', sheet: [{ label: 'Mole ratio', text: 'from the balanced equation' }], teach: [{ step: 'Balance first', why: 'ratios need it' }], example: { problem: '2H2 + O2', steps: [{ step: '2:1', why: 'coefficients' }], answer: '2 mol' } };
 const GRADE = { verdict: 'incorrect', checked_solution: 'x = 6', lines: [{ line: '2x = 12', ok: true, note: '' }, { line: 'x = 7', ok: false, note: '12 / 2 is 6' }], wrong_step: 'Dividing 12 by 2', why: 'arithmetic slip', similar: { question: 'Solve 3x + 1 = 10', hint: 'subtract first' } };
 const day = 864e5;
-const tomorrow = new Date(Date.now() + day + 3600e3).toISOString().slice(0, 10);
+const tomorrow = require('../filled-state.cjs').day(1);
 const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
 
 async function setup(browser, extra = {}, { clock = false, noon = false } = {}) {
@@ -118,7 +118,7 @@ const fold = async (page, id) => { await page.locator(`#${id} > summary`).click(
   ok(/1 due/.test(await page.locator('[data-review-missed]').innerText()) && /after 1, 3 and 7 days/.test(await page.locator('[data-review-when]').innerText()), 'missed questions show what’s due and the 1/3/7 schedule');
   ok(/Chem · \d+ min/.test(await page.locator('#today-plan .tool-sum').innerText()), 'today’s plan shows the class with a test tomorrow without opening it', await page.locator('#today-plan .tool-sum').innerText());
   await fold(page, 'today-plan');
-  ok(/1 day in a row/.test(await page.locator('[data-study-streak]').innerText()) && /Study level 1/.test(await page.locator('[data-study-streak]').innerText()), 'study streak and level');
+  ok(/Studied 1 of the last 7 days/.test(await page.locator('[data-study-week]').innerText()), 'how much you studied this week, in plain words', await page.locator('[data-study-week]').innerText());
   ok(/1 missed question/.test(await page.locator('#today-plan').innerText()), 'plan lists missed questions due');
   await fold(page, 'weak-topics');
   ok(/Moles/.test(await page.locator('#weak-topics').innerText()) && /missed 3×/.test(await page.locator('#weak-topics').innerText()), 'weak topics list what you miss');

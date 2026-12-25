@@ -63,6 +63,43 @@ out = await call();
 ok(out.status === 200 && out.body.mode === 'scan', 'without the SQL functions it falls back to scanning', JSON.stringify(out.body));
 ok(pushes.some(p => p.title === 'Late page' && p.endpoint === 'p1100'), 'and reaches people past the old 5,000 / first-page limit (device 1,101 of 1,200)');
 
+// All-day events (no time): 9 in the morning, and it says so.
+globalThis.pushes = [];
+tables = { push_subscriptions: devices().slice(0, 1), reminder_sends: [], daily_status: [] };
+globalThis.fakeDb = makeDb(tables, { due_event_reminders: () => ({ data: [{ user_id: U, event_id: 'trip', title: 'Trip', data: { title: 'Trip', date: today, time: '', reminder: true, recurrence: { frequency: 'none' } }, local_date: today }], error: null }), due_daily_nudges: () => ({ data: [], error: null }) });
+await call();
+ok(pushes[0]?.body === 'Today, all day', 'an all-day event says so, instead of a made-up time', pushes[0]?.body);
+globalThis.pushes = [];
+const RealDate = Date; const fixed = new RealDate('2026-12-27T14:03:00Z').getTime(); // 9:03 in New York
+globalThis.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : [fixed])); } static now() { return fixed; } };
+tables = { push_subscriptions: [{ ...devices()[0], timezone: 'America/New_York' }], reminder_sends: [], daily_status: [], calendar_events: [['trip', '2026-12-27', ''], ['odd', '2026-12-27', '29:00'], ['later', '2026-12-27', '11:00']].map(([id, date, time]) => ({ user_id: U, event_id: id, title: id, data: { title: id, date, time, reminder: true, recurrence: { frequency: 'none' } } })) };
+globalThis.fakeDb = makeDb(tables, {});
+await call();
+ok(pushes.map(p => p.title).join() === 'trip', 'also without the SQL functions', JSON.stringify(pushes));
+globalThis.pushes = [];
+globalThis.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : [new RealDate('2026-12-28T05:02:00Z').getTime()])); } static now() { return new RealDate('2026-12-28T05:02:00Z').getTime(); } };
+tables.calendar_events = [{ user_id: U, event_id: 'late', title: 'Late call', data: { title: 'Late call', date: '2026-12-27', time: '23:58', reminder: true, recurrence: { frequency: 'none' } } }];
+globalThis.fakeDb = makeDb(tables, {});
+await call(); await call();
+ok(pushes.length === 1 && pushes[0].tag === 'event-late-2026-12-27', 'and one just before midnight goes out once, just after it', JSON.stringify(pushes));
+globalThis.Date = RealDate;
+
+// The function has its own copy of "does this event fall on this day": it has to agree with the app's.
+const { occursOn: server } = await import(join(dir, 'fn.mjs')); const app = await import(new URL('../js/calendar-utils.js', import.meta.url));
+let checked = 0; const differ = [];
+for (const recurrence of [{ frequency: 'monthly', interval: 1 }, { frequency: 'monthly', interval: 2 }, { frequency: 'yearly', interval: 1 }, { frequency: 'none' }, { frequency: 'daily', interval: 1 }, { frequency: 'daily', interval: 3 }, { frequency: 'weekly', interval: 1, days: [] }, { frequency: 'weekly', interval: 1, days: ['MO', 'WE', 'SU'] }, { frequency: 'weekly', interval: 2, days: ['TU', 'SA'] }, { frequency: 'weekly', interval: 1, days: ['FR'], until: '2027-04-02' }]) for (const start of ['2027-01-03', '2027-02-26', '2027-03-10']) for (let day = 0; day < 120; day += 1) {
+  const date = new Date(2027, 0, 1 + day); const key = app.dateKey(date); const item = { date: start, recurrence, skip: ['2027-01-18', '2027-03-12', '2027-03-14'] }; checked += 1; // days taken out of a repeating event
+  if (server(item, key) !== app.occursOn(item, date)) differ.push(`${JSON.stringify(recurrence)} from ${start} on ${key}`);
+}
+ok(!differ.length, `the server and the app agree on ${checked} dates, also across daylight saving`, differ.slice(0, 3).join(' | '));
+
+// Every area the app offers has a name here.
+globalThis.pushes = [];
+tables = { push_subscriptions: [{ ...devices()[0], areas: 'faith,focus,habits' }], reminder_sends: [], daily_status: [{ user_id: U, day: today, done_areas: ['faith'] }] };
+globalThis.fakeDb = makeDb(tables, { due_event_reminders: () => ({ data: [], error: null }), due_daily_nudges: () => ({ data: tables.push_subscriptions.map(d => ({ ...d, local_date: today })), error: null }) });
+await call();
+ok(/2 left today: focus and habits/.test(pushes[0]?.body), 'Habits, when it’s one of your three, is named too', pushes[0]?.body);
+
 // Clear errors.
 env.VAPID_PRIVATE_KEY = 'short';
 out = await call();

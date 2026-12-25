@@ -1,14 +1,16 @@
-import { HIDEABLE, THEMES, clearData, exportData, getState, restoreData, update, validateBackup } from '../store.js';
+import { AREA_PAGES, DAILY_AREAS, HIDEABLE, THEMES, clearData, exportData, getDayKey, getState, pickThree, restoreData, update, validateBackup } from '../store.js';
 import { mayHaveSession, supabaseConfigured } from '../config.js';
 import { chatMessageCount, chatTranscript, clearChatHistory, replySpeed } from '../nadir.js';
-import { $, $$, applyTheme, confirmDialog, h, toast } from '../ui.js';
+import { $, $$, applyTheme, arriveAt, confirmDialog, h, toast } from '../ui.js';
 import { activeProfile, addProfile, deleteProfile, homeLayout, profiles, renameProfile, setPrivateMode, signedIn, switchProfile } from '../extras.js';
 import { playCue } from '../sounds.js';
 import { checkPin, lockEnabled, lockNow, removeLock, setLock } from '../app-lock.js';
 import { readableExport } from '../export-text.js';
 import { slideToConfirm } from '../interactions.js';
-import { TRACKS, trackOf } from '../daily-three.js';
+import { pickThreeOptions } from '../pick-three.js';
 import { disablePush, enablePush } from '../push.js';
+import { askToNotify, niceTime } from '../reminders.js';
+import { addToPhoneCalendar, dailyEvent } from '../phone-calendar.js';
 import { clearLog, readLog } from '../meridian-actions.js';
 
 const THEME_LABELS = { midnight: 'Midnight gold', emerald: 'Emerald', royal: 'Royal blue', ocean: 'Ocean', sunset: 'Warm sunset', rose: 'Rose', violet: 'Midnight violet' };
@@ -16,9 +18,10 @@ const THEME_SWATCH = { midnight: '#d9b25c', emerald: '#58d6a0', royal: '#6f97ff'
 const GOALS = [['faith', 'Faith'], ['fitness', 'Fitness'], ['focus', 'Focus'], ['habits', 'Habits']];
 const SECTION_LABELS = {
   faith: ['Faith', 'The Faith page, the devotional on Today, and faith in your Daily Three. Meridian won’t bring up faith unless you do.'],
+  workouts: ['Workouts', 'The Workouts page and the workout idea on Today.'],
   music: ['Music', 'Playlists under “More for today”.'], challenge: ['Daily challenge', 'The bonus challenge under “More for today”.'],
   motivation: ['Motivation quotes', 'The quote card under “More for today”.'], partners: ['Partners', 'The accountability card on Today.'], groups: ['Groups', 'The small-groups card on Today.'],
-  calendar: ['Calendar', 'The Calendar page in the menu.'], future: ['Future', 'The Future page (goals and vision) in the menu.']
+  calendar: ['Calendar', 'The Calendar page in the menu.'], future: ['Goals', 'The Goals page (goals, year plan and vision board) in the menu.']
 };
 const PANELS = ['profile', 'appearance', 'notifications', 'training', 'chat', 'data', 'account', 'legal'];
 
@@ -91,7 +94,16 @@ function setupTabs() {
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + keys[event.key] + tabs.length) % tabs.length;
     show(tabs[next].dataset.panel, true);
   });
-  show(location.hash.slice(1));
+  // settings.html#data opens a tab; settings.html#text-options opens the tab that has it and goes to it.
+  const go = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const target = PANELS.includes(id) ? null : document.getElementById(id);
+    const panel = target?.closest('.settings-panel');
+    show(panel ? panel.id.replace('panel-', '') : id);
+    if (panel) requestAnimationFrame(() => arriveAt(target));
+  };
+  window.addEventListener('hashchange', go);
+  go();
 }
 
 function setupProfile() {
@@ -99,14 +111,10 @@ function setupProfile() {
   name.value = getState().name;
   name.addEventListener('change', () => save(state => { state.name = name.value.trim().slice(0, 40); }, 'Display name saved'));
 
-  const tracks = $('#track-options');
-  const currentTrack = trackOf(getState().dailyPicks).id;
-  tracks.replaceChildren(...TRACKS.map(track => {
-    const input = h('input', { type: 'radio', name: 'daily-track', value: track.id, id: `track-${track.id}` });
-    input.checked = track.id === currentTrack;
-    input.addEventListener('change', () => save(state => { state.dailyPicks = [...track.picks]; }, 'Daily Three saved. The tab bar updates on your next page.'));
-    return h('label', { class: 'track-option', for: `track-${track.id}` }, input, h('span', {}, track.label));
-  }));
+  // Saved only when three are picked, so Today never asks for two things or four.
+  const showPages = () => $$('#section-options input').forEach(input => { input.checked = !getState().hiddenSections.includes(input.id.replace('section-', '')); });
+  const three = pickThreeOptions(getState().dailyPicks, picks => { pickThree(picks); showPages(); if (getState().reminders.push) void enablePush({ time: getState().reminders.time, areas: picks }); toast('Daily Three saved. The tab bar updates on your next page.', { duration: 1800 }); });
+  $('#track-options').replaceChildren(three.choices, three.status);
 
   const rest = $('#rest-day');
   rest.value = String(getState().restDay);
@@ -118,10 +126,12 @@ function setupProfile() {
     input.checked = !getState().hiddenSections.includes(id);
     input.addEventListener('change', () => save(state => {
       state.hiddenSections = input.checked ? state.hiddenSections.filter(item => item !== id) : [...state.hiddenSections, id];
-      // Hiding Faith also swaps it out of the Daily Three (and so out of the bottom bar).
-      if (id === 'faith' && !input.checked && state.dailyPicks.includes('faith')) {
-        const spare = ['study', 'focus', 'fitness'].find(area => !state.dailyPicks.includes(area));
-        state.dailyPicks = state.dailyPicks.map(area => area === 'faith' ? spare : area);
+      // Hiding a page also swaps its area out of the Daily Three (and so out of the bottom bar).
+      const gone = Object.keys(AREA_PAGES).find(area => AREA_PAGES[area] === id);
+      if (gone && !input.checked && state.dailyPicks.includes(gone)) {
+        const spare = ['study', 'focus', 'habits', ...DAILY_AREAS].find(area => !state.dailyPicks.includes(area) && !state.hiddenSections.includes(AREA_PAGES[area]));
+        state.dailyPicks = state.dailyPicks.map(area => (area === gone ? spare : area));
+        three.set(state.dailyPicks);
       }
     }, `${label} ${input.checked ? 'shown' : 'hidden'}`));
     return h('div', { class: 'setting-row' }, h('div', { class: 'setting-text' }, h('label', { for: `section-${id}` }, label), h('p', {}, detail)), input);
@@ -149,7 +159,7 @@ function setupProfile() {
   equipment.addEventListener('change', () => save(state => { state.workoutPrefs.equipment = equipment.value; }, 'Equipment saved'));
   const unit = $('#weight-unit');
   unit.value = getState().workoutPrefs.unit;
-  unit.addEventListener('change', () => save(state => { state.workoutPrefs.unit = unit.value; }, unit.value === 'lb' ? 'Weights shown in pounds' : 'Weights shown in kilograms'));
+  unit.addEventListener('change', () => save(state => { state.workoutPrefs.unit = unit.value; state.workoutPrefs.unitSet = true; }, unit.value === 'lb' ? 'Weights in pounds, distance in miles' : 'Weights in kilograms, distance in kilometers'));
   const warmUp = $('#workout-warmup');
   warmUp.checked = getState().workoutPrefs.warmUp;
   warmUp.addEventListener('change', () => save(state => { state.workoutPrefs.warmUp = warmUp.checked; }, warmUp.checked ? 'Warm-up reminder on' : 'Warm-up reminder off'));
@@ -197,34 +207,22 @@ function setupNotifications() {
   timeInput.value = getState().reminders.time || '18:00';
   $('#reminderForm').addEventListener('submit', async event => {
     event.preventDefault();
-    const requested = enabledInput.checked;
-    let enabled = requested;
-    if (enabled) {
-      if (!('Notification' in window)) enabled = false;
-      else {
-        let permission = Notification.permission;
-        if (permission === 'default') {
-          try { permission = await Notification.requestPermission(); } catch { permission = 'denied'; }
-        }
-        enabled = permission === 'granted';
-      }
-    }
+    const enabled = enabledInput.checked;
     const time = timeInput.value || '18:00';
-    // Push reaches you with the app closed; without it the reminder only fires while a tab is open.
+    const allowed = enabled && await askToNotify();
+    // Push reaches you with the app closed; without it the reminder shows while Alterity is open, or when you open it.
     // Turning the daily reminder off keeps push for calendar reminders, if any are set.
-    const eventReminders = (getState().calendarEvents || []).some(item => item.reminder);
-    const push = enabled ? await enablePush({ time, areas: getState().dailyPicks })
-      : eventReminders ? (await enablePush({ time, areas: [], daily: false }), 'off') : (await disablePush(), 'off');
+    const eventReminders = getState().calendarEvents.some(item => item.reminder);
+    const push = allowed ? await enablePush({ time, areas: getState().dailyPicks })
+      : (void (!enabled && eventReminders ? enablePush({ time, areas: [], daily: false }) : disablePush()), 'off'); // no need to wait for these
     update(state => { state.reminders = { ...state.reminders, enabled, time, push: push === 'on' }; });
-    enabledInput.checked = enabled;
-    const message = !enabled
-      ? (requested ? 'Notifications are blocked or unavailable in this browser. Allow them in your browser’s site settings, then try again.' : 'Reminder turned off.')
-      : push === 'on' ? `Reminder set for ${time}. It arrives even when Alterity is closed.`
-        : push === 'signed-out' ? `Reminder set for ${time}, but only while Alterity is open in a tab. Sign in to get it with the app closed.`
-          : `Reminder set for ${time}. This browser can only show it while Alterity is open in a tab.`;
+    const message = !enabled ? 'Reminder turned off.'
+      : push === 'on' ? `Reminder set for ${niceTime(time)}. It arrives even when Alterity is closed.`
+        : `Reminder set for ${niceTime(time)}. It shows while Alterity is open, or when you next open it.${allowed ? '' : ' Notifications are off here, so it shows as a message.'}`;
     $('#reminder-status').textContent = message;
     toast(message);
   });
+  $('#reminder-phone').addEventListener('click', () => addToPhoneCalendar(dailyEvent(timeInput.value || '18:00')));
 }
 
 function setupTraining() {
@@ -263,7 +261,7 @@ function setupChat() {
   };
   renderCount();
   $('#chat-export').addEventListener('click', () => {
-    download(`meridian-chat-${new Date().toISOString().slice(0, 10)}.txt`, chatTranscript(), 'text/plain');
+    download(`meridian-chat-${getDayKey()}.txt`, chatTranscript(), 'text/plain');
     toast('Transcript downloaded');
   });
   $('#chat-clear').addEventListener('click', async () => {
@@ -353,7 +351,7 @@ function setupData() {
     if (outcome === 'accepted') { installRow.hidden = true; toast('Installed. Open Alterity from your home screen.'); }
   });
   $('#export').addEventListener('click', () => {
-    download(`alterity-backup-${new Date().toISOString().slice(0, 10)}.json`, exportData(), 'application/json');
+    download(`alterity-backup-${getDayKey()}.json`, exportData(), 'application/json');
     localStorage.setItem('lassitude-backup-at', String(Date.now()));
     toast('Backup downloaded');
   });
@@ -585,7 +583,7 @@ function setupExtras() {
     });
   }
   $('#export-readable')?.addEventListener('click', () => {
-    download(`alterity-notes-and-progress-${new Date().toISOString().slice(0, 10)}.md`, readableExport(getState(), { reflections: $('#export-reflections').checked }), 'text/markdown');
+    download(`alterity-notes-and-progress-${getDayKey()}.md`, readableExport(getState(), { reflections: $('#export-reflections').checked }), 'text/markdown');
     toast('Exported');
   });
 }

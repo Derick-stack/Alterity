@@ -2,7 +2,7 @@ import { getState } from './store.js';
 import { MILESTONES, habitChain, habitHistory } from './habit-utils.js';
 import { toast } from './ui.js';
 
-// Call after a habit is marked done for today. Celebrates milestone chains and first-time wins.
+// Call after a habit is marked done for today. Celebrates a run of days and first-time wins.
 export function celebrate(habitId) {
   const state = getState();
   const habit = state.habitDefinitions.find(item => item.id === habitId);
@@ -10,11 +10,11 @@ export function celebrate(habitId) {
   const chain = habitChain(habit, state.habitLogs);
   const { total, best } = habitHistory(habit, state.habitLogs);
   if (MILESTONES.includes(chain)) {
-    toast(`🎉 ${chain}-day chain on “${habit.title}”! ${chain >= best ? 'Your best yet.' : 'Keep it going.'}`, { success: true, duration: 6000 });
+    toast(`🎉 “${habit.title}” ${chain} ${habit.schedule?.type === 'weekly' ? 'weeks' : 'times'} in a row! ${chain >= best ? 'Your best yet.' : 'Nice work.'}`, { success: true, duration: 6000 });
     return true;
   }
   if (total === 1) {
-    toast(`First check-off for “${habit.title}”. That’s how every streak starts.`, { success: true, duration: 5000 });
+    toast(`First check-off for “${habit.title}”. Nice start.`, { success: true, duration: 5000 });
     return true;
   }
   return false;

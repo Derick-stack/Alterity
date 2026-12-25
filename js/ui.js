@@ -1,7 +1,6 @@
 import { getDayKey, getState, subscribe } from './store.js';
 import { initMesh } from './mesh.js';
 import { initPageTransitions, initReveal, initScenes } from './motion.js';
-import { startReminders } from './reminders.js';
 import { brandContents } from './brand.js';
 import { mountDock } from './dock.js';
 import { initInteractions, revealTheme } from './interactions.js';
@@ -44,6 +43,7 @@ const iconPaths = {
   focus: 'M12 8v4l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   progress: 'M4 19V5m0 14h17M8 15l3-4 3 2 5-7',
   future: 'M12 3v18m-9-9h18M5.6 5.6l12.8 12.8m0-12.8L5.6 18.4',
+  journal: 'M7 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 0v18M12 8h4m-4 4h4',
   settings: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0-5v2m0 14v2m9-9h-2M5 12H3m15.36-6.36-1.42 1.42M7.06 16.94l-1.42 1.42m12.72 0-1.42-1.42M7.06 7.06 5.64 5.64',
   calendar: 'M8 3v4m8-4v4M4 9h16M5 5h14a1 1 0 0 1 1 1v13H4V6a1 1 0 0 1 1-1Zm2 8h3m2 0h3m-8 4h3',
   workouts: 'M6 8v8m12-8v8M3 10v4m18-4v4M6 12h12M6 6v12m12-12v12',
@@ -74,33 +74,6 @@ export function icon(name) {
   return svg;
 }
 
-/** Days with at least one habit done: a number that only ever grows. */
-export function activeDayCount(state = getState()) {
-  const completed = key => Object.values(state.habits[key] || {}).some(Boolean);
-  return new Set([
-    ...Object.keys(state.habits).filter(completed),
-    ...Object.keys(state.habitLogs).filter(key => Object.values(state.habitLogs[key] || {}).some(entry => entry?.status === 'yes'))
-  ]).size;
-}
-
-function renderStats() {
-  const state = getState();
-  const level = Math.floor(state.xp / 100) + 1;
-  let streak = 0;
-  const date = new Date();
-  const completed = key => Object.values(state.habits[key] || {}).some(Boolean);
-  if (!completed(getDayKey(date))) date.setDate(date.getDate() - 1);
-  while (completed(getDayKey(date))) {
-    streak += 1;
-    date.setDate(date.getDate() - 1);
-  }
-  const active = activeDayCount(state);
-  $$('[data-stat]').forEach(element => {
-    const key = element.dataset.stat;
-    element.textContent = key === 'xp' ? String(state.xp) : key === 'level' ? String(level) : key === 'active' ? String(active) : String(streak);
-  });
-}
-
 // Fold-away sections. <details data-fold="key"> and <section data-fold="key"> remember open/closed per key.
 // Sections get a Hide/Show button in their heading; links to anything inside a folded section unfold it.
 const FOLD_KEY = 'alterity-folds';
@@ -115,6 +88,17 @@ export function unfold(element) {
   element?.closest?.('section[data-folded]')?.unfold?.();
   const details = element?.closest?.('details');
   if (details && !details.open) details.open = true;
+}
+
+/** Goes to one part of a page and marks it for a moment, so a link to a single setting or tool is easy to spot. */
+export function arriveAt(element) {
+  if (!element) return;
+  unfold(element);
+  if (element.matches('details')) element.open = true;
+  const box = element.closest('.setting-row') || element;
+  box.scrollIntoView({ behavior: 'instant', block: box.offsetHeight > innerHeight * 0.6 ? 'start' : 'center' });
+  box.classList.add('arrived');
+  window.setTimeout(() => box.classList.remove('arrived'), 2000);
 }
 
 export function initFolds(root = document) {
@@ -175,7 +159,7 @@ export function mountShell() {
     ['habits.html', 'Habits', 'habits'], ['faith.html', 'Faith', 'faith'], ['calendar.html', 'Calendar', 'calendar']
   ];
   const secondaryItems = [
-    ['progress.html', 'Progress', 'progress'], ['future.html', 'Future', 'future'],
+    ['journal.html', 'Journal', 'journal'], ['progress.html', 'Progress', 'progress'], ['future.html', 'Goals', 'future'],
     ['start.html', 'Start here', 'start'], ['settings.html', 'Settings', 'settings']
   ];
   const current = location.pathname.split('/').pop() || 'index.html';
@@ -228,7 +212,7 @@ export function mountShell() {
     document.addEventListener('keydown', event => { if (event.key === 'Escape' && nav.dataset.open === 'true') { setOpen(false); more.focus(); } });
     document.addEventListener('click', event => { if (nav.dataset.open === 'true' && !nav.contains(event.target) && !more.contains(event.target) && !menu.contains(event.target)) setOpen(false); });
     // The bottom bar follows the person's Daily Three: Today, then one tab per area, then More.
-    const areaTabs = { faith: ['faith.html', 'Faith', 'faith'], fitness: ['workouts.html', 'Workouts', 'workouts'], focus: ['focus.html', 'Focus', 'focus'], study: ['focus.html#study', 'Study', 'study'] };
+    const areaTabs = { faith: ['faith.html', 'Faith', 'faith'], fitness: ['workouts.html', 'Workouts', 'workouts'], focus: ['focus.html', 'Focus', 'focus'], study: ['focus.html#study', 'Study', 'study'], habits: ['habits.html', 'Habits', 'habits'] };
     const tabs = [['index.html', 'Today', 'home'], ...getState().dailyPicks.map(area => areaTabs[area])];
     const tabLinks = tabs.map(([url, label, symbol]) => h('a', { class: 'tab-link', href: url }, icon(symbol), h('span', {}, label)));
     const markTabs = () => {
@@ -257,9 +241,6 @@ export function mountShell() {
   initPageTransitions();
   requestAnimationFrame(initReveal);
   initScenes();
-  startReminders(message => toast(message, { duration: 8000 }));
-  renderStats();
-  subscribe(renderStats);
 }
 
 /** Grey placeholder rows that shimmer while something loads, shaped like the content that is coming. */

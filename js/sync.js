@@ -143,7 +143,8 @@ export async function refreshFromCloud(userId, client, toast, { resumed = false 
       lastSyncSignature = signature;
       update(state => { state.accountSync = { ...state.accountSync, lastSyncedAt: new Date().toISOString(), snapshotHash: signature, syncedKeys: rowKeys(userId, snapshot) }; });
     }
-    const before = syncSignature(getState());
+    const start = getState();
+    const before = syncSignature(start);
     const downloaded = await downloadState(client);
     if (!downloaded.ok) { setStatus('error', downloaded.message); return downloaded; }
     if (!downloaded.data) { setStatus('ok'); return downloaded; }
@@ -151,7 +152,8 @@ export async function refreshFromCloud(userId, client, toast, { resumed = false 
     if (syncSignature(getState()) !== before) { queueSync(userId, client, toast); return { ok: false, reason: 'changed' }; }
     mergeCloudState(downloaded.data, userId);
     lastSyncSignature = syncSignature(getState());
-    const changed = lastSyncSignature !== before;
+    // Compared as saved rows: the database hands fields back in its own order, which isn't a change.
+    const changed = !same(buildRows(userId, start), buildRows(userId, getState()));
     if (changed) showRemoteChanges(toast, resumed);
     setStatus('ok');
     return { ok: true, changed };
@@ -218,6 +220,23 @@ async function upsertRows(client, table, rows, conflict) {
   return client.from(table).upsert(rows, { onConflict: conflict });
 }
 
+// The database keeps no order, so every list row carries its place in the list. In lists that grow at the front
+// (newest first) places count from the back, so adding one doesn't move, and re-send, all the others.
+const placed = (item, index) => ({ ...item, listPlace: index });
+const placedNewest = (item, index, list) => ({ ...item, listPlace: list.length - 1 - index });
+const madeAt = item => Number(item.finishedAt || item.at || item.createdAt || item.updatedAt) || Date.parse(`${item.date || item.d}T12:00:00`) || 0;
+/** Rows back in the order the app had them. Rows saved before they carried a place are the older ones, by date. */
+function inOrder(rows, newestFirst = false) {
+  const place = item => (Number.isInteger(item.listPlace) ? item.listPlace : -1);
+  const items = rows.map(row => row.data).sort((a, b) => place(a) - place(b) || madeAt(a) - madeAt(b));
+  if (newestFirst) items.reverse();
+  return items.map(({ listPlace, ...item }) => item);
+}
+
+// The reminder server finds repeating events by this column. Its first version takes every kind of repeat for weekly, so
+// monthly and yearly ones say they don't repeat here; the event itself (`data`) has the real one, which is what's read back.
+const serverRecurrence = recurrence => (['monthly', 'yearly'].includes(recurrence?.frequency) ? { ...recurrence, frequency: 'none', shown: recurrence.frequency } : recurrence);
+
 function buildRows(userId, state) {
   const base = { user_id: userId };
   return {
@@ -225,24 +244,24 @@ function buildRows(userId, state) {
     settings: [{ ...base, data: { name: state.name, xp: state.xp, theme: state.theme, light: state.light, appPrefs: state.appPrefs, reminders: state.reminders, focusPrefs: state.focusPrefs, workoutPrefs: state.workoutPrefs, workoutExperience: state.workoutExperience, workoutDays: state.workoutDays, profileGoals: state.profileGoals, starterHabits: state.starterHabits, onboarding: state.onboarding, firstWeek: state.firstWeek, habitXP: state.habitXP, focusXP: state.focusXP, habitFreezeWeeks: state.habitFreezeWeeks, habits: state.habits, custom: state.custom, devotionalRead: state.devotionalRead, chal: state.chal, plant: state.plant, workoutLogs: state.workoutLogs, miles: state.miles, vision: state.vision, faithPlan: state.faithPlan, worshipSeries: state.worshipSeries, studyNotes: state.studyNotes, studyNotebooks: state.studyNotebooks, studyCards: state.studyCards, studyExams: state.studyExams, dailyPicks: state.dailyPicks, dailyChecks: state.dailyChecks, studyDays: state.studyDays, dailyDone: state.dailyDone, biblePlan: state.biblePlan, restDay: state.restDay, hiddenSections: state.hiddenSections, studyTests: state.studyTests, studyMissed: state.studyMissed, studyGrades: state.studyGrades, floorLogs: state.floorLogs, studyWeights: state.studyWeights, studyPrefs: state.studyPrefs, studyMemory: state.studyMemory, glossary: state.glossary, meridianCorrections: state.meridianCorrections, cardioLogs: state.cardioLogs, musicPlaylists: state.musicPlaylists, musicPrefs: state.musicPrefs, futureLetters: state.futureLetters, tomorrowPlan: state.tomorrowPlan, buildProfile: state.buildProfile } }],
     habits: state.habitDefinitions.map(habit => ({ ...base, habit_id: habit.id, title: habit.title, schedule: habit.schedule, archived: habit.archived, sort_order: habit.order })),
     habit_logs: Object.entries(state.habitLogs).flatMap(([date, logs]) => Object.entries(logs).map(([habitId, log]) => ({ ...base, habit_id: habitId, log_date: date, status: log.status, note: log.note || '', frozen: Boolean(log.freeze), updated_at: toTimestamp(log.updatedAt) }))),
-    workouts: state.workoutRoutines.map(routine => ({ ...base, routine_id: routine.id, title: routine.title, schedule_days: routine.days, data: routine })),
-    workout_sessions: state.workoutSessions.map(session => ({ ...base, session_id: session.id, session_date: session.date, data: session })),
-    workout_posts: state.workoutPosts.map(post => ({ ...base, post_id: post.id, post_date: post.date, data: post })),
-    calendar_events: state.calendarEvents.map(event => ({ ...base, event_id: event.id, event_date: event.date, title: event.title, event_type: event.type, event_time: event.time, recurrence: event.recurrence, data: event })),
-    goals: state.goals.map((goal, index) => ({ ...base, entry_id: goal.id || `goal-${index}-${goal.title || goal.t}`, title: goal.title || goal.t, due_date: goal.dueDate || null, data: goal })),
-    journal_entries: state.journal.map((entry, index) => ({ ...base, entry_id: entry.id || `journal-${entry.date}-${index}`, entry_date: entry.date || entry.d, kind: entry.type || 'reflection', data: entry })),
-    prayer_entries: state.prayerEntries.map(entry => ({ ...base, entry_id: entry.id, entry_date: entry.date, data: entry })),
-    prayer_requests: state.prayerRequests.map(entry => ({ ...base, entry_id: entry.id, entry_date: entry.date, data: entry })),
-    scripture_cards: state.scriptureCards.map(entry => ({ ...base, card_id: entry.id, reference: entry.reference, due_date: entry.dueDate, data: entry })),
-    gratitude_entries: state.gratitude.map(entry => ({ ...base, entry_id: entry.id, entry_date: entry.date, data: entry })),
-    focus_sessions: state.focusSessions.map(entry => ({ ...base, session_id: entry.id, session_date: entry.date, data: entry })),
-    focus_tasks: state.focusTasks.map(entry => ({ ...base, task_id: entry.id, title: entry.title, data: entry })),
-    focus_garden: state.gardenHistory.map((entry, index) => ({ ...base, entry_id: entry.sessionId || `garden-${index}`, entry_date: entry.date, outcome: entry.outcome, data: entry })),
+    workouts: state.workoutRoutines.map((routine, index) => ({ ...base, routine_id: routine.id, title: routine.title, schedule_days: routine.days, data: placed(routine, index) })),
+    workout_sessions: state.workoutSessions.map((session, index, list) => ({ ...base, session_id: session.id, session_date: session.date, data: placedNewest(session, index, list) })),
+    workout_posts: state.workoutPosts.map((post, index, list) => ({ ...base, post_id: post.id, post_date: post.date, data: placedNewest(post, index, list) })),
+    calendar_events: state.calendarEvents.map((event, index) => ({ ...base, event_id: event.id, event_date: event.date, title: event.title, event_type: event.type, event_time: event.time || '09:00', recurrence: serverRecurrence(event.recurrence), data: placed(event, index) })),
+    goals: state.goals.map((goal, index) => ({ ...base, entry_id: goal.id || `goal-${index}-${goal.title || goal.t}`, title: goal.title || goal.t, due_date: goal.dueDate || null, data: placed(goal, index) })),
+    journal_entries: state.journal.map((entry, index, list) => ({ ...base, entry_id: entry.id || `journal-${entry.date}-${index}`, entry_date: entry.date || entry.d, kind: entry.type || 'reflection', data: placedNewest(entry, index, list) })),
+    prayer_entries: state.prayerEntries.map((entry, index, list) => ({ ...base, entry_id: entry.id, entry_date: entry.date, data: placedNewest(entry, index, list) })),
+    prayer_requests: state.prayerRequests.map((entry, index, list) => ({ ...base, entry_id: entry.id, entry_date: entry.date, data: placedNewest(entry, index, list) })),
+    scripture_cards: state.scriptureCards.map((entry, index) => ({ ...base, card_id: entry.id, reference: entry.reference, due_date: entry.dueDate, data: placed(entry, index) })),
+    gratitude_entries: state.gratitude.map((entry, index, list) => ({ ...base, entry_id: entry.id, entry_date: entry.date, data: placedNewest(entry, index, list) })),
+    focus_sessions: state.focusSessions.map((entry, index, list) => ({ ...base, session_id: entry.id, session_date: entry.date, data: placedNewest(entry, index, list) })),
+    focus_tasks: state.focusTasks.map((entry, index) => ({ ...base, task_id: entry.id, title: entry.title, data: placed(entry, index) })),
+    focus_garden: state.gardenHistory.map((entry, index, list) => ({ ...base, entry_id: entry.sessionId || `garden-${index}`, entry_date: entry.date, outcome: entry.outcome, data: placedNewest(entry, index, list) })),
     water_logs: Object.entries(state.water).map(([date, amount]) => ({ ...base, log_date: date, amount })),
     prayer_time_logs: Object.entries(state.prayer).map(([date, minutes]) => ({ ...base, log_date: date, minutes })),
     future_items: [
-      ...state.miles.map((item, index) => ({ ...base, entry_id: item.id || `milestone-${index}-${item.title || item.t}`, kind: 'milestone', data: item })),
-      ...state.vision.map((item, index) => ({ ...base, entry_id: item.id || `vision-${index}-${item.title || item.t}`, kind: 'vision', data: item }))
+      ...state.miles.map((item, index) => ({ ...base, entry_id: item.id || `milestone-${index}-${item.title || item.t}`, kind: 'milestone', data: placed(item, index) })),
+      ...state.vision.map((item, index) => ({ ...base, entry_id: item.id || `vision-${index}-${item.title || item.t}`, kind: 'vision', data: placed(item, index) }))
     ]
   };
 }
@@ -428,15 +447,20 @@ function syncedBase(state) {
   try { return state.accountSync?.snapshotHash ? JSON.parse(state.accountSync.snapshotHash) : null; } catch { return null; }
 }
 
+/** The rows as this device last synced them, or null when that isn't known in full (then everything is sent). */
+function syncedRows(userId, base) {
+  try { return base ? buildRows(userId, base) : null; } catch { return null; }
+}
 async function uploadState(client, userId, state, prune = false) {
   syncing = true;
   try {
     const rows = buildRows(userId, state);
+    const base = prune ? syncedBase(state) : null;
+    const before = syncedRows(userId, base);
     if (prune) {
       const { data: cloudRows, error: readError } = await client.from('settings').select('data').eq('user_id', userId);
       if (readError) return { ok: false, message: readError.message };
       const cloud = cloudRows?.[0]?.data;
-      const base = syncedBase(state);
       const baseSettings = base ? buildRows(userId, { ...state, ...base }).settings[0].data : null;
       if (cloud && !same(cloud, baseSettings ?? {}) && !same(cloud, rows.settings[0].data)) {
         const merged = mergeSettings(baseSettings, rows.settings[0].data, cloud);
@@ -445,10 +469,9 @@ async function uploadState(client, userId, state, prune = false) {
         update(draft => { Object.keys(merged).forEach(key => { if (key in draft && key !== 'accountSync') draft[key] = merged[key]; }); });
       }
     }
-    // Only what changed since this device's last sync goes up (one habit tap is one row, not the whole
-    // account). Without a saved base (first sync on this device), everything goes up once.
-    const base = prune ? syncedBase(state) : null;
-    const before = base ? buildRows(userId, { ...state, ...base }) : null;
+    // Only what changed since this device's last sync goes up: one habit tap is one row, not the whole account, and
+    // a device that hasn't refreshed can't undo another's edits or bring back what it deleted. Without a saved
+    // base (first sync on this device), everything goes up once.
     for (const [table, data] of Object.entries(rows)) {
       const changed = before ? changedRows(table, data, before[table] || []) : data;
       const { error } = await upsertRows(client, table, changed, conflictKeys[table]);
@@ -472,10 +495,27 @@ async function uploadState(client, userId, state, prune = false) {
   }
 }
 
+const PAGE = 1000;
+// The database answers with at most 1,000 rows at a time (about 200 days of five habits), so long tables come in
+// pages, sorted by the table's own key so none is skipped or repeated.
+async function readTable(client, table) {
+  const columns = conflictKeys[table].split(',');
+  const found = new Map();
+  for (let from = 0; ; from += PAGE) {
+    let query = client.from(table).select('*');
+    columns.forEach(column => { query = query.order(column); });
+    const { data, error } = await query.range(from, from + PAGE - 1);
+    if (error) return { data: null, error };
+    const before = found.size;
+    (data || []).forEach(row => found.set(rowKey(columns, row), row));
+    if (!data || data.length < PAGE || found.size === before) return { data: [...found.values()], error: null };
+  }
+}
+
 async function downloadState(client) {
   const tables = Object.keys(conflictKeys);
   try {
-    const results = await Promise.all(tables.map(table => client.from(table).select('*')));
+    const results = await Promise.all(tables.map(table => readTable(client, table)));
     const failed = results.find(result => result.error);
     if (failed) return { ok: false, message: failed.error.message };
     const data = Object.fromEntries(tables.map((table, index) => [table, results[index].data || []]));
@@ -546,19 +586,19 @@ function mergeCloudState(cloud, userId) {
       tomorrowPlan: settings.tomorrowPlan ?? state.tomorrowPlan,
       buildProfile: settings.buildProfile ?? state.buildProfile
     });
-    state.workoutRoutines = cloud.workouts.map(row => row.data);
-    state.workoutSessions = cloud.workout_sessions.map(row => row.data);
-    state.workoutPosts = cloud.workout_posts.map(row => row.data);
-    state.calendarEvents = cloud.calendar_events.map(row => row.data);
-    state.goals = cloud.goals.map(row => row.data);
-    state.journal = cloud.journal_entries.map(row => row.data);
-    state.prayerEntries = cloud.prayer_entries.map(row => row.data);
-    state.prayerRequests = cloud.prayer_requests.map(row => row.data);
-    state.scriptureCards = cloud.scripture_cards.map(row => row.data);
-    state.gratitude = cloud.gratitude_entries.map(row => row.data);
-    state.focusSessions = cloud.focus_sessions.map(row => row.data);
-    state.focusTasks = cloud.focus_tasks.map(row => row.data);
-    state.gardenHistory = cloud.focus_garden.map(row => row.data);
+    state.workoutRoutines = inOrder(cloud.workouts);
+    state.workoutSessions = inOrder(cloud.workout_sessions, true);
+    state.workoutPosts = inOrder(cloud.workout_posts, true);
+    state.calendarEvents = inOrder(cloud.calendar_events);
+    state.goals = inOrder(cloud.goals);
+    state.journal = inOrder(cloud.journal_entries, true);
+    state.prayerEntries = inOrder(cloud.prayer_entries, true);
+    state.prayerRequests = inOrder(cloud.prayer_requests, true);
+    state.scriptureCards = inOrder(cloud.scripture_cards);
+    state.gratitude = inOrder(cloud.gratitude_entries, true);
+    state.focusSessions = inOrder(cloud.focus_sessions, true);
+    state.focusTasks = inOrder(cloud.focus_tasks);
+    state.gardenHistory = inOrder(cloud.focus_garden, true);
     state.habitDefinitions = cloud.habits.map(row => ({ id: row.habit_id, title: row.title, schedule: row.schedule, archived: row.archived, order: row.sort_order }));
     state.habitLogs = {};
     cloud.habit_logs.forEach(row => {
@@ -568,8 +608,8 @@ function mergeCloudState(cloud, userId) {
     state.water = Object.fromEntries(cloud.water_logs.map(row => [row.log_date, row.amount]));
     state.prayer = Object.fromEntries(cloud.prayer_time_logs.map(row => [row.log_date, row.minutes]));
     const future = cloud.future_items;
-    state.miles = future.filter(row => row.kind === 'milestone').map(row => row.data);
-    state.vision = future.filter(row => row.kind === 'vision').map(row => row.data);
+    state.miles = inOrder(future.filter(row => row.kind === 'milestone'));
+    state.vision = inOrder(future.filter(row => row.kind === 'vision'));
     state.accountSync = { migratedUserId: userId, lastSyncedAt: new Date().toISOString(), snapshotHash: '' };
   });
   update(state => { state.accountSync.snapshotHash = syncSignature(state); state.accountSync.syncedKeys = rowKeys(userId, state); });

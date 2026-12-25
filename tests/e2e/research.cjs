@@ -16,20 +16,22 @@ const key = off => { const d = new Date(); d.setDate(d.getDate() - off); return 
   const lastToast = () => p.evaluate(() => [...document.querySelectorAll('.toast')].map(t => t.textContent).pop() || '');
 
   await p.goto(B + 'index.html'); await p.waitForTimeout(700);
-  ok('Home: Days active counts every done day', (await p.textContent('[data-stat="active"]')) === '9', await p.textContent('[data-stat="active"]'));
   ok('Home: comeback line after a missed day', await p.isVisible('#comeback'));
   await p.click('.quick-habit[data-habit="focus"]'); await p.waitForTimeout(250);
   ok('Home: first check-off is celebrated', /First check-off/.test(await lastToast()), await lastToast());
   ok('Home: comeback line hides once something is done', !(await p.isVisible('#comeback')));
 
+  await p.goto(B + 'progress.html'); await p.waitForTimeout(600);
+  ok('Progress: active days counts every done day', (await p.textContent('[data-stat="active"]')) === '10', await p.textContent('[data-stat="active"]'));
+
   await p.goto(B + 'habits.html'); await p.waitForTimeout(600);
   const scripture = p.locator('.habit-item', { hasText: 'Read scripture' });
   const label = await scripture.locator('.field-note').first().textContent();
-  ok('Habits: missed habit shows best and total, not zero', /Fresh start · best 8 · 8 done/.test(label), label);
+  ok('Habits: a missed habit still shows what was done, not zero', /4 of the last 6 days · 8 done in all/.test(label), label);
   const water = p.locator('.habit-item', { hasText: 'Drink 8 glasses' });
   await p.click('[data-log-day="1"]'); await p.waitForTimeout(150);
   await water.locator('button:has-text("Yes")').click(); await p.waitForTimeout(250);
-  ok('Habits: 3-day milestone celebrated', /3-day chain/.test(await lastToast()), await lastToast());
+  ok('Habits: 3 in a row is celebrated', /3 times in a row/.test(await lastToast()), await lastToast());
   await p.click('[data-log-day="0"]'); await p.waitForTimeout(150);
   await p.locator(".habit-item", { hasText: "Read scripture" }).locator(".habit-status", { hasText: "No" }).click(); await p.waitForTimeout(200);
   ok('Habits: No is gentle and keeps the record', /8 done days still count/.test(await lastToast()), await lastToast());

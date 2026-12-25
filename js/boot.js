@@ -7,12 +7,15 @@ if (window.top !== window.self) {
 import { mountLock } from './app-lock.js';
 import { mountShell } from './ui.js';
 import { initHelp } from './pages/help.js';
-import { showOnboardingIfNeeded, startReminderScheduler } from './pages/onboarding.js';
+import { showOnboardingIfNeeded } from './pages/onboarding.js';
+import { startReminders } from './reminders.js';
 import { initAuthHeader } from './auth-ui.js';
+import { mountRunPill } from './run-pill.js';
 
 captureErrors();
 mountLock();
 mountShell();
+if (!['loginPage', 'accountPage'].includes(document.body.dataset.page)) mountRunPill();
 void import('./extras.js').then(module => module.mountExtras());
 initHelp();
 void initAuthHeader();
@@ -24,6 +27,7 @@ const pages = {
   workoutsPage: ['workouts', 'initWorkouts'],
   habitsPage: ['habits', 'initHabits'],
   faithPage: ['faith', 'initFaith'],
+  journalPage: ['journal', 'initJournal'],
   progressPage: ['progress', 'initProgress'],
   futurePage: ['future', 'initFuture'],
   startPage: ['start', 'initStart'],
@@ -35,7 +39,7 @@ const page = document.body.dataset.page;
 const entry = pages[page];
 void (entry ? import(`./pages/${entry[0]}.js`).then(module => module[entry[1]]()) : Promise.resolve()).then(() => {
   if (page && !['loginPage', 'accountPage'].includes(page)) {
-    startReminderScheduler();
+    startReminders();
     // The welcome wizard only opens on Today and Start, so a shared link to another page opens straight to it.
     if (['home', 'startPage'].includes(page)) showOnboardingIfNeeded();
   }

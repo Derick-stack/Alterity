@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'inline-speculation-rules'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://tkibyqkudkttsuruasyd.supabase.co wss://tkibyqkudkttsuruasyd.supabase.co; frame-src 'none'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="One private place for reflections, gratitude, prayers and workout notes.">
+<meta name="theme-color" content="#070a18">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Alterity">
+<meta property="og:title" content="Journal · Alterity">
+<meta property="og:description" content="One private place for reflections, gratitude, prayers and workout notes.">
+<meta property="og:image" content="https://derick-stack.github.io/Alterity/icons/og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Alterity: faith, fitness and focus, one day at a time">
+<meta property="og:url" content="https://derick-stack.github.io/Alterity/journal.html">
+<meta name="twitter:image" content="https://derick-stack.github.io/Alterity/icons/og-image.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<title>Journal · Alterity</title>
+<link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<script src="js/gate.js"></script>
+<script src="js/vt.js"></script>
+<link rel="stylesheet" href="style-luxury.css">
+<link rel="modulepreload" href="js/boot.js">
+<script type="module" src="js/app.js"></script>
+<link rel="modulepreload" href="js/pages/journal.js">
+</head>
+<body data-page="journalPage">
+<header id="site-header"></header>
+<main class="wrap">
+<section class="hero"><h1>Journal</h1><p>One private place for reflections, gratitude, prayers and workout notes.</p></section>
+<section class="card journal-write" data-tour="journal-write" aria-labelledby="journal-write-title">
+<h2 id="journal-write-title">Write something</h2>
+<form id="journal-form">
+<fieldset class="journal-kinds" id="journal-kinds"><legend class="sr">What kind of entry</legend></fieldset>
+<p class="journal-prompt"><label for="journal-text" id="journal-prompt"></label><button type="button" class="link-btn" id="journal-new-prompt">Another prompt</button></p>
+<textarea id="journal-text" rows="4" maxlength="5000"></textarea>
+<div id="journal-workout" class="journal-workout" hidden>
+<div class="post-fields"><div><label for="journal-mood">Mood</label><select id="journal-mood"><option value="steady">Steady</option><option value="energized">Energized</option><option value="challenged">Challenged</option><option value="restful">Restful</option></select></div><div><label for="journal-energy">Energy (1 to 10)</label><input id="journal-energy" type="number" min="1" max="10" value="7"></div><div><label for="journal-photo">Photo (optional)</label><input id="journal-photo" type="file" accept="image/jpeg,image/png,image/webp"></div></div>
+<div id="journal-photo-preview" class="post-photo-preview" aria-live="polite"></div>
+<fieldset id="journal-exercises" class="weekday-picker"></fieldset>
+</div>
+<button type="submit" id="journal-save">Save</button> <small id="journal-status" aria-live="polite"></small>
+</form>
+<p class="private-note">🔒 Private: saved only for you and never sent to Meridian or any AI.</p>
+</section>
+<section class="workout-section journal-read" data-tour="journal-list">
+<div class="section-heading"><h2>Your entries</h2><div><label for="journal-filter" class="sr">Show</label><select id="journal-filter"><option value="all">Everything</option><option value="reflection">Reflections</option><option value="gratitude">Gratitude</option><option value="prayer">Prayers</option><option value="workout">Workouts</option></select></div></div>
+<div id="journal-list" aria-live="polite"></div>
+</section>
+</main>
+</body>
+</html>

@@ -1,12 +1,17 @@
 import { getDayKey, getState, setWater, subscribe, update } from '../store.js';
 import { isScheduled, mondayOf } from '../habit-utils.js';
 import { columnChart, lineChart } from '../charts.js';
-import { doneCount } from '../daily-three.js';
-import { $, activeDayCount, emptyState, h, saved, toast } from '../ui.js';
+import { toDisplayWeight, weightUnit } from '../fitness.js';
+import { mountLevels } from '../levels.js';
+import { activeDayCount, doneCount, threeStreak } from '../streak.js';
+import { $, emptyState, h, saved, toast } from '../ui.js';
 import { MONTHS, reviewYears, yearReview } from '../year-review.js';
 
 export function initProgress() {
   mountYearReview();
+  mountLevels($('#levels'));
+  renderDays();
+  subscribe(renderDays);
   $('#wPlus').addEventListener('click', () => {
     const next = Math.min(99, (getState().water[getDayKey()] || 0) + 1);
     setWater(next);
@@ -20,24 +25,6 @@ export function initProgress() {
     renderWater();
   });
 
-  $('#journalForm').addEventListener('submit', event => {
-    event.preventDefault();
-    const input = $('#journalIn');
-    const text = input.value.trim();
-    if (!text) return;
-    update(state => {
-      state.journal.unshift({ id: `journal-${crypto.randomUUID()}`, date: getDayKey(), text });
-      state.firstWeek.journalWritten = true;
-    });
-    input.value = '';
-    saved('Reflection saved.');
-    renderJournal();
-  });
-  const prompts = ['What moved you closer to your goals today?', 'What challenged you today, and how did you respond?', 'What are you grateful for today?', 'What habit do you want to strengthen tomorrow?'];
-  let promptIndex = 0;
-  const renderPrompt = () => { $('#prompt').textContent = prompts[promptIndex % prompts.length]; };
-  $('#newPrompt').addEventListener('click', () => { promptIndex += 1; renderPrompt(); });
-
   $('#prayerForm').addEventListener('submit', event => {
     event.preventDefault();
     const minutes = Number.parseInt($('#prayerIn').value, 10);
@@ -47,16 +34,25 @@ export function initProgress() {
     renderPrayer();
   });
 
-  renderPrompt();
   renderTrends();
   subscribe(renderTrends);
   $('#lift-pick').addEventListener('change', () => renderLift());
   renderChart();
   renderWater();
-  renderJournal();
   renderPrayer();
   subscribe(renderChart);
 
+  // The same streak as Today. A zero reads as failure, so it only shows once there's a run to show.
+  function renderDays() {
+    const state = getState();
+    const streak = threeStreak(state);
+    const active = activeDayCount(state);
+    $('[data-streak-tile]').hidden = !streak;
+    $('[data-stat="streak"]').textContent = String(streak);
+    $('[data-streak-label]').textContent = streak === 1 ? 'full day' : 'full days in a row';
+    $('[data-stat="active"]').textContent = String(active);
+    $('[data-active-label]').textContent = active === 1 ? 'active day' : 'active days';
+  }
   function renderChart() {
     const chart = $('#chart');
     chart.replaceChildren();
@@ -74,8 +70,9 @@ export function initProgress() {
         h('div', { class: 'meter', role: 'img', 'aria-label': `${count} of ${total} habits completed` }, h('div', { style: `width:${Math.min(100, count / total * 100)}%` })),
         h('span', {}, `${count}/${total}`)));
     }
-    const streak = Number($('[data-stat="streak"]')?.textContent || 0);
-    const badges = [['First habit', Object.values(state.habits).some(day => Object.values(day).some(Boolean))], ['3-day streak', streak >= 3], ['7-day streak', streak >= 7], ['100 XP', state.xp >= 100]];
+    const streak = threeStreak(state);
+    const active = activeDayCount(state);
+    const badges = [['First active day', active >= 1], ['3 full days in a row', streak >= 3], ['7 full days in a row', streak >= 7], ['30 active days', active >= 30]];
     $('#badges').replaceChildren(...badges.map(([label, earned]) => h('li', {}, h('span', { class: earned ? 'badge-earned' : 'badge-locked' }, earned ? 'Earned' : 'Not yet'), h('span', {}, label))));
   }
   function weeks(count = 8) {
@@ -129,7 +126,8 @@ export function initProgress() {
         const sets = exercise.sets.filter(set => set.reps > 0 || set.weight > 0);
         if (!sets.length) return;
         const weighted = sets.some(set => set.weight > 0);
-        const best = weighted ? Math.max(...sets.map(set => set.weight)) : Math.max(...sets.map(set => set.reps));
+        // Weights are stored in kilograms; the chart reads in the unit you use.
+        const best = weighted ? toDisplayWeight(Math.max(...sets.map(set => set.weight))) : Math.max(...sets.map(set => set.reps));
         const key = exercise.id || exercise.name;
         if (!byExercise.has(key)) byExercise.set(key, { name: exercise.name, weighted, unit: exercise.unit, points: [] });
         const entry = byExercise.get(key);
@@ -156,7 +154,7 @@ export function initProgress() {
       holder.replaceChildren(emptyState('p', 'Finish a workout and your best set for each exercise is charted here.', 'Go to Workouts', () => { location.href = 'workouts.html'; }));
       return;
     }
-    const unitLabel = entry.weighted ? getState().workoutPrefs.unit : entry.unit === 'seconds' ? 'sec' : 'reps';
+    const unitLabel = entry.weighted ? weightUnit() : entry.unit === 'seconds' ? 'sec' : 'reps';
     $('[data-lift-sub]').textContent = entry.weighted ? 'Heaviest set per workout' : entry.unit === 'seconds' ? 'Longest hold per workout' : 'Most reps per workout';
     const rows = entry.points.slice(-12).map(point => {
       const date = new Date(`${point.date}T12:00:00`);
@@ -172,32 +170,11 @@ export function initProgress() {
     $('#waterBarWrap').setAttribute('aria-valuenow', String(count));
     $('#waterCount').textContent = `${count} of 8 glasses`;
   }
-  function renderJournal() {
-    const list = $('#journalList');
-    list.replaceChildren();
-    const entries = getState().journal.slice(0, 5);
-    if (!entries.length) list.append(h('li', { class: 'empty' }, 'No entries yet. Add a reflection above.'));
-    entries.forEach(entry => {
-      const row = h('li', {}, h('span', {}, `${entry.date || entry.d}: ${entry.text || entry.t}`), h('button', { type: 'button', class: 'x', 'aria-label': 'Delete reflection' }, '×'));
-      row.querySelector('button').addEventListener('click', () => removeJournal(entry));
-      list.append(row);
-    });
-  }
   function renderPrayer() {
-    let count = 0;
-    const date = new Date();
-    // Today isn't over yet: keep yesterday's streak showing until today is logged.
-    if (!getState().prayer[getDayKey(date)]) date.setDate(date.getDate() - 1);
-    while (getState().prayer[getDayKey(date)]) { count += 1; date.setDate(date.getDate() - 1); }
-    $('#prayerNote').textContent = `Prayer streak: ${count} day${count === 1 ? '' : 's'}. Saved only on this device.`;
-  }
-  function removeJournal(entry) {
-    const index = getState().journal.findIndex(item => item === entry || (item.date === entry.date && item.text === entry.text));
-    if (index < 0) return;
-    const removed = getState().journal[index];
-    update(state => { state.journal.splice(index, 1); });
-    toast('Reflection deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { update(state => state.journal.splice(index, 0, removed)); renderJournal(); } });
-    renderJournal();
+    const days = Array.from({ length: 7 }, (_, back) => { const date = new Date(); date.setDate(date.getDate() - back); return getDayKey(date); });
+    const prayed = days.filter(day => Number(getState().prayer[day]) > 0).length;
+    const today = Number(getState().prayer[getDayKey()]) || 0;
+    $('#prayerNote').textContent = prayed ? `${today ? `${today} minute${today === 1 ? '' : 's'} today. ` : ''}Logged on ${prayed} of the last 7 days.` : 'Nothing logged this week yet.';
   }
 }
 

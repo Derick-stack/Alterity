@@ -1,7 +1,7 @@
-import { getDayKey, getState, logHabit, update, useHabitFreeze, subscribe } from '../store.js';
-import { habitChain, habitDateKey, habitHistory, isScheduled, lastTwelveWeeks, weekKey } from '../habit-utils.js';
+import { getDayKey, getState, logHabit, update, subscribe } from '../store.js';
+import { habitDateKey, habitHistory, habitWeek, isScheduled, lastTwelveWeeks } from '../habit-utils.js';
 import { celebrate, missedMessage } from '../milestones.js';
-import { chargeWord, dailyCompletion, habitMomentum, isStalled } from '../momentum.js';
+import { dailyCompletion, isStalled } from '../momentum.js';
 import { $, $$, h, saved, toast } from '../ui.js';
 import { burst, swipeActions } from '../interactions.js';
 
@@ -14,6 +14,7 @@ const PRESETS = ['10-min walk', 'Stretch', 'Read 1 chapter', 'No phone 30m befor
 const AUDIT_KEY = 'alterity-audit-snooze';
 const readSnoozes = () => { try { return JSON.parse(localStorage.getItem(AUDIT_KEY) || '{}') || {}; } catch { return {}; } };
 const snooze = id => { const all = readSnoozes(); all[id] = Date.now() + 7 * 86400000; localStorage.setItem(AUDIT_KEY, JSON.stringify(all)); };
+const DAY_WORDS = { yes: 'done', no: 'not done', skip: 'skipped', missed: 'not logged', open: 'not logged yet', off: 'not planned', before: 'before you started' };
 const weekdays = [['Sun', 0], ['Mon', 1], ['Tue', 2], ['Wed', 3], ['Thu', 4], ['Fri', 5], ['Sat', 6]];
 
 export function initHabits() {
@@ -45,11 +46,13 @@ export function initHabits() {
   weekdays.forEach(([label, day]) => weekdayOptions.append(h('label', { class: 'choice' }, h('input', { type: 'checkbox', name: 'habit-day', value: day }), h('span', {}, label))));
   schedule.addEventListener('change', renderScheduleFields);
   form.addEventListener('submit', saveDefinition);
-  $('#habit-cancel-edit').addEventListener('click', resetForm);
-  $('#use-habit-freeze').addEventListener('click', freezeToday);
+  $('#habit-cancel-edit').addEventListener('click', leaveForm);
   $('#heatmap-habit').addEventListener('change', renderHeatmap);
-  $('#freeze-habit').addEventListener('change', render);
   renderScheduleFields();
+  // Open where there's room beside the list, or when there's nothing to list yet; on a phone it's one tap away.
+  const addBox = $('#habit-add');
+  const roomy = matchMedia('(min-width: 781px)').matches;
+  if (roomy || !getState().habitDefinitions.some(habit => !habit.archived)) addBox.open = true;
   render();
   subscribe(render);
 
@@ -79,7 +82,16 @@ export function initHabits() {
       });
       saved('Habit added.');
     }
+    leaveForm();
+  }
+
+  // Back to the habit you were changing, which can be far down the list from the form.
+  function leaveForm() {
+    const id = editingId;
     resetForm();
+    if (roomy || !id) return;
+    addBox.open = false;
+    $(`[data-habit-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'center' });
   }
 
   function renderPresets(state) {
@@ -122,6 +134,7 @@ export function initHabits() {
   }
 
   function editHabit(habit) {
+    addBox.open = true;
     editingId = habit.id;
     $('#habit-title').value = habit.title;
     schedule.value = habit.schedule.type;
@@ -140,7 +153,6 @@ export function initHabits() {
     const state = getState();
     const active = state.habitDefinitions.filter(habit => !habit.archived).sort((a, b) => a.order - b.order);
     const archived = state.habitDefinitions.filter(habit => habit.archived).sort((a, b) => a.order - b.order);
-    const today = getDayKey();
     const date = logDate();
     const logKey = getDayKey(date);
     const dayWord = dayOffset ? 'yesterday' : 'today';
@@ -149,22 +161,16 @@ export function initHabits() {
     const list = $('#habit-list');
     list.replaceChildren();
     $('#habit-empty').hidden = active.length > 0;
-    // A freeze protects one missed day a week, so one slip doesn't break a chain. Say what it is.
-    $('#habit-freeze-summary').textContent = state.habitFreezeWeeks[weekKey(new Date())] ? 'Weekly freeze used: this week’s one missed day was covered.' : 'Weekly freeze ready: one missed day this week won’t break your chains.';
 
     active.forEach((habit, index) => {
       const entry = logs[logKey]?.[habit.id];
       const due = isScheduled(habit, date, logs);
-      const chain = habitChain(habit, logs);
-      const { total, best } = habitHistory(habit, logs);
-      // Lifetime totals sit beside the chain, so a missed day never makes the record look empty.
-      const record = chain ? `${chain}-day chain${best > chain ? ` (best ${best})` : ''}` : total ? `Fresh start · best ${best}` : 'New habit';
-      const title = h('div', { class: 'habit-title-row' }, h('div', {}, h('h3', {}, habit.title), h('p', { class: 'field-note' }, `${scheduleLabel(habit.schedule)} · ${record}${total ? ` · ${total} done` : ''}${due ? ` · due ${dayWord}` : habit.schedule.type === 'weekly' ? ' · weekly target met' : ` · not scheduled ${dayWord}`}`)));
-      const momentum = habitMomentum(habit, logs, state.floorLogs, date);
-      const trend = momentum.trend > 0 ? ` · up ${momentum.trend} this week` : momentum.trend < 0 ? ` · down ${-momentum.trend} this week` : '';
-      const meter = h('div', { class: 'momentum', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(momentum.charge), 'aria-label': `${habit.title} momentum`, 'aria-valuetext': `${momentum.charge} of 100, ${chargeWord(momentum.charge)}` },
-        h('span', { class: 'momentum-track', 'aria-hidden': 'true' }, h('span', { class: 'momentum-fill', style: `width:${momentum.charge}%` })),
-        h('span', { class: 'momentum-label', 'aria-hidden': 'true' }, momentum.charge || total ? `Momentum ${momentum.charge} · ${chargeWord(momentum.charge)}${trend}` : 'Tap Yes when you do it. Momentum builds from there.'));
+      const { total } = habitHistory(habit, logs);
+      const week = habitWeek(habit, logs);
+      const facts = [scheduleLabel(habit.schedule), week.text || (total ? '' : 'New habit'), total ? `${total} done in all` : '', due ? `due ${dayWord}` : habit.schedule.type === 'weekly' ? 'weekly target met' : `not scheduled ${dayWord}`];
+      const title = h('div', { class: 'habit-title-row' }, h('div', {}, h('h3', {}, habit.title), h('p', { class: 'field-note' }, facts.filter(Boolean).join(' · '))));
+      const dots = h('div', { class: 'habit-week', role: 'img', 'aria-label': `Last 7 days: ${week.days.map(day => `${day.date.toLocaleDateString(undefined, { weekday: 'long' })} ${DAY_WORDS[day.status]}`).join(', ')}` },
+        week.days.map(day => h('span', { 'data-day': day.key, 'data-status': day.status, 'aria-hidden': 'true' }, day.date.toLocaleDateString(undefined, { weekday: 'narrow' }))));
       const isFloor = Boolean(state.floorLogs[logKey]?.[habit.id]);
       const statusButtons = h('div', { class: 'habit-status-controls', role: 'group', 'aria-label': `Log ${habit.title} for ${dayWord}` });
       [['yes', 'Yes'], ['no', 'No'], ['skip', 'Skip']].forEach(([value, label]) => {
@@ -176,8 +182,8 @@ export function initHabits() {
           justChecked = value === 'yes' ? `${habit.id}:${logKey}` : '';
           logHabit(habit.id, value, entry?.note || '', logKey);
           const when = dayOffset ? ' for yesterday' : '';
-          if (value === 'yes') { burst(button); if (!celebrate(habit.id)) saved(`${habit.title} done${when}. Chain +1.`); }
-          else toast(value === 'no' ? missedMessage(habit.id) : `${habit.title} skipped${when}. Chain kept.`, { duration: 5000 });
+          if (value === 'yes') { burst(button); if (!celebrate(habit.id)) saved(`${habit.title} done${when}.`); }
+          else toast(value === 'no' ? missedMessage(habit.id) : `${habit.title} skipped${when}. It won’t count against you.`, { duration: 5000 });
         });
         statusButtons.append(button);
       });
@@ -185,7 +191,7 @@ export function initHabits() {
         const floor = h('button', { type: 'button', class: 'ghost habit-status habit-floor', 'aria-pressed': String(isFloor), title: habit.schedule.floor }, 'Floor rep');
         floor.addEventListener('click', () => {
           logHabit(habit.id, 'yes', entry?.note || '', logKey, { floor: true });
-          saved(`Floor rep logged: ${habit.schedule.floor}. Momentum held.`);
+          saved(`Floor rep logged: ${habit.schedule.floor}. It counts.`);
         });
         statusButtons.append(floor);
       }
@@ -218,7 +224,8 @@ export function initHabits() {
       // Notes and editing live behind one toggle so each card is a single row of Yes / No / Skip.
       const more = h('details', { class: 'habit-more', ...(entry?.note ? { open: '' } : {}) },
         h('summary', { 'aria-label': `Note and options for ${habit.title}` }, entry?.note ? 'Note & options' : '⋯ Note & options'), noteForm, actions);
-      const row = h('li', { class: `habit-item${due ? '' : ' is-rest-day'}` }, title, meter, goalLine, floorLine, statusButtons, more);
+      const row = h('li', { class: `habit-item${due ? '' : ' is-rest-day'}` }, title, dots, goalLine, floorLine, statusButtons, more);
+      row.dataset.habitId = habit.id;
       list.append(row);
       // Swipe a habit right for Yes, left for Skip.
       const [yesButton, , skipButton] = statusButtons.querySelectorAll('.habit-status');
@@ -241,16 +248,6 @@ export function initHabits() {
       archiveList.append(h('li', {}, h('span', {}, habit.title), restore));
     });
 
-    const freezeSelect = $('#freeze-habit');
-    const selectedFreezeHabit = freezeSelect.value;
-    freezeSelect.replaceChildren(...(active.length ? active.map(habit => h('option', { value: habit.id }, habit.title)) : [h('option', { value: '', disabled: true }, 'No active habits') ]));
-    if (active.some(habit => habit.id === selectedFreezeHabit)) freezeSelect.value = selectedFreezeHabit;
-    const selectedHabit = active.find(habit => habit.id === freezeSelect.value);
-    const freezeUsed = Boolean(state.habitFreezeWeeks[weekKey(new Date())]);
-    const freezeLog = selectedHabit ? logs[today]?.[selectedHabit.id] : null;
-    const freezeDue = selectedHabit && isScheduled(selectedHabit, new Date(), logs);
-    $('#use-habit-freeze').disabled = freezeUsed || !freezeDue || freezeLog?.status === 'yes' || Boolean(freezeLog?.freeze);
-    $('#freeze-status').textContent = freezeUsed ? 'This week’s freeze has been used.' : !freezeDue ? 'Choose a habit due today.' : 'Available once during the current week.';
     const heatmapSelect = $('#heatmap-habit');
     const priorId = heatmapSelect.value;
     heatmapSelect.replaceChildren(...(active.length ? active.map(habit => h('option', { value: habit.id }, habit.title)) : [h('option', { value: '', disabled: true }, 'Add a habit to see its heatmap') ]));
@@ -333,13 +330,6 @@ export function initHabits() {
   function archiveHabit(habit) {
     update(state => { const item = state.habitDefinitions.find(entry => entry.id === habit.id); if (item) item.archived = true; });
     toast('Habit archived.', { actionLabel: 'Undo', duration: 5000, onAction: () => update(state => { const item = state.habitDefinitions.find(entry => entry.id === habit.id); if (item) item.archived = false; }) });
-  }
-
-  function freezeToday() {
-    const id = $('#freeze-habit').value;
-    if (!id) return;
-    if (!useHabitFreeze(id)) { $('#freeze-status').textContent = 'The weekly freeze is unavailable or this habit is already complete today.'; return; }
-    toast('Weekly freeze used. Your chain is protected.');
   }
 
   function renderHeatmap() {

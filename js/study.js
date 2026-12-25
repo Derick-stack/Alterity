@@ -1,7 +1,7 @@
-import { renderSkillTree, studyClasses, studyTree, skillSummary } from './skill-tree.js';
+import { studyClasses } from './skill-tree.js';
 import { supabaseConfigured } from './config.js';
 import { extractCards } from './card-maker.js';
-import { aiLocked, getState, logStudyReview, update } from './store.js';
+import { aiLocked, getDayKey, getState, logStudyReview, update } from './store.js';
 import { $, confirmDialog, h, saved, toast, emptyState } from './ui.js';
 import { selectionToolbar } from './interactions.js';
 import { ACCEPT, readStudyFile } from './study-files.js';
@@ -36,8 +36,9 @@ export function noteCardCandidates(note) {
 }
 export const cardsFromNote = note => noteCardCandidates(note).filter(card => !card.skipped);
 
-import { confirmAiStudy, masterySection } from './mastery.js';
-import { tutorSection } from './tutor.js';
+import { confirmAiStudy, masterySection, runTest } from './mastery.js';
+import { runTutor, tutorSection } from './tutor.js';
+import { clearStudyRun, readStudyRun, saveStudyRun } from './in-progress.js';
 
 const KIND_LABELS = { manual: 'Your card', definition: 'Definition', verse: 'Verse', qa: 'Q&A', cloze: 'Fill in', date: 'Date', list: 'List', ai: 'AI' };
 
@@ -354,6 +355,11 @@ export function initNotes() {
   let query = '';
   let currentId = null;
   let saveTimer = null;
+  // Notes save when you pause. Leaving the page, another app coming up, or opening another note saves right away.
+  let waiting = null;
+  function flushNote() { const save = waiting; waiting = null; window.clearTimeout(saveTimer); save?.(); }
+  window.addEventListener('pagehide', flushNote);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushNote(); });
   const layout = $('#notes-layout');
 
   $('#note-search').addEventListener('input', event => { query = event.target.value.trim().toLowerCase(); renderList(); });
@@ -481,6 +487,7 @@ export function initNotes() {
     $('#note-title')?.focus();
   }
   function renderEditor() {
+    flushNote();
     const editor = $('#note-editor');
     const note = notes().find(item => item.id === currentId);
     const back = h('button', { type: 'button', class: 'ghost note-back' }, '← All notes');
@@ -597,8 +604,11 @@ export function initNotes() {
     function queueSave(delay = 400) {
       status.textContent = 'Saving…';
       window.clearTimeout(saveTimer);
-      saveTimer = window.setTimeout(() => {
+      waiting = () => {
         update(state => { const item = state.studyNotes.find(entry => entry.id === note.id); if (item) { item.title = title.value.trim(); item.body = body.value.slice(0, 20000); item.updatedAt = Date.now(); } });
+      };
+      saveTimer = window.setTimeout(() => {
+        flushNote();
         status.textContent = 'Saved';
         updateMeta();
         renderCardPanel();
@@ -751,6 +761,24 @@ export function initStudy(onChange = () => {}) {
     }).sort((a, b) => (a.testIn ?? 999) - (b.testIn ?? 999) || (b.due + b.fresh) - (a.due + a.fresh));
   }
 
+  /** A practice test or lesson you left partway: go on from there, or let it go. */
+  function continueCard() {
+    const run = readStudyRun();
+    if (!run) return null;
+    const { data } = run;
+    const resume = h('button', { type: 'button' }, 'Continue');
+    resume.addEventListener('click', () => {
+      if (run.kind === 'test') runTest(data.testId, { root, back: renderOverview, resume: data });
+      else if (run.kind === 'tutor') runTutor({ root, back: renderOverview, ...data.setup, resume: data.session });
+      else { session = { ...data, quiz: true }; renderQuestion(); }
+    });
+    const discard = h('button', { type: 'button', class: 'ghost' }, 'Discard');
+    discard.addEventListener('click', () => { clearStudyRun(); renderOverview(); });
+    return h('section', { class: 'card study-continue', 'data-continue': run.kind },
+      h('div', {}, h('h2', {}, 'Continue where you left off'), h('p', {}, `${run.title} · ${run.place}`)),
+      h('div', { class: 'study-hero-actions' }, resume, discard));
+  }
+
   function renderOverview() {
     const cards = allCards();
     const due = cards.filter(card => card.schedule?.reps && isDue(card)).length;
@@ -765,6 +793,7 @@ export function initStudy(onChange = () => {}) {
     const deckList = decks();
     // replaceChildren prints null as the text "null", so drop the empty slots first.
     root.replaceChildren(...[
+      continueCard(),
       h('section', { class: 'card study-hero' },
         h('div', {}, h('h2', {}, cards.length ? (ready ? 'Ready to review' : 'You’re all caught up') : 'Remember what you study'),
           h('p', {}, cards.length ? `${due} due · ${fresh} new · ${cards.length} total. Cards come back right before you’d forget them.` : 'Flashcards here are scheduled with spaced repetition, so you review each one right before you’d forget it.'),
@@ -773,7 +802,6 @@ export function initStudy(onChange = () => {}) {
       studyJumpRow(),
       tutorSection({ root, back: renderOverview }),
       studyToolsSection({ root, back: renderOverview, decks: deckList, dueCards: due, glossary: glossarySection() }),
-      skillTreeSection(cards),
       masterySection({ root, back: renderOverview, cards: () => allCards() }),
       cards.length ? null : h('section', { class: 'card study-how' },
         h('h3', {}, 'Make cards from your notes'),
@@ -823,7 +851,7 @@ export function initStudy(onChange = () => {}) {
   // Set or clear a deck's test date; scheduling and the daily target adapt to it.
   function testDateControl(deck) {
     const id = `test-${hash(deck.name)}`;
-    const input = h('input', { type: 'date', id, value: getState().studyExams?.[deck.name] || '', min: new Date().toISOString().slice(0, 10) });
+    const input = h('input', { type: 'date', id, value: getState().studyExams?.[deck.name] || '', min: getDayKey() });
     input.addEventListener('change', () => {
       update(state => { if (input.value) state.studyExams[deck.name] = input.value; else delete state.studyExams[deck.name]; });
       saved(input.value ? `Test date set for ${deck.name}.` : `Test date cleared for ${deck.name}.`);
@@ -962,7 +990,8 @@ export function initStudy(onChange = () => {}) {
     const question = session.questions[session.index];
     if (!question) { renderQuizResult(); return; }
     const exit = h('button', { type: 'button', class: 'ghost' }, 'End test');
-    exit.addEventListener('click', () => { session = null; renderOverview(); });
+    exit.addEventListener('click', () => { session = null; clearStudyRun(); renderOverview(); });
+    saveStudyRun({ kind: 'quiz', title: session.deckName ? `${session.deckName} practice test` : 'Practice test', place: `question ${session.index + 1} of ${session.questions.length}`, data: session });
     const answered = session.answered;
     const choices = h('div', { class: 'quiz-choices', role: 'group', 'aria-label': 'Answer choices' }, question.choices.map((choice, index) => {
       const isRight = choice === question.card.back;
@@ -998,6 +1027,7 @@ export function initStudy(onChange = () => {}) {
   function renderQuizResult() {
     const { correct, questions, missed, deckName, noteId } = session;
     session = null;
+    clearStudyRun();
     onChange();
     const score = Math.round(correct / questions.length * 100);
     const again = h('button', { type: 'button' }, 'Take another test');
@@ -1027,48 +1057,6 @@ export function initStudy(onChange = () => {}) {
     else if (session.revealed && !session.practice && ['1', '2', '3', '4'].includes(event.key)) grade(['again', 'hard', 'good', 'easy'][Number(event.key) - 1]);
     else if (session.revealed && session.practice && (event.code === 'Space' || event.key === 'Enter')) { event.preventDefault(); grade('good'); }
   }
-}
-
-// Your progress in each class as a skill tree (notes, flashcards, memory, tests). Pick a class to see its tree.
-let treeClass = '';
-function skillTreeSection(cards) {
-  const state = getState();
-  const classes = studyClasses(state, cards);
-  if (!classes.length) return null;
-  // Open on the class you've done the most in.
-  const doneIn = name => Number(skillSummary(studyTree(state, cards, name)).split(' ')[0]);
-  if (!classes.includes(treeClass)) treeClass = [...classes].sort((a, b) => doneIn(b) - doneIn(a))[0];
-  const slot = h('div', { class: 'skill-slot' });
-  const chips = h('div', { class: 'skill-classes', role: 'tablist', 'aria-label': 'Classes' });
-  const draw = () => {
-    chips.querySelectorAll('button').forEach(button => button.setAttribute('aria-selected', String(button.dataset.class === treeClass)));
-    slot.replaceChildren(renderSkillTree(studyTree(state, cards, treeClass), { id: 'study-tree' }));
-  };
-  classes.forEach(name => {
-    const button = h('button', { type: 'button', role: 'tab', class: 'chip', 'data-class': name }, name, h('small', {}, ` ${skillSummary(studyTree(state, cards, name))}`));
-    button.addEventListener('click', () => { treeClass = name; draw(); });
-    chips.append(button);
-  });
-  // Folded by default so the Study tab stays short, but the closed bar still shows your progress.
-  // It stays open once you open it.
-  const summaryText = h('small', { class: 'skill-summary-line' });
-  const bar = h('span', { class: 'skill-bar', 'aria-hidden': 'true' }, h('span'));
-  const drawSummary = () => {
-    const tree = studyTree(state, cards, treeClass);
-    const [done, , total] = skillSummary(tree).split(' ').map(Number);
-    summaryText.textContent = `${treeClass} · ${done} of ${total} steps${classes.length > 1 ? ` · ${classes.length} classes` : ''}`;
-    bar.firstChild.style.width = `${total ? Math.round(done / total * 100) : 0}%`;
-  };
-  const baseDraw = draw;
-  const redraw = () => { baseDraw(); drawSummary(); };
-  chips.querySelectorAll('button').forEach(button => button.addEventListener('click', drawSummary));
-  redraw();
-  const fold = h('details', { class: 'card study-skills', id: 'study-skills', open: localStorage.getItem('alterity-skills-open') === '1' || location.hash === '#study-skills' },
-    h('summary', {}, h('h2', { id: 'skills-title' }, 'Skill tree ', summaryText), bar),
-    h('p', { class: 'field-note' }, 'Each class grows its own tree. Notes and flashcards open the first branches; memory and tests open as you go.'),
-    chips, slot);
-  fold.addEventListener('toggle', () => { try { localStorage.setItem('alterity-skills-open', fold.open ? '1' : '0'); } catch { /* full */ } });
-  return fold;
 }
 
 // Your own glossary: the words you're learning, with your definitions, by class. Searchable from the
@@ -1127,14 +1115,14 @@ function glossarySection() {
 }
 let glossaryOpen = false;
 
-// A row of shortcuts at the top of Study, so folded parts (skill tree, glossary, tools) are easy to find.
+// A row of shortcuts at the top of Study, so folded parts (glossary, tools) are easy to find.
 function studyJumpRow() {
-  const targets = [['Tutor', 'tutor'], ['Today’s plan', 'study-tools'], ['Skill tree', 'study-skills'], ['Glossary', 'glossary'], ['My classes', 'study-classes']];
+  const targets = [['Tutor', 'tutor'], ['Today’s plan', 'study-tools'], ['Glossary', 'glossary'], ['My classes', 'study-classes']];
   return h('nav', { class: 'study-jump', 'aria-label': 'Jump to a part of Study' }, ...targets.map(([label, id]) => {
     const button = h('button', { type: 'button', class: 'chip', 'data-jump': id }, label);
     button.addEventListener('click', () => {
       const target = document.getElementById(id) || (id === 'study-classes' ? document.querySelector('.deck-grid') : null);
-      if (!target) { toast(id === 'study-skills' ? 'Add a note or flashcards first, and your skill tree appears.' : 'Nothing here yet.'); return; }
+      if (!target) { toast('Nothing here yet.'); return; }
       const fold = target.matches('details') ? target : target.querySelector('details');
       if (fold && id !== 'study-tools') fold.open = true;
       target.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });

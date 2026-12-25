@@ -298,10 +298,17 @@ export function initInteractions() {
   if (started) return;
   started = true;
 
-  // Opening a link to a spot on a page (like start.html#guide) lands there even if the page shifts while it loads.
+  // Opening a link to a spot on a page (like start.html#guide) lands there, and stays there while the page
+  // fills in above it, until things settle or you touch, scroll or type.
   if (location.hash.length > 1) {
-    const settle = () => { try { document.querySelector(decodeURIComponent(location.hash))?.scrollIntoView({ block: 'start' }); } catch { /* not a valid selector */ } };
-    if (document.readyState === 'complete') requestAnimationFrame(settle); else addEventListener('load', () => requestAnimationFrame(settle), { once: true });
+    const hold = () => { try { const spot = document.querySelector(decodeURIComponent(location.hash)); if (spot?.getClientRects().length) spot.scrollIntoView({ behavior: 'instant', block: 'start' }); } catch { /* not a valid selector */ } };
+    const watcher = new ResizeObserver(() => requestAnimationFrame(hold));
+    const touches = ['pointerdown', 'touchstart', 'wheel', 'keydown'];
+    const stop = () => { watcher.disconnect(); touches.forEach(type => removeEventListener(type, stop)); };
+    touches.forEach(type => addEventListener(type, stop, { passive: true }));
+    watcher.observe(document.body);
+    if (document.readyState === 'complete') requestAnimationFrame(hold); else addEventListener('load', () => requestAnimationFrame(hold), { once: true });
+    setTimeout(stop, 2500);
   }
 
   // Shake on error: a form field the browser marks invalid shakes when submit is tried.

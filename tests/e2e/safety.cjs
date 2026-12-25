@@ -17,6 +17,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
     await page.goto(BASE + 'index.html', { waitUntil: 'networkidle' });
     const nudge = page.locator('#backup-nudge');
     ok(await nudge.isVisible(), 'iPhone guest with progress sees the storage warning');
+    await nudge.locator('summary').click(); // one line until you open it
     ok(/7 days/.test(await nudge.innerText()) && /Home Screen/.test(await nudge.innerText()), 'warning explains the 7-day wipe and the fix', await nudge.innerText());
     ok(await nudge.locator('a').getAttribute('href') === 'login.html', 'warning links to sign in');
     await nudge.getByRole('button', { name: 'Not now' }).click();

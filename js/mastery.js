@@ -5,6 +5,7 @@ import { supabaseConfigured } from './config.js';
 import { aiLocked, getState, logStudyReview, update } from './store.js';
 import { h, confirmDialog, toast } from './ui.js';
 import { showShareDialog } from './study-tools.js';
+import { clearStudyRun, saveStudyRun } from './in-progress.js';
 
 export const REASONS = { misread: 'Misread the question', forgot: 'Forgot it', time: 'Rushed', concept: 'Didn’t know the concept' };
 export const LEVELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard', mixed: 'Mixed' };
@@ -158,30 +159,25 @@ function openCreate({ root, back, cards }) {
   source.focus();
 }
 
-/** Runs a test: full round first, then rounds of only the misses, then an optional full retake for a 100. */
-export function runTest(testId, { root, back }) {
+/** Runs a test: full round first, then rounds of only the misses, then an optional full retake for a 100. `resume` picks up one you left. */
+export function runTest(testId, { root, back, resume = null }) {
   const test = () => getState().studyTests.find(item => item.id === testId);
   if (!test()) { back(); return; }
-  update(draft => { const item = draft.studyTests.find(entry => entry.id === testId); if (item) item.attempts += 1; });
-  let full = true;
-  let round = shuffle(test().questions.map(question => question.id));
-  let roundNumber = 1;
-  let index = 0;
-  let results = {};
-  let picked = null;
-  let order = {};
+  if (!resume) update(draft => { const item = draft.studyTests.find(entry => entry.id === testId); if (item) item.attempts += 1; });
+  let { full = true, round = shuffle(test().questions.map(question => question.id)), roundNumber = 1, index = 0, results = {}, picked = null, order = {} } = resume || {};
 
   const question = () => test().questions.find(item => item.id === round[index]);
   // Timed practice: the whole round gets (questions × seconds a question); unanswered ones count as missed.
-  let deadline = null;
+  // Like a real test, the clock doesn't stop when you leave.
+  let deadline = Number(resume?.deadline) || null;
   let tick = null;
   let timedOut = false;
   const left = () => Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
   const clockText = () => { const seconds = left(); return `⏱ ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`; };
   const stopClock = () => { window.clearInterval(tick); tick = null; deadline = null; };
   const startClock = () => {
-    if (!test().timer || deadline !== null) return;
-    deadline = Date.now() + round.length * test().timer * 1000;
+    if (!test().timer || tick) return;
+    deadline ??= Date.now() + round.length * test().timer * 1000;
     tick = window.setInterval(() => {
       const clock = root.querySelector('[data-test-clock]');
       if (!clock) { stopClock(); return; }
@@ -193,13 +189,15 @@ export function runTest(testId, { root, back }) {
       finishRound();
     }, 1000);
   };
-  const exit = () => { stopClock(); back(); };
+  const exit = () => { stopClock(); clearStudyRun(); back(); };
+  const remember = () => saveStudyRun({ kind: 'test', title: test().title, place: `question ${index + 1} of ${round.length}`, data: { testId, full, round, roundNumber, index, results, picked, order, deadline } });
 
   function draw() {
     const item = question();
     if (!item) { finishRound(); return; }
     startClock();
     order[item.id] ||= shuffle([0, 1, 2, 3]);
+    remember();
     const end = h('button', { type: 'button', class: 'ghost' }, 'End test');
     end.addEventListener('click', exit);
     const choices = h('div', { class: 'quiz-choices', role: 'group', 'aria-label': 'Answer choices' }, ...order[item.id].map((choice, position) => {
@@ -251,6 +249,7 @@ export function runTest(testId, { root, back }) {
 
   function finishRound() {
     stopClock();
+    clearStudyRun();
     const wasTimedOut = timedOut;
     timedOut = false;
     const { missed, perfect } = nextRound(round, results);

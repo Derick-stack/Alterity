@@ -1,8 +1,11 @@
 import { getDayKey, getState, update } from '../store.js';
 import { $, h, saved, toast } from '../ui.js';
-import { habitMomentum } from '../momentum.js';
+import { dayText } from '../calendar-utils.js';
+import { habitWeek } from '../habit-utils.js';
 import { mountVision } from '../vision.js';
 import { QUARTER_NAMES, paceOf, percentOf, planYear, progressOf, yearPlan } from '../goals.js';
+
+const habitProgress = (habit, state) => { const { text } = habitWeek(habit, state.habitLogs); return text ? `${habit.title} (${text})` : habit.title; };
 
 export function initFuture() {
   mountGoals();
@@ -26,10 +29,10 @@ function bindList(collection, formSelector, listSelector, options = {}) {
         row.append(check, h('label', { for: id, class: item.done ? 'done' : '' }, item.title || item.t));
         const state = getState();
         const linked = item.id ? state.habitDefinitions.filter(habit => !habit.archived && habit.schedule?.goal === item.id) : [];
-        if (linked.length) row.append(h('span', { class: 'field-note goal-habits' }, `Moved by ${linked.map(habit => `${habit.title} (momentum ${habitMomentum(habit, state.habitLogs, state.floorLogs).charge})`).join(', ')}`));
+        if (linked.length) row.append(h('span', { class: 'field-note goal-habits' }, `Moved by ${linked.map(habit => habitProgress(habit, state)).join(', ')}`));
         else if (!item.done) row.append(h('a', { class: 'field-note goal-habits', href: 'habits.html#habit-goal' }, 'Link a daily habit'));
       } else {
-        row.append(h('span', {}, `${item.title || item.t}${options.date ? ` · ${item.date || item.d}` : ''}${item.dueDate ? ` · due ${item.dueDate}` : ''}`));
+        row.append(h('span', {}, `${item.title || item.t}${options.date ? ` · ${dayText(item.date || item.d)}` : ''}${item.dueDate ? ` · due ${dayText(item.dueDate)}` : ''}`));
       }
       const remove = h('button', { class: 'x', type: 'button', 'aria-label': `Delete ${item.title || item.t}` }, '×');
       remove.addEventListener('click', () => {
@@ -84,7 +87,7 @@ function mountGoals() {
       const check = h('input', { type: 'checkbox', id: checkId, checked: goal.done });
       check.addEventListener('change', () => { changeGoal(goal.id, item => { item.done = check.checked; item.doneAt = check.checked ? getDayKey() : ''; }); toast(check.checked ? 'Goal done. Well done.' : 'Goal reopened.'); render(); });
       const head = h('div', { class: 'goal-head' }, check, h('label', { for: checkId, class: goal.done ? 'done' : '' }, goal.title),
-        goal.dueDate ? h('small', { class: 'goal-due' }, `due ${goal.dueDate}`) : null,
+        goal.dueDate ? h('small', { class: 'goal-due' }, `due ${dayText(goal.dueDate)}`) : null,
         pace.label ? h('span', { class: `goal-pace pace-${pace.status}`, 'data-pace': pace.status }, pace.label) : null);
       const remove = h('button', { class: 'x', type: 'button', 'aria-label': `Delete ${goal.title}` }, '×');
       remove.addEventListener('click', () => {
@@ -119,7 +122,7 @@ function mountGoals() {
       }
       row.append(stepsFold(goal, render));
       const linked = state.habitDefinitions.filter(habit => !habit.archived && habit.schedule?.goal === goal.id);
-      if (linked.length) row.append(h('span', { class: 'field-note goal-habits' }, `Moved by ${linked.map(habit => `${habit.title} (momentum ${habitMomentum(habit, state.habitLogs, state.floorLogs).charge})`).join(', ')}`));
+      if (linked.length) row.append(h('span', { class: 'field-note goal-habits' }, `Moved by ${linked.map(habit => habitProgress(habit, state)).join(', ')}`));
       else if (!goal.done) row.append(h('a', { class: 'field-note goal-habits', href: 'habits.html#habit-goal' }, 'Link a daily habit'));
       list.append(row);
     });

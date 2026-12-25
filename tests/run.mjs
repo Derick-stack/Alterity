@@ -44,7 +44,7 @@ const server = await startServer();
 for (const name of suites) {
   // Light mode once per colour theme: themes set their own backgrounds, and one once broke light mode.
   const themes = ['midnight', 'emerald', 'royal', 'ocean', 'sunset', 'rose', 'violet'];
-  const runs = name === 'axe' ? [['axe (dark)', { MODE: 'dark' }], ...themes.map(theme => [`axe (light, ${theme})`, { MODE: 'light', THEME: theme }])] : [[name, {}]];
+  const runs = name === 'axe' ? [['axe (dark)', { MODE: 'dark' }], ...themes.map(theme => [`axe (light, ${theme})`, { MODE: 'light', THEME: theme }]), ['axe (light, slower phone)', { MODE: 'light', CORES: '2' }], ['axe (dark, slower phone)', { MODE: 'dark', CORES: '2' }]] : [[name, {}]];
   for (const [label, env] of runs) {
     const started = Date.now();
     const { code, output } = await run(process.execPath, [`e2e/${name}.cjs`], env);
