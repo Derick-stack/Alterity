@@ -20,7 +20,11 @@ const PATTERNS = [
   /\bbetter off (dead|without me)\b/,
   /\bno reason to (live|go on|keep going)\b/,
   /\bdon'?t want to (live|be alive|be here anymore|exist)\b/,
-  /\bcan'?t (go on|keep going) (anymore|any more|like this)\b/
+  /\bcan'?t (go on|keep going) (anymore|any more|like this)\b/,
+  // Spanish, French, Portuguese.
+  /suicid|me quiero matar|quiero matarme|quiero morir(me)?|me quiero morir|no quiero vivir|quitarme la vida|hacerme da[nñ]o|cortarme|mejor (estar[ií]a|estuviera) muert/,
+  /je veux mourir|me tuer|me suicider|envie de mourir|en finir avec (la vie|tout)|me faire du mal|plus envie de vivre/,
+  /quero morrer|me matar|tirar minha (pr[oó]pria )?vida|n[aã]o quero (mais )?viver|me machucar|me cortar/
 ];
 
 // Sayings taken out before the check. (No lookbehind: older iPhones can't read it.)

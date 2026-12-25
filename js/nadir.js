@@ -6,7 +6,8 @@ import { $, h, toast } from './ui.js';
 import { richText } from './rich-text.js';
 import { evaluate, resolveCalc } from './calc.js';
 import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
-import { followUp, mayNeedHelp, nextDay, parseCommand } from './commands.js';
+import { eventProposal, followUp, mayNeedHelp, nextDay, parseCommand } from './commands.js';
+import { SAID, restoreTitle, toEnglish, translate } from './languages.js';
 import { fixTypos, understand } from './meridian-answers.js';
 import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
 import { workoutForDay } from './workout-plan.js';
@@ -703,12 +704,12 @@ export function mountNadir(root) {
     if (isCrisis(text)) { add('assistant', CRISIS_TEXT, CRISIS_ACTIONS); setBusy(false); return; }
     // The same for roundabout words that check doesn't know (js/commands.js).
     if (mayNeedHelp(text)) { add('assistant', CRISIS_TEXT, CRISIS_ACTIONS); setBusy(false); return; }
-    if (isHelp(text)) { add('assistant', helpText(), STARTERS.filter(item => item.fill).map(item => ({ label: item.label, fill: item.fill }))); setBusy(false); return; }
+    if (isHelp(text) || isHelp(toEnglish(text))) { add('assistant', helpText(), STARTERS.filter(item => item.fill).map(item => ({ label: item.label, fill: item.fill }))); setBusy(false); return; }
     // Commands ("add X to my goals", "create a physics study session tomorrow") are understood here
     // and shown for review; Meridian never changes anything without your tap.
     // Tutor mode still takes calendar and reminder commands ("remind me…", "move chem to 5"); it just
     // doesn't turn study talk like "I want to learn…" into goals.
-    if (/^(?:please\s+|can you\s+)?(?:undo(?:\s+(?:that|it|this|the last (?:one|change|thing)))?|take (?:that|it|this) back)[.!?]*$/i.test(text.trim())) {
+    if (/^(?:please\s+|can you\s+)?(?:undo(?:\s+(?:that|it|this|the last (?:one|change|thing)))?|take (?:that|it|this) back)[.!?]*$/i.test(toEnglish(text).trim())) {
       const change = lastChange; lastChange = null;
       if (change) change.undo();
       add('assistant', change ? `Undone: ${change.summary}` : 'I can only undo the last thing you confirmed here since you opened this page. Tell me what to change instead, like “delete chem test” or “move chem to 5”.');
@@ -716,8 +717,14 @@ export function mountNadir(root) {
       return;
     }
     const ai = mode.dataset.mode === 'ai';
+    // Spanish, French or Portuguese: the command words are read in English; names stay as you wrote them.
+    // Anything not understood goes to the AI as you wrote it.
+    const { text: english, lang, swaps } = translate(text);
+    const reading = lang ? english : text;
+    const yours = command => (lang && command?.followable && command.kind === 'event' ? eventProposal({ ...command.followable.parsed, title: restoreTitle(command.followable.parsed.title, swaps) }, command.followable.options) : command);
+    const intro = (fallback) => (lang ? SAID[lang].intro : fallback);
     // "Make it 7 instead", "actually Thursday", "call it chem review": a change to the last event.
-    const follow = lastEvent ? followUp(text, lastEvent) : null;
+    const follow = lastEvent ? followUp(reading, lastEvent) : null;
     if (follow) {
       // The card it replaces can't be confirmed anymore.
       const old = lastEvent.proposalId && history.find(entry => entry.proposal?.id === lastEvent.proposalId && !entry.proposal.status);
@@ -726,15 +733,15 @@ export function mountNadir(root) {
         log.querySelector(`[data-pid="${CSS.escape(old.proposal.id)}"]`)?.replaceWith(h('p', { class: 'nadir-proposal-result' }, 'Changed: see below.'));
       }
       if (follow.kind === 'show') add('assistant', follow.text, follow.links || []);
-      else { const { intro, ...extra } = propose(follow, follow.kind === 'event-change' ? 'Here’s the change. Check it, then confirm.' : 'Here it is with that change. Check it, then confirm.'); add('assistant', intro, [], extra); }
+      else { const { intro: said, ...extra } = propose(follow, intro(follow.kind === 'event-change' ? 'Here’s the change. Check it, then confirm.' : 'Here it is with that change. Check it, then confirm.')); add('assistant', said, [], extra); }
       setBusy(false);
       return;
     }
-    const command = !tutorChatOn() ? parseCommand(text) || understand(text, new Date(), { ai })
-      : /^(?:please\s+|can you\s+)?(?:remind|schedule|move|reschedule|push|delete|cancel|add\s.*\b(?:calendar|reminder)\b)/i.test(text.trim()) ? parseCommand(text) : null;
+    const command = yours(!tutorChatOn() ? parseCommand(reading) || understand(reading, new Date(), { ai })
+      : /^(?:please\s+|can you\s+)?(?:remind|schedule|move|reschedule|push|delete|cancel|add\s.*\b(?:calendar|reminder)\b)/i.test(reading.trim()) ? parseCommand(reading) : null);
     if (command) {
-      if (command.kind === 'show') add('assistant', command.text, command.links || []);
-      else { const { intro, ...extra } = propose(command, 'Here’s what I’d do. Check it, then confirm.'); add('assistant', intro, [], extra); }
+      if (command.kind === 'show') add('assistant', lang ? `${SAID[lang].note} ${command.text}` : command.text, command.links || []);
+      else { const { intro: said, ...extra } = propose(command, intro('Here’s what I’d do. Check it, then confirm.')); add('assistant', said, [], extra); }
       setBusy(false);
       return;
     }

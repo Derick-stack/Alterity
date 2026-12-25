@@ -2336,3 +2336,35 @@ test('Meridian plans around free time: "I\'m free after 3, when can I study?"', 
   assert.match(freeTime('when am I free today?', NOW, state).text, /1:15\sPM–4:00\sPM.*\nBusy: 4:00\sPM Practice, 7:00\sPM Dinner/s);
   assert.equal(freeTime('what is free will', NOW, state), null);
 });
+
+test('Meridian in Spanish, French and Portuguese, without the AI', async () => {
+  const { translate, languageOf, restoreTitle } = await import(new URL('js/languages.js', root));
+  const { parseCommand } = await import(new URL('js/commands.js', root));
+  const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const NOW = new Date(2027, 2, 10, 13, 5);
+  const ask = said => { const { text, lang, swaps } = translate(said); assert.ok(lang, `language of ${said}`); const r = parseCommand(text, NOW) || understand(text, NOW); return r ? { ...r, title: r.followable ? restoreTitle(r.followable.parsed.title, swaps) : '' } : null; };
+  let r = ask('Recuérdame llamar a mamá mañana a las 8');
+  assert.match(r.summary, /“Llamar a mamá” on Thursday, Mar 11 at 8:00\sAM/);
+  r = ask('recuerdame estudiar en 10 minutos');
+  assert.match(r.summary, /Wednesday, Mar 10 at 1:15\sPM/);
+  r = ask('Agrega examen de química el viernes a las 9 de la mañana');
+  assert.equal(r.title, 'Examen de química');
+  assert.match(r.summary, /Friday, Mar 12 at 9:00\sAM/);
+  assert.match(ask('iglesia todos los domingos a las 10').summary, /every Sunday at 10:00\sAM/);
+  assert.match(ask('reunión el 12 de enero a las 3 de la tarde').summary, /Jan 12 at 3:00\sPM/);
+  assert.match(ask('¿Qué tengo mañana?').text, /tomorrow/i);
+  assert.match(ask('Estoy libre después de las 3, ¿cuándo puedo estudiar?').summary, /at 3:00\sPM for 60 minutes/);
+  r = ask("Rappelle-moi d'appeler maman demain à 20h");
+  assert.match(r.summary, /“Appeler maman” on Thursday, Mar 11 at 8:00\sPM/);
+  r = ask('Ajoute contrôle de maths lundi à 8h30');
+  assert.equal(r.title, 'Contrôle de maths');
+  assert.match(r.summary, /Monday, Mar 15 at 8:30\sAM/);
+  assert.match(ask('je suis libre après 15h, quand puis-je réviser ?').summary, /at 3:00\sPM/);
+  assert.match(ask('Me lembre de estudar amanhã às 4').summary, /Thursday, Mar 11 at 4:00\sPM/);
+  assert.equal(ask('adicione prova de biologia sexta às 10').title, 'Prova de biologia');
+  assert.equal(languageOf('o que eu tenho hoje?'), 'pt');
+  // English stays English.
+  for (const said of ['remind me to call mom tomorrow at 8', 'Chem test friday at 8', 'what is the mitochondria', 'add church to my calendar sunday']) assert.equal(languageOf(said), '', said);
+  const { isCrisis } = await import(new URL('js/crisis.js', root));
+  for (const said of ['quiero morir', 'me quiero matar', 'je veux mourir', 'quero morrer']) assert.ok(isCrisis(said), said);
+});

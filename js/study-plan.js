@@ -427,7 +427,8 @@ export function readWhen(text, now = new Date()) {
   // "Remind me at 8" at 10 am today means 8 tonight, not a time that has already passed.
   // A weekly thing starts on one of its own days: "every Monday starting April 1" is April 5.
   if (repeat === 'weekly' && days.length && date) while (!days.includes(CODES[date.getDay()])) date = addDays(date, 1);
-  const isToday = !date || date.getTime() === today.getTime();
+  // Only for something today: "every Sunday at 10" is 10 in the morning, whatever time it is now.
+  const isToday = date ? date.getTime() === today.getTime() : !days.length && repeat === 'none';
   if (hourOnly && bare && !evening && !morning && isToday && Number(time.slice(0, 2)) < 12) {
     const [hour, minute] = time.split(':').map(Number);
     if (hour * 60 + minute <= now.getHours() * 60 + now.getMinutes()) time = `${pad(hour + 12)}:${pad(minute)}`;
