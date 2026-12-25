@@ -130,8 +130,6 @@ fieldset.wizard-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr
 .help-results a span{color:var(--muted);font-size:.9rem}
 .tour-dialog{position:fixed;bottom:1rem;top:auto}
 .tour-highlight{position:relative;z-index:12;outline:3px solid var(--gold2);outline-offset:6px;box-shadow:0 0 32px var(--glow)}
-#calendarEventForm{display:grid;gap:.4rem}
-#calendarEventForm button{justify-self:start;margin-top:.5rem}
 #week-progress-wrap{margin-top:.8rem}
 @media(max-width:700px){
 	.bar{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:.5rem;padding-block:.55rem}

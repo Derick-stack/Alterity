@@ -280,6 +280,9 @@ test('weekly note: counts only, and an offline note for everyone', () => {
   assert.doesNotMatch(described, /SECRET/);
   assert.match(described, /3 of 7 days/);
   assert.match(weekly.localNote(summary), /solid week/);
+  const gentle = weekly.localNote(summary, true);
+  assert.doesNotMatch(gentle.replace(/\([^)]*\)/g, ''), /\d|gap|slipped|streak/i, 'Grace mode: no counting, no gaps pointed out');
+  assert.match(gentle, /You showed up for faith, fitness and focus this week/);
 });
 
 test('sections can be hidden; unknown names and bad rest days are dropped', () => {

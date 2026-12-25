@@ -108,6 +108,28 @@ const PHONE = { width: 390, height: 664 }; // iPhone 13 in Safari
     ok(state.hiddenSections.includes('workouts') && !state.dailyPicks.includes('fitness') && new Set(state.dailyPicks).size === 3, 'hiding Workouts swaps Fitness out of your three', JSON.stringify(state.dailyPicks));
     await ctx.close();
   }
+  // ---- Start here: one place to add events, and a guide that matches the app ----
+  {
+    const { ctx, page } = await visitor(PHONE, { name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 } });
+    await page.goto(BASE + 'start.html'); await page.waitForTimeout(700);
+    ok(!(await page.locator('main form').count()), 'Start here has no second event form');
+    const guide = await page.locator('#guide').innerText();
+    ok(/closed/i.test(await page.locator('#guide-faq').innerText()) && /phone calendar/i.test(await page.locator('#guide-faq').innerHTML()), 'the guide says how to be reminded with the app closed');
+    ok(!/streak freeze|momentum|V-taper|Future page/i.test(guide), 'and mentions nothing that’s gone', guide.match(/.{30}(streak freeze|momentum|V-taper|Future page).{30}/i)?.[0]);
+    await page.getByRole('link', { name: 'Add a calendar event' }).click(); await page.waitForURL(/calendar\.html/); await page.waitForTimeout(700);
+    const quick = await box(page, '#quick-add input, input#quick-add');
+    ok(quick && quick.y > 0 && quick.y < 664, '“Add a calendar event” goes straight to adding one', JSON.stringify(quick));
+    await ctx.close();
+  }
+  // ---- What's new ----
+  {
+    const { ctx, page } = await visitor(PHONE, { name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 } });
+    await page.goto(BASE + 'index.html'); await page.waitForTimeout(900);
+    await page.evaluate(() => { document.querySelector('#more-today')?.setAttribute('open', ''); });
+    const news = page.locator('#whats-new');
+    ok(await news.count() === 1 && await news.locator('li').count() <= 6 && /timer|workout/i.test(await news.innerText()) && /Journal/.test(await news.innerText()) && /remind/i.test(await news.innerText()), 'people who already use it are told what changed, briefly', await news.count() ? await news.innerText() : 'missing');
+    await ctx.close();
+  }
   ok(!errors.length, 'no page errors', errors.join(' | '));
   await browser.close();
   console.log(fails ? fails + ' FAILED' : 'ALL PASS');

@@ -1,4 +1,3 @@
-import { isScheduled, parseHabitDate } from './habit-utils.js';
 import { normalizeMusicPrefs, normalizePlaylists } from './music-links.js';
 import { normalizeGoal } from './goals.js';
 
@@ -426,7 +425,7 @@ function migrate(value) {
   const plan = objectOrEmpty(next.tomorrowPlan);
   next.tomorrowPlan = { date: /^\d{4}-\d{2}-\d{2}$/.test(plan.date || '') ? plan.date : '', text: typeof plan.text === 'string' ? plan.text.slice(0, 120) : '' };
   const note = objectOrEmpty(next.weeklyNote);
-  next.weeklyNote = { week: typeof note.week === 'string' ? note.week.slice(0, 10) : '', text: typeof note.text === 'string' ? note.text.slice(0, 1200) : '', source: note.source === 'ai' ? 'ai' : note.source === 'local' ? 'local' : '' };
+  next.weeklyNote = { week: typeof note.week === 'string' ? note.week.slice(0, 10) : '', text: typeof note.text === 'string' ? note.text.slice(0, 1200) : '', source: ['ai', 'local', 'grace'].includes(note.source) ? note.source : '' };
   return next;
 }
 
@@ -545,23 +544,6 @@ export function clearHabitLog(id, date = getDayKey()) {
     if (draft.floorLogs[date]) delete draft.floorLogs[date][id];
     if (draft.habits[date]) draft.habits[date][id] = false;
   });
-}
-
-export function useHabitFreeze(id, date = getDayKey()) {
-  const parsed = new Date(`${date}T12:00:00`);
-  parsed.setDate(parsed.getDate() - ((parsed.getDay() + 6) % 7));
-  const week = getDayKey(parsed);
-  const existing = state.habitLogs[date]?.[id];
-  const habit = state.habitDefinitions.find(item => item.id === id);
-  if (!habit || !isScheduled(habit, parseHabitDate(date), state.habitLogs) || state.habitFreezeWeeks[week] || existing?.status === 'yes' || existing?.freeze) return false;
-  update(draft => {
-    draft.habitLogs[date] ??= {};
-    draft.habitLogs[date][id] = { status: 'skip', note: 'Weekly streak freeze used', updatedAt: Date.now(), freeze: true };
-    draft.habits[date] ??= {};
-    draft.habits[date][id] = false;
-    draft.habitFreezeWeeks[week] = { date, habitId: id };
-  });
-  return true;
 }
 
 export function setWater(amount) {

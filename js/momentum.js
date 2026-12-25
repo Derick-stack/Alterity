@@ -79,5 +79,3 @@ export function isStalled(habit, logs, today = new Date()) {
   }
   return due >= 4;
 }
-
-export const chargeWord = charge => (charge >= 80 ? 'On fire' : charge >= 55 ? 'Building' : charge >= 25 ? 'Warming up' : charge > 0 ? 'Cooling' : 'Not started');

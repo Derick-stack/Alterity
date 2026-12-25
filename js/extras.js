@@ -235,12 +235,14 @@ export function liteGlass(nav = navigator) {
 
 /* ---------- What's new: a short note after an update, once ---------- */
 export const WHATS_NEW = {
-  version: '2026-12-24',
+  version: '2026-12-25',
   items: [
-    'Meridian knows your goals, and you can type “Add a goal” or “Schedule Chem Friday”.',
-    'Search finds words inside your notes, cards and glossary.',
-    'Private mode, smart reminders, profiles and home layout in Settings.',
-    'Cardio log and 1-rep max in Workouts. Faith can be hidden.'
+    'Leave whenever you like: a timer, workout, practice test or lesson you started is still there when you come back.',
+    'One streak: finish your Daily Three. XP and levels moved to Progress.',
+    'Reminders show on every page, and can go in your phone’s calendar.',
+    'One Journal for reflections, gratitude, prayers and workout notes.',
+    'Search finds every page and setting, typos included. “Future” is now “Goals”.',
+    'Workout plans start with strength or your sport.'
   ]
 };
 function renderWhatsNew() {

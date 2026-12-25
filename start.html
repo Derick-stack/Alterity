@@ -36,7 +36,6 @@
 <section class="hero"><h1>Start here</h1><p>Build a steady first week, one real action at a time.</p><p class="field-note">Free to use, with no ads. No account needed: your progress saves in this browser, and you can sign in later to sync.</p>
 <div class="marquee" aria-hidden="true"><div class="marquee-track"><span>Read today’s verse</span><span>25-minute focus</span><span>Log a workout</span><span>Review 10 flashcards</span><span>Pray for a friend</span><span>Drink water</span><span>Plan tomorrow</span><span>Walk 15 minutes</span><span>Write one line of gratitude</span><span>Stretch</span><span>Study for your test</span></div></div></section>
 <div class="grid"><section class="card" data-tour="first-week"><h2>Your first week</h2><div class="today-ring first-week-ring" id="week-progress-wrap" role="progressbar" aria-label="First-week checklist progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div><strong id="week-percent">0%</strong><span>steps complete</span></div></div><p id="week-count" aria-live="polite"></p><ul class="list" id="steps"></ul></section>
-<section class="card" data-tour="calendar"><h2>Add a calendar event</h2><form id="calendarEventForm"><label for="event-title">Event name</label><input id="event-title" type="text" maxlength="80" required><label for="event-date">Date</label><input id="event-date" type="date" required><label for="event-type">Type</label><select id="event-type"><option value="custom" selected>Other</option><option value="workout">Workout</option><option value="faith">Prayer or faith</option><option value="focus">Focus block</option></select><button>Save event</button></form><ul class="list" id="start-events" aria-live="polite"></ul></section>
 <section class="card"><h2>How it works</h2><p>Pick three areas, do one thing in each, and that’s a full day. Your streak counts full days in a row, and it’s the only score you need to watch.</p><p>You can use Alterity two ways. In <strong>guest mode</strong> there is no account: everything is saved only in this browser, so clearing site data erases it; use Export in Settings to back it up. If you <strong>create an account</strong>, your data is also synced to the cloud so you can use it on other devices, and the app asks before uploading anything from guest mode.</p></section></div>
 <section class="card guide" id="guide" aria-labelledby="guide-title">
 <p class="eyebrow">How to use Alterity</p>
@@ -74,14 +73,14 @@
 <h3 id="guide-pages-title">Every page, in one line each</h3>
 <dl class="guide-pages">
 <div><dt><a href="index.html">Today</a></dt><dd>Your Daily Three score, quick habits, the Meridian coach, today’s workout and verse.</dd></div>
-<div><dt><a href="focus.html">Focus</a></dt><dd>Pomodoro timer with a growing plant, focus tasks, and a parking lot for stray thoughts.</dd></div>
+<div><dt><a href="focus.html">Focus</a></dt><dd>A focus timer that keeps going when you open another page, focus tasks, and a parking lot for stray thoughts.</dd></div>
 <div><dt><a href="focus.html#study">Study</a></dt><dd>Classes, notes, flashcards, practice tests, a tutor, grade calculator and test countdowns.</dd></div>
 <div><dt><a href="workouts.html">Workouts</a></dt><dd>Your weekly plan, guided sessions with rest timers, a coach, programs and an exercise library.</dd></div>
 <div><dt><a href="habits.html">Habits</a></dt><dd>Yes, No or Skip for each habit, your last 7 days at a glance, and floor reps for hard days.</dd></div>
 <div><dt><a href="faith.html">Faith</a></dt><dd>Bible reading plans, devotionals, prayer requests with partners, scripture cards and traditional prayers.</dd></div>
 <div><dt><a href="journal.html">Journal</a></dt><dd>One private place for reflections, gratitude, prayers and workout notes.</dd></div>
-<div><dt><a href="calendar.html">Calendar</a></dt><dd>Events and test dates. Type “Chem test Friday 3pm” and it fills in the details.</dd></div>
-<div><dt><a href="progress.html">Progress</a></dt><dd>Habit and lift charts, badges, and your year in review.</dd></div>
+<div><dt><a href="calendar.html">Calendar</a></dt><dd>Events, test dates and reminders. Type “Chem test Friday 3pm” and it fills in the details.</dd></div>
+<div><dt><a href="progress.html">Progress</a></dt><dd>Habit and lift charts, badges, levels, and your year in review.</dd></div>
 <div><dt><a href="future.html">Goals</a></dt><dd>Targets and due dates, a quarter-by-quarter plan, a vision board and letters to your future self.</dd></div>
 <div><dt><a href="settings.html">Settings</a></dt><dd>Daily Three, sections to hide, theme, reminders, training options, and export or delete your data.</dd></div>
 </dl>
@@ -129,7 +128,7 @@
 <section class="guide-part" id="guide-ai" aria-labelledby="guide-ai-title">
 <h3 id="guide-ai-title">AI helpers</h3>
 <ul>
-<li><strong>Meridian</strong> on Today answers questions about your day and suggests a next step.</li>
+<li><strong>Meridian</strong> on Today answers questions about your day, and adds goals, habits, events and study sessions once you tap yes.</li>
 <li><strong>The workout coach</strong> turns a pasted plan into your week and swaps exercises for your equipment.</li>
 <li><strong>Study tools</strong> clean up notes, make flashcards and practice tests, and the tutor teaches step by step. They ask before sending your study text anywhere.</li>
 </ul>
@@ -144,6 +143,8 @@
 <section class="guide-part" id="guide-faq" aria-labelledby="guide-faq-title">
 <h3 id="guide-faq-title">Questions</h3>
 <details><summary>My phone and laptop show different things.</summary><p>Make sure both are signed in to the same account and the dot on your name is green. On iPhone, sign in inside the home-screen app, not only in Safari. Then tap <strong>Sync now</strong> on <a href="account.html">Account</a> on each device.</p></details>
+<details><summary>Can it remind me when Alterity is closed?</summary><p>Yes, through your phone’s own calendar. Turn on <strong>Remind me</strong> for an event and tap <strong>Add to phone calendar</strong>, or do the same for the daily reminder in <a href="settings.html#notifications">Settings → Notifications</a>. While Alterity is open, reminders show on every page, and anything you missed shows when you next open it.</p></details>
+<details><summary>I left in the middle of something. Is it gone?</summary><p>No. A focus timer, a workout, a practice test, a lesson and anything half-typed wait for you on this device. Open the same page to go on.</p></details>
 <details><summary>I missed a day. Did I lose my streak?</summary><p>Probably not. Once a month a missed day is covered for you, and a rest day you pick in Settings never counts against you. Two missed days in a row start a new streak.</p></details>
 <details><summary>How do I change my workout weights?</summary><p>Type the new weight when you log a set. That exercise remembers it until you change it again.</p></details>
 <details><summary>Can I hide pages I don’t use?</summary><p>Yes. In <a href="settings.html#profile">Settings → Sections</a>, switch off what you don’t need. It leaves the menu, and you can turn it back on anytime.</p></details>
