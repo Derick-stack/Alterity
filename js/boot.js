@@ -37,7 +37,9 @@ const pages = {
 };
 const page = document.body.dataset.page;
 const entry = pages[page];
-void (entry ? import(`./pages/${entry[0]}.js`).then(module => module[entry[1]]()) : Promise.resolve()).then(() => {
+void (entry ? import(`./pages/${entry[0]}.js`).then(module => module[entry[1]]()) : Promise.resolve()).finally(() => {
+  dispatchEvent(new Event('alterity-ready')); // js/vt.js sends a form that was sent too early
+}).then(() => {
   if (page && !['loginPage', 'accountPage'].includes(page)) {
     startReminders();
     // The welcome wizard only opens on Today and Start, so a shared link to another page opens straight to it.

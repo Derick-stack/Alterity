@@ -281,6 +281,10 @@ function reportButton() {
   return button;
 }
 
+/** Typing, choosing in a dialog, or looking at a card to confirm: a message that isn't urgent waits. */
+export const occupied = () => Boolean(document.activeElement?.matches?.('input:not([type="checkbox"]):not([type="radio"]):not([type="button"]), textarea, select, [contenteditable="true"]') || document.querySelector('dialog[open]')
+  || [...document.querySelectorAll('[data-proposal="pending"]')].some(card => { const box = card.getBoundingClientRect(); return box.height && box.bottom > 0 && box.top < innerHeight; }));
+
 export function toast(message, { actionLabel, onAction, duration = 4000, success = false, detail = '' } = {}) {
   const region = $('#toast-region');
   if (!region) return;
@@ -290,6 +294,8 @@ export function toast(message, { actionLabel, onAction, duration = 4000, success
   region.append(item);
   const action = $('.toast-action', item);
   if (action) action.addEventListener('click', () => { onAction(); item.remove(); });
+  // In the way? A tap on the message itself puts it away.
+  text.addEventListener('click', () => item.remove());
   window.setTimeout(() => item.remove(), duration);
 }
 
@@ -325,9 +331,9 @@ function labelSaveShortcuts() {
 
 export function confirmDialog({ title, message, confirmLabel = 'Continue', danger = false, body = null }) {
   return new Promise(resolve => {
-    const dialog = h('dialog', { class: 'dialog' },
+    const dialog = h('dialog', { class: 'dialog', 'aria-labelledby': 'confirm-title', 'aria-describedby': 'confirm-message' },
       h('form', { method: 'dialog' },
-        h('h2', {}, title), h('p', {}, message), body,
+        h('h2', { id: 'confirm-title' }, title), h('p', { id: 'confirm-message' }, message), body,
         h('div', { class: 'dialog-actions' },
           h('button', { value: 'cancel', class: 'ghost' }, 'Cancel'),
           h('button', { value: 'confirm', class: danger ? 'danger' : '' }, confirmLabel))));

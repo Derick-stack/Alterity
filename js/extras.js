@@ -2,7 +2,7 @@
 // profiles, home layout, a greeting that follows your priorities, and milestone memories.
 import { showReminder } from './reminders.js';
 import { RUN_KEYS, getDayKey, getState, personalHour, subscribe, update } from './store.js';
-import { h, toast } from './ui.js';
+import { occupied, h, toast } from './ui.js';
 
 /* ---------- Private mode: blur journals, prayers, notes and chats until tapped ---------- */
 // Elements on any page that hold personal writing. Blurred while Private mode is on; tap one to peek.
@@ -50,7 +50,10 @@ export function smartNudges(state = getState(), now = new Date()) {
   const nudges = [];
   if (rules.habits !== false && evening) {
     const log = state.habitLogs?.[today] || {};
-    const open = (state.habitDefinitions || []).filter(habit => !habit.archived && (habit.schedule?.type || 'daily') === 'daily' && !log[habit.id]);
+    // Not in someone's first day, before they've checked off anything: they only just got here.
+    const startedAt = Number(state.onboarding?.startedAt);
+    const newcomer = Boolean(state.onboarding) && (!startedAt || now - startedAt < 864e5) && !Object.keys(state.habitLogs || {}).length;
+    const open = newcomer ? [] : (state.habitDefinitions || []).filter(habit => !habit.archived && (habit.schedule?.type || 'daily') === 'daily' && !log[habit.id]);
     if (open.length) nudges.push({ id: 'habits', title: open.length === 1 ? `“${open[0].title}” is still open today` : `${open.length} habits are still open today`, body: 'A small version still counts.', url: 'habits.html' });
   }
   if (rules.tests !== false && now.getHours() >= 15) {
@@ -69,7 +72,8 @@ export function smartNudges(state = getState(), now = new Date()) {
 }
 function checkNudges() {
   const [nudge] = smartNudges();
-  if (!nudge) return;
+  // Not on top of what you're typing or about to tap: it tries again in a minute.
+  if (!nudge || (!document.hidden && occupied())) return;
   markFired(nudge.id);
   if (document.hidden) { void showReminder({ title: nudge.title, body: nudge.body, url: nudge.url, tag: `alterity-${nudge.id}` }); return; }
   toast(`${nudge.title}. ${nudge.body}`, { duration: 9000, actionLabel: 'Open', onAction: () => { location.href = nudge.url; } });

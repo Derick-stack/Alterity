@@ -613,10 +613,10 @@ const LEAD_IN = /^(?:(?:yo|hey|hi|hello|ok|okay|so|um+|uh+|well|also|alright|bro
  * Reads a message this device can answer by itself. Returns what parseCommand does: { kind: 'show', text, links }, or a
  * change to confirm, or null for everything else. `ai`: the AI will answer if this doesn't, so leave teaching to it.
  */
-export function understand(input, now = new Date(), { ai = false, state = getState() } = {}) {
+export function understand(input, now = new Date(), { ai = false, talking = false, state = getState() } = {}) {
   const said = String(input).trim().replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\s+/g, ' ');
   if (said.length < 3 || said.length > 160 || mayNeedHelp(said)) return null;
-  const read = text => { for (const reader of READERS) { const answer = reader(text, now, state, { ai }); if (answer) return answer; } return null; };
+  const read = text => { for (const reader of READERS) { const answer = reader(text, now, state, { ai, talking }); if (answer) return answer; } return null; };
   const plain = said.replace(LEAD_IN, '');
   const fixed = fixTypos(plain);
   if (plain.length < 3) return null;

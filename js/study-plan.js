@@ -192,6 +192,12 @@ function to24(hour, minute, meridiem, fallbackPm) {
 const LENGTH = `(?:((?:a\\s+)?half(?:\\s+an?)?\\s+hour)|(an?\\s+hour\\s+and\\s+a\\s+half)|(\\d{1,2}\\.\\d|${howMany})\\s*(min(?:ute)?s?|hours?|hrs?|h)(\\s+and\\s+a\\s+half)?)\\b`;
 const lengthOf = ([, half, more, many, , unit, extra]) => (half ? 30 : more ? 90 : Math.round((Number(many) || amount(many)) * (/^h/i.test(unit) ? 60 : 1)) + (extra ? 30 : 0));
 
+/** "An hour and a half", "2 hours long", "for 45 min": the minutes, when that's all it says; otherwise 0. */
+export function readLength(text) {
+  const match = new RegExp(`^(?:(?:for|about|around|like)\\s+)?${LENGTH}(?:\\s+long)?$`, 'i').exec(String(text || '').trim());
+  return match ? lengthOf(match) : 0;
+}
+
 /**
  * The one date-and-time reader, used by the Calendar's quick add and by Meridian: "tonight at 8",
  * "January 12", "Fri 3pm", "the 12th", "in 3 days", "every Tue and Thu 4-6pm".
