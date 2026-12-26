@@ -82,8 +82,9 @@ const touch = (page, points, selector) => page.evaluate(([points, selector]) => 
     new MutationObserver(() => window.__seen.push(main.style.transform)).observe(main, { attributes: true, attributeFilter: ['style'] });
   });
   await p.evaluate(() => {
-    const target = document.elementFromPoint(150, 400);
-    const make = x => new Touch({ identifier: 1, target, clientX: x, clientY: 400 });
+    // From the page's title: a habit has a swipe of its own (right checks it off).
+    const y = Math.round(document.querySelector('.hero').getBoundingClientRect().top + 30); const target = document.elementFromPoint(150, y);
+    const make = x => new Touch({ identifier: 1, target, clientX: x, clientY: y });
     target.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [make(150)], changedTouches: [make(150)] }));
     // Over 90 px, so it goes back however long this takes: a shorter swipe has to be quick (js/dock.js).
     [170, 210, 260].forEach(x => document.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, touches: [make(x)], changedTouches: [make(x)] })));
