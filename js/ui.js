@@ -236,6 +236,9 @@ export function mountShell() {
   labelSaveShortcuts();
   initFolds();
   if (!$('#toast-region')) document.body.append(h('div', { id: 'toast-region', class: 'toast-region', 'aria-live': 'polite', 'aria-atomic': 'false' }));
+  let carried = null;
+  try { carried = JSON.parse(sessionStorage.getItem(CARRIED)); sessionStorage.removeItem(CARRIED); } catch { /* none */ }
+  if (carried?.message) toast(carried.message, { success: Boolean(carried.success), detail: carried.detail || '' });
   applyTheme(getState(), { instant: true });
   // The top bar is taller on a computer and with bigger text: links to a spot on the page land below it.
   if (header && typeof ResizeObserver === 'function') new ResizeObserver(() => rememberLook()).observe(header);
@@ -287,8 +290,14 @@ function reportButton() {
 export const occupied = () => Boolean(document.activeElement?.matches?.('input:not([type="checkbox"]):not([type="radio"]):not([type="button"]), textarea, select, [contenteditable="true"]') || document.querySelector('dialog[open]')
   || [...document.querySelectorAll('[data-proposal="pending"]')].some(card => { const box = card.getBoundingClientRect(); return box.height && box.bottom > 0 && box.top < innerHeight; }));
 
+const CARRIED = 'alterity-message';
+let leaving = false;
+/** Loads this page again. A message that comes up while it's on its way out is shown on the new page, so it isn't lost. */
+export function loadAgain() { leaving = true; location.reload(); }
+
 /** A short message at the bottom. `passing`: a nudge, not an answer to something you did, so it leaves as soon as you start typing. */
 export function toast(message, { actionLabel, onAction, duration = 4000, success = false, detail = '', passing = false } = {}) {
+  if (leaving && !actionLabel && typeof message === 'string') try { sessionStorage.setItem(CARRIED, JSON.stringify({ message, success, detail })); } catch { /* storage blocked: it's shown for as long as this page lasts */ }
   const region = $('#toast-region');
   if (!region) return;
   const text = h('span', { class: 'toast-text' }, message, detail ? h('small', { class: 'toast-detail' }, detail) : null);

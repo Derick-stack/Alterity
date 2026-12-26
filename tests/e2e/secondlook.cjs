@@ -272,6 +272,18 @@ const events = page => page.evaluate(() => JSON.parse(localStorage.getItem('lass
     await ctx.close();
   }
 
+  // A message that comes up while the page is loading itself again (new things from another device) is shown on the new page.
+  {
+    const { ctx, page } = await open(browser, 'index.html', { when: '' });
+    const again = page.waitForEvent('load');
+    await page.evaluate(async () => { const [{ showFresh }, { toast }] = await Promise.all([import('./js/fresh.js'), import('./js/ui.js')]); showFresh(); toast('That is your own invite link.', { success: true }); }).catch(() => {});
+    await again; await page.locator('.toast', { hasText: 'own invite link' }).waitFor({ timeout: 5000 }).catch(() => {});
+    ok(await page.locator('.toast', { hasText: 'own invite link' }).count() === 1, 'a message that arrives while the page loads again isn’t lost');
+    await page.reload(); await page.waitForTimeout(900);
+    ok(await page.locator('.toast', { hasText: 'own invite link' }).count() === 0, 'and it’s shown once');
+    await ctx.close();
+  }
+
   // Signed in with the AI on: what someone says about not being safe is answered here, and its words never go to the AI, not even later.
   {
     const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });

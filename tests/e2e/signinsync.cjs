@@ -9,7 +9,7 @@ const ME = { id: '00000000-0000-4000-8000-000000000001', email: 'me@example.com'
 const cloud = require('../fake-database.cjs')();
 const cloudWith = notes => { cloud.db = { settings: [{ user_id: ME.id, data: { studyNotes: notes, onboarding: { completed: true, skipped: true, startedAt: 1 } } }] }; };
 const note = id => ({ id, title: id, body: 'x', notebook: 'General', createdAt: 1, updatedAt: 1 });
-const waitFor = async (check, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await check()) return true; await new Promise(r => setTimeout(r, 150)); } return false; };
+const waitFor = async (check, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await (async () => check())().catch(error => { if (/context was destroyed|navigation/i.test(error.message)) return false; throw error; })) return true; await new Promise(r => setTimeout(r, 150)); } return false; };
 
 async function device(browser, { signedIn = true, linked = true, guestNotes = [], standalone = false } = {}) {
   const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });

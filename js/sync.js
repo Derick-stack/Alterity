@@ -1,6 +1,7 @@
 import { clearData, getState, update } from './store.js';
 import { supabaseConfigured } from './config.js';
 import { pageBusy, showFresh } from './fresh.js';
+import { loadAgain } from './ui.js';
 
 export { pageBusy };
 
@@ -168,7 +169,7 @@ const REFRESH_EVERY = 120_000;
 
 function showRemoteChanges(toast, resumed) {
   if (resumed) { showFresh(); return; }
-  toast('Updated with changes from your other device.', { actionLabel: 'Refresh', duration: 8000, onAction: () => window.location.reload() });
+  toast('Updated with changes from your other device.', { actionLabel: 'Refresh', duration: 8000, onAction: loadAgain });
 }
 
 export async function refreshFromCloud(userId, client, toast, { resumed = false } = {}) {

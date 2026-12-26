@@ -170,7 +170,7 @@ async function setup(browser, { signedIn = true, partners = [], status = [], che
   {
     const { ctx, page, calls } = await setup(browser, { peek: { inviter_name: 'Ada', status: 'own' } });
     await page.goto(BASE + 'index.html?partner=abc123def456', { waitUntil: 'networkidle' });
-    await page.waitForTimeout(500);
+    await page.locator('.toast', { hasText: 'your own invite' }).waitFor({ timeout: 8000 }).catch(() => {}); // the page may load itself once more first
     ok(/your own invite/.test(await page.locator('#toast-region').innerText()), 'own invite explained');
     ok(!calls.some(c => c.table === 'rpc/accept_partner_invite'), 'own invite is not accepted');
     await ctx.close();

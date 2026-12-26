@@ -5,7 +5,7 @@ if (window.top !== window.self) {
   try { window.top.location.replace(location.href); } catch { /* the framing site blocks navigation; stay hidden */ }
 }
 import { mountLock } from './app-lock.js';
-import { mountShell } from './ui.js';
+import { loadAgain, mountShell } from './ui.js';
 import { initHelp } from './pages/help.js';
 import { showOnboardingIfNeeded } from './pages/onboarding.js';
 import { startReminders } from './reminders.js';
@@ -66,7 +66,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   if (navigator.serviceWorker.controller) {
     let reloading = false;
     // Never in the middle of a sentence, a timer or a workout: then it waits until that's done.
-    const loadNew = () => { if (pageBusy()) window.setTimeout(loadNew, 4000); else location.reload(); };
+    const loadNew = () => { if (pageBusy()) window.setTimeout(loadNew, 4000); else loadAgain(); };
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; loadNew(); } });
   }
 }

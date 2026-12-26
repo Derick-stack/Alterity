@@ -31,7 +31,7 @@ const addNote = (page, id, body) => page.evaluate(async ([id, body]) => {
 }, [id, body]);
 const localNotes = page => page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')).studyNotes.map(note => note.id).sort());
 const cloudNotes = () => (db.settings?.[0]?.data?.studyNotes || []).map(note => note.id).sort();
-const waitFor = async (check, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await check()) return true; await new Promise(r => setTimeout(r, 150)); } return false; };
+const waitFor = async (check, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await (async () => check())().catch(error => { if (/context was destroyed|navigation/i.test(error.message)) return false; throw error; })) return true; await new Promise(r => setTimeout(r, 150)); } return false; };
 
 (async () => {
   const browser = await chromium.launch();

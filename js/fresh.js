@@ -1,6 +1,6 @@
 // The saved data changed behind this page's back: on another device, or in another tab. Most pages draw themselves
 // once, so the page is loaded again to show it, unless that would interrupt something; then a message offers it.
-import { $$, toast } from './ui.js';
+import { $$, loadAgain, toast } from './ui.js';
 
 let typedAt = 0;
 globalThis.document?.addEventListener?.('input', () => { typedAt = Date.now(); }, true);
@@ -23,7 +23,7 @@ export function showFresh(message = 'Updated with changes from your other device
   // Three times a minute at most: if something kept changing, the page would keep loading.
   let recent = [];
   try { recent = JSON.parse(sessionStorage.getItem(LOADED) || '[]').filter(at => Date.now() - at < 60_000); } catch { /* none */ }
-  if (!pageBusy() && recent.length < 3) { sessionStorage.setItem(LOADED, JSON.stringify([...recent, Date.now()])); location.reload(); return; }
+  if (!pageBusy() && recent.length < 3) { sessionStorage.setItem(LOADED, JSON.stringify([...recent, Date.now()])); loadAgain(); return; }
   if ($$('.toast-text').some(item => item.textContent === message)) return;
-  toast(message, { actionLabel: 'Refresh', duration: 8000, onAction: () => location.reload() });
+  toast(message, { actionLabel: 'Refresh', duration: 8000, onAction: loadAgain });
 }

@@ -6,7 +6,7 @@ let fails = 0; const ok = (c, m, x = '') => { console.log((c ? 'PASS ' : 'FAIL '
 const BASE = 'http://localhost:8765/';
 const ME = { id: '00000000-0000-4000-8000-000000000001', email: 'me@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: { provider: 'email' } };
 const { db, rest } = require('../fake-database.cjs')();
-const waitFor = async (check, ms = 9000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await check()) return true; await new Promise(r => setTimeout(r, 150)); } return false; };
+const waitFor = async (check, ms = 9000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await (async () => check())().catch(error => { if (/context was destroyed|navigation/i.test(error.message)) return false; throw error; })) return true; await new Promise(r => setTimeout(r, 150)); } return false; };
 // A new device loads its page once more to show what arrived: wait until its first sync is over and it has stopped doing that.
 const settled = page => page.waitForFunction(() => { const at = JSON.parse(localStorage.getItem('lassitude')).accountSync?.lastSyncedAt; return at && Date.now() - new Date(at) > 1500 && performance.now() > 1500; }, null, { timeout: 30000, polling: 200 });
 async function device(browser, seed) {
