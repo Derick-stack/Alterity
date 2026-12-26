@@ -90,7 +90,11 @@ export function initProgress() {
   function renderTrends() {
     const state = getState();
     const emptyNote = $('[data-trends-empty]');
-    if (emptyNote) emptyNote.hidden = activeDayCount(state) > 0 || state.workoutSessions.length > 0 || state.workoutLogs.length > 0;
+    // Nothing yet? Then one line on how to start, not three empty charts.
+    const any = activeDayCount(state) > 0 || state.workoutSessions.length > 0 || state.workoutLogs.length > 0;
+    if (emptyNote) emptyNote.hidden = any;
+    $('.trend-grid').hidden = !any;
+    if (!any) return;
     const today = new Date();
     today.setHours(23, 59, 59, 999);
     const threeRows = weeks().map(days => {
@@ -208,13 +212,18 @@ function mountYearReview() {
       ['Journal entries', review.journal], ['Goals finished', review.goalsDone.length], ['Milestones', review.milestones.length]
     ].filter(([, value]) => value && value !== '0 min' && value !== '0 days');
     const chart = h('div', { 'data-chart': 'year' });
+    const board = list => h('dl', { class: 'review-tiles' }, list.map(([label, value]) => h('div', { class: 'review-tile' }, h('dt', {}, label), h('dd', {}, String(value)))));
+    // Four numbers say it; the rest is there when you want it, and stays open while you look at other years.
+    const open = body.querySelector('.review-more')?.open;
     body.replaceChildren(...[
       review.highlights.length ? h('ul', { class: 'review-highlights' }, review.highlights.map(text => h('li', {}, text))) : null,
-      h('dl', { class: 'review-tiles' }, tiles.map(([label, value]) => h('div', { class: 'review-tile' }, h('dt', {}, label), h('dd', {}, String(value))))),
-      chart,
-      review.goalsDone.length ? h('p', { class: 'field-note' }, `Goals finished: ${review.goalsDone.join(', ')}.`) : null,
-      review.milestones.length ? h('p', { class: 'field-note' }, `Milestones: ${review.milestones.join(', ')}.`) : null,
-      h('p', { class: 'field-note' }, 'Counted from what’s saved on this device (and your account when signed in). A day counts when you checked off a habit, trained, focused or finished your Daily Three.')
+      board(tiles.slice(0, 4)),
+      h('details', { class: 'review-more', ...(open ? { open: '' } : {}) }, ...[h('summary', {}, 'All the numbers, month by month'),
+        tiles.length > 4 ? board(tiles.slice(4)) : null,
+        chart,
+        review.goalsDone.length ? h('p', { class: 'field-note' }, `Goals finished: ${review.goalsDone.join(', ')}.`) : null,
+        review.milestones.length ? h('p', { class: 'field-note' }, `Milestones: ${review.milestones.join(', ')}.`) : null,
+        h('p', { class: 'field-note' }, 'Counted from what’s saved on this device (and your account when signed in). A day counts when you checked off a habit, trained, focused or finished your Daily Three.')].filter(Boolean))
     ].filter(Boolean));
     columnChart(chart, review.byMonth.map((value, index) => ({ label: MONTHS[index], short: MONTHS[index].slice(0, 1), value, detail: `${MONTHS[index]}: ${value} day${value === 1 ? '' : 's'}` })), { title: 'Days you showed up, by month', unit: 'days', format: value => String(Math.round(value)) });
   }

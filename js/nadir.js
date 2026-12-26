@@ -2,7 +2,7 @@ import { mayHaveSession, SUPABASE_ANON_KEY, SUPABASE_URL, supabaseConfigured } f
 import { aiLocked, getDayKey, getState, markDevotionalRead, setWater, update } from './store.js';
 import { isScheduled, parseHabitDate } from './habit-utils.js';
 import { threeStreak } from './streak.js';
-import { $, h, toast } from './ui.js';
+import { $, $$, h, toast } from './ui.js';
 import { richText } from './rich-text.js';
 import { evaluate, resolveCalc } from './calc.js';
 import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
@@ -657,10 +657,23 @@ export function mountNadir(root) {
         else {
           const yes = h('button', { type: 'button', class: 'nadir-action', 'data-confirm': '' }, item.proposal.confirm);
           const no = h('button', { type: 'button', class: 'nadir-action ghost', 'data-cancel': '' }, 'Cancel');
-          const finish = (done, message) => {
+          // What happened is said right where you tapped, with Undo next to it, so no message covers the chat.
+          const finish = (done, message, change = null) => {
             item.proposal.status = done ? 'done' : 'cancelled'; item.proposal.result = message; proposals.delete(item.proposal.id); saveHistory(history);
             logAction(item.proposal.tool || pending.kind, pending.summary, done ? 'completed' : 'cancelled');
-            card.replaceWith(h('p', { class: 'nadir-proposal-result' }, message));
+            const line = h('p', { class: 'nadir-proposal-result' }, message);
+            if (done) $$('[data-undo]', log).forEach(button => button.remove()); // only the last change can be taken back
+            if (change) {
+              const back = h('button', { type: 'button', class: 'nadir-action ghost', 'data-undo': '', 'aria-label': `Undo: ${change.summary}` }, 'Undo');
+              back.addEventListener('click', () => {
+                if (lastChange === change) lastChange = null;
+                change.undo(); item.proposal.result = `Undone: ${change.summary}`; saveHistory(history);
+                line.replaceChildren(item.proposal.result);
+              });
+              line.append(' ', back);
+            }
+            card.replaceWith(line);
+            scrollToEnd();
           };
           // A study plan is a small editable list: untick a session or change its title, day or time first.
           let rows = null;
@@ -682,19 +695,18 @@ export function mountNadir(root) {
               message = 'That didn’t save. Nothing was changed.';
               item.proposal.status = 'cancelled'; logAction(item.proposal.tool || pending.kind, pending.summary, 'rejected', 'Saving failed');
             }
-            // A change that can be undone (moving or deleting an event) offers Undo in the toast.
+            // A change that can be undone (moving or deleting an event) offers Undo.
             if (message && typeof message === 'object') {
               const { text: said, undo } = message;
               // Saved: "make it 7 instead" now changes this event.
               if (message.eventId && lastEvent?.proposalId === item.proposal.id) lastEvent = { ...lastEvent, proposalId: null, eventId: message.eventId, age: undefined };
               const change = undo ? { summary: pending.summary, undo } : null;
               lastChange = change;
-              toast(said, change ? { actionLabel: 'Undo', duration: 7000, onAction: () => { if (lastChange === change) lastChange = null; undo(); toast('Undone.'); } } : {});
-              finish(true, said);
+              finish(true, said, change);
               return;
             }
             lastChange = null; // the last change can't be taken back, and undoing an older one would be a surprise
-            toast(message); finish(true, message);
+            finish(true, message);
           });
           no.addEventListener('click', () => finish(false, 'Cancelled. Nothing was changed.'));
           card.append(h('div', { class: 'nadir-actions' }, yes, no, pending.href ? h('a', { class: 'nadir-action ghost', href: pending.href }, 'Open') : null));
@@ -849,7 +861,7 @@ export function mountNadir(root) {
     // doesn't turn study talk like "I want to learn…" into goals.
     if (/^(?:please\s+|can you\s+)?(?:undo(?:\s+(?:that|it|this|the last (?:one|change|thing)))?|take (?:that|it|this) back)[.!?]*$/i.test(plain.trim())) {
       const change = lastChange; lastChange = null;
-      if (change) change.undo();
+      if (change) { change.undo(); $$('[data-undo]', log).forEach(button => button.remove()); }
       add('assistant', change ? `Undone: ${change.summary}` : 'I can only undo the last thing you confirmed here since you opened this page. Tell me what to change instead, like “delete chem test” or “move chem to 5”.');
       setBusy(false);
       return;

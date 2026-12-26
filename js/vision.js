@@ -231,7 +231,7 @@ export function mountVision() {
     const sealed = letters.filter(letter => letter.opens > today);
     const text = h('textarea', { id: 'letter-text', rows: '5', maxlength: '4000', placeholder: 'Dear future me…' });
     const when = h('select', { id: 'letter-opens' }, [[3, 'In 3 months'], [6, 'In 6 months'], [12, 'In 1 year']].map(([months, label]) => h('option', { value: String(months), selected: months === 6 }, label)));
-    const formNode = h('form', { class: 'letter-form' }, h('label', { for: 'letter-text' }, 'Write to who you’ll be. What do you hope has changed? What do you want to remember about now?'), text, h('label', { for: 'letter-opens' }, 'Open it'), when, h('button', { type: 'submit' }, 'Seal the letter'));
+    const formNode = h('form', { class: 'letter-form lights-up' }, h('label', { for: 'letter-text' }, 'Write to who you’ll be. What do you hope has changed? What do you want to remember about now?'), text, h('label', { for: 'letter-opens' }, 'Open it'), when, h('button', { type: 'submit' }, 'Seal the letter'));
     keepDraft(text, 'letter');
     formNode.addEventListener('submit', event => {
       event.preventDefault();
@@ -243,9 +243,9 @@ export function mountVision() {
       saved(`Sealed. It opens on ${date.toLocaleDateString(undefined, { dateStyle: 'long' })}.`);
       renderLetters();
     });
-    const readyNodes = ready.map(letter => {
+    const readyNodes = ready.map((letter, index) => {
       const body = h('div', { class: 'letter-body', hidden: !letter.opened }, ...letter.text.split(/\n+/).map(line => h('p', {}, line)));
-      const open = h('button', { type: 'button' }, letter.opened ? 'Read again' : 'Open it');
+      const open = h('button', { type: 'button', class: letter.opened || index ? 'ghost' : '' }, letter.opened ? 'Read again' : 'Open it');
       open.addEventListener('click', () => { body.hidden = false; open.hidden = true; update(state => { const entry = state.futureLetters.find(item => item.id === letter.id); if (entry) entry.opened = true; }); });
       return h('article', { class: 'letter-ready' }, h('p', { class: 'eyebrow' }, letter.opened ? 'Opened' : 'Ready to open'), h('h3', {}, `A letter from you, written ${new Date(`${letter.written}T12:00:00`).toLocaleDateString(undefined, { dateStyle: 'long' })}`), open, body);
     });

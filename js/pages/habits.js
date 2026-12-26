@@ -36,10 +36,18 @@ export function initHabits() {
   $$('[data-log-day]').forEach(button => button.addEventListener('click', () => {
     dayOffset = Number(button.dataset.logDay);
     $$('[data-log-day]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
-    $('#habit-day-note').textContent = dayOffset ? `Logging for yesterday, ${logDate().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}.` : 'Forgot to log last night? Switch to Yesterday to catch up.';
     render();
   }));
   const logDate = () => { const date = new Date(); date.setHours(12, 0, 0, 0); date.setDate(date.getDate() - dayOffset); return date; };
+  // Says which day you're logging, or that last night is still open. Nothing to catch up on? Then it's quiet.
+  const renderDayNote = state => {
+    const night = new Date(); night.setHours(12, 0, 0, 0); night.setDate(night.getDate() - 1);
+    const key = habitDateKey(night);
+    const open = Object.keys(state.habitLogs).some(day => day < key) && state.habitDefinitions.some(habit => !habit.archived && isScheduled(habit, night, state.habitLogs) && !state.habitLogs[key]?.[habit.id]);
+    const note = $('#habit-day-note');
+    note.textContent = dayOffset ? `Logging for yesterday, ${logDate().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}.` : open ? 'Forgot to log last night? Switch to Yesterday to catch up.' : '';
+    note.hidden = !note.textContent;
+  };
   const form = $('#habit-definition-form');
   const schedule = $('#habit-schedule');
   const weekdayOptions = $('#habit-weekday-options');
@@ -51,8 +59,15 @@ export function initHabits() {
   renderScheduleFields();
   // Open where there's room beside the list, or when there's nothing to list yet; on a phone it's one tap away.
   const addBox = $('#habit-add');
-  const roomy = matchMedia('(min-width: 781px)').matches;
-  if (roomy || !getState().habitDefinitions.some(habit => !habit.archived)) addBox.open = true;
+  const wide = matchMedia('(min-width: 781px)');
+  const roomy = wide.matches;
+  const none = !getState().habitDefinitions.some(habit => !habit.archived);
+  if (roomy || none) addBox.open = true;
+  // On a phone your habits come first and the form for a new one after them; "+ Add" at the top brings you to it.
+  const place = () => { if (wide.matches || none) $('.habit-aside').append(addBox); else $('[data-tour="habit-list"]').after(addBox); $('#habit-new').hidden = wide.matches || none; };
+  place();
+  wide.addEventListener('change', place);
+  $('#habit-new').addEventListener('click', () => { addBox.open = true; addBox.scrollIntoView({ block: 'start', behavior: 'smooth' }); $('summary', addBox).focus({ preventScroll: true }); });
   render();
   subscribe(render);
 
@@ -97,7 +112,7 @@ export function initHabits() {
   function renderPresets(state) {
     const active = new Set(state.habitDefinitions.filter(habit => !habit.archived).map(habit => habit.title.trim().toLowerCase()));
     const left = PRESETS.filter(title => !active.has(title.toLowerCase()));
-    $('#habit-quick-add').hidden = !left.length;
+    $('#habit-quick-add').hidden = !left.length || Boolean(editingId); // changing one isn't the time to add others
     $('#habit-presets').replaceChildren(...left.map(title => {
       const chip = h('button', { type: 'button', class: 'starter-chip', 'aria-label': `Add habit: ${title}` }, h('span', { 'aria-hidden': 'true' }, '+ '), title);
       chip.addEventListener('click', () => addPreset(title));
@@ -127,6 +142,8 @@ export function initHabits() {
     schedule.value = 'daily';
     $('#habit-target').value = '3';
     $('#habit-form-heading').textContent = 'Add a habit';
+    $('label[for="habit-title"]').textContent = 'Or name your own';
+    renderPresets(getState());
     $('#habit-save').textContent = 'Add habit';
     $('#habit-cancel-edit').hidden = true;
     $('#habit-form-status').textContent = '';
@@ -135,6 +152,7 @@ export function initHabits() {
 
   function editHabit(habit) {
     addBox.open = true;
+    addBox.scrollIntoView({ block: 'start' });
     editingId = habit.id;
     $('#habit-title').value = habit.title;
     schedule.value = habit.schedule.type;
@@ -143,6 +161,8 @@ export function initHabits() {
     $('#habit-goal').value = habit.schedule.goal || '';
     $$('input[name="habit-day"]', weekdayOptions).forEach(input => { input.checked = habit.schedule.days.includes(Number(input.value)); });
     $('#habit-form-heading').textContent = 'Edit habit';
+    $('label[for="habit-title"]').textContent = 'Name';
+    renderPresets(getState());
     $('#habit-save').textContent = 'Save changes';
     $('#habit-cancel-edit').hidden = false;
     renderScheduleFields();
@@ -157,6 +177,7 @@ export function initHabits() {
     const logKey = getDayKey(date);
     const dayWord = dayOffset ? 'yesterday' : 'today';
     const logs = state.habitLogs;
+    renderDayNote(state);
     renderPresets(state);
     const list = $('#habit-list');
     list.replaceChildren();
@@ -167,7 +188,7 @@ export function initHabits() {
       const due = isScheduled(habit, date, logs);
       const { total } = habitHistory(habit, logs);
       const week = habitWeek(habit, logs);
-      const facts = [scheduleLabel(habit.schedule), week.text || (total ? '' : 'New habit'), total ? `${total} done in all` : '', due ? `due ${dayWord}` : habit.schedule.type === 'weekly' ? 'weekly target met' : `not scheduled ${dayWord}`];
+      const facts = [scheduleLabel(habit.schedule), week.text || (total ? '' : 'New habit'), total ? `${total} done in all` : '', entry?.status === 'yes' ? `done ${dayWord}` : entry?.status === 'skip' ? `skipped ${dayWord}` : due ? `due ${dayWord}` : habit.schedule.type === 'weekly' ? 'weekly target met' : `not scheduled ${dayWord}`];
       const title = h('div', { class: 'habit-title-row' }, h('div', {}, h('h3', {}, habit.title), h('p', { class: 'field-note' }, facts.filter(Boolean).join(' · '))));
       const dots = h('div', { class: 'habit-week', role: 'img', 'aria-label': `Last 7 days: ${week.days.map(day => `${day.date.toLocaleDateString(undefined, { weekday: 'long' })} ${DAY_WORDS[day.status]}`).join(', ')}` },
         week.days.map(day => h('span', { 'data-day': day.key, 'data-status': day.status, 'aria-hidden': 'true' }, day.date.toLocaleDateString(undefined, { weekday: 'narrow' }))));
@@ -275,11 +296,15 @@ export function initHabits() {
 
   // All habits together: a 12-week grid of how much of each day got done, and a 14-day moving average.
   function renderMomentum(active, logs) {
-    const rows = dailyCompletion(active, logs);
+    const all = dailyCompletion(active, logs);
     const grid = $('#momentum-grid');
-    const first = rows.findIndex(row => row.date.getDay() === 1);
-    const shown = rows.slice(first < 0 ? 0 : first);
-    grid.replaceChildren(...shown.map(row => {
+    // From the Monday of the first week with something in it (twelve weeks at most).
+    const begun = all.findIndex(row => row.done);
+    const mondays = all.map((row, index) => (row.date.getDay() === 1 ? index : -1)).filter(index => index >= 0);
+    const from = mondays.filter(index => index <= begun).at(-1) ?? mondays[0] ?? 0;
+    const rows = begun < 0 ? [] : all.slice(from);
+    [grid, $('#momentum-grid-days'), $('[data-trend-note]')].forEach(part => { part.hidden = !rows.length; });
+    grid.replaceChildren(...rows.map(row => {
       const level = row.share === null ? 'empty' : row.share === 0 ? '0' : row.share < 0.34 ? '1' : row.share < 0.67 ? '2' : row.share < 1 ? '3' : '4';
       const label = `${mediumDate(row.date)}: ${row.due ? `${row.done} of ${row.due} done` : 'nothing due'}`;
       return h('span', { class: `heat-day momentum-${level}`, role: 'img', title: label, 'aria-label': label });
@@ -300,7 +325,7 @@ export function initHabits() {
     const svg = document.createElementNS(svgNS, 'svg');
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', `14-day average over twelve weeks, now ${Math.round(latest * 100)}%`);
+    svg.setAttribute('aria-label', `14-day average since you started, now ${Math.round(latest * 100)}%`);
     svg.setAttribute('class', 'momentum-line');
     [0, 0.5, 1].forEach(level => {
       const line = document.createElementNS(svgNS, 'line');

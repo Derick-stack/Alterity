@@ -1,5 +1,5 @@
 import { clearHabitLog, completeWorkoutHabit, getDayKey, getState, update } from '../store.js';
-import { $, $$, confirmDialog, h, saved, toast, unfold, emptyState } from '../ui.js';
+import { $, $$, confirmDialog, h, saved, toast, unfold, emptyState, makeFold } from '../ui.js';
 import { glide, growInto, holdToConfirm } from '../interactions.js';
 import { clearWorkoutRun, isStaleWorkout, readWorkoutRun, resumedWorkout, saveWorkoutRun, setsLabel, setsLogged, trainingSeconds } from '../in-progress.js';
 import { initWorship } from '../worship.js';
@@ -68,6 +68,8 @@ export function initWorkouts() {
   mountMusic();
   const coach = initWorkoutCoach({ getLibrary: () => library, programs, startRoutine, showGroup, onPlanChanged, quickStart });
   mountBuildPlanner({ container: $('#goal-plan'), getLibrary: () => library, equip: program => coach.equipProgram(program) });
+  // With a plan already in place, the form for making one folds away like the other tools.
+  if (getState().workoutRoutines.some(routine => routine.active !== false && routine.exercises.length)) { const maker = $('#goal-plan'); maker.dataset.fold = 'wk-goal'; maker.dataset.foldDefault = 'closed'; makeFold(maker); }
   renderMuscleGroups();
   const loaded = loadLibrary();
   renderPrograms();
@@ -101,7 +103,6 @@ export function initWorkouts() {
   $('#start-workout').addEventListener('click', startWorkout);
   // Hold to end: no pop-up, and a stray tap mid-set can't end the workout.
   holdToConfirm($('#cancel-workout'), endWorkout, { label: 'Hold to end the workout' });
-  return loaded; // the page shows once your week is drawn (see boot.js)
 
   async function loadLibrary() {
     try {
@@ -688,4 +689,5 @@ export function initWorkouts() {
   function formatClock(seconds) {
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   }
+  return loaded; // the page shows once your week is drawn (see boot.js)
 }

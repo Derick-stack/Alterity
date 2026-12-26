@@ -55,7 +55,8 @@ const key = offset => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate
   ok((await audit.innerText()).trim() === '', 'check-in is snoozed after answering');
 
   // Trend across all habits.
-  ok(await page.locator('#momentum-grid [role="img"]').count() >= 70, 'twelve-week grid is drawn');
+  const squares = await page.locator('#momentum-grid [role="img"]').count();
+  ok(squares >= 21 && squares <= 27, 'the grid runs from the week of the first check-off (20 days ago) to today', String(squares));
   ok(await page.locator('#momentum-chart svg[role="img"]').count() === 1, '14-day average line is drawn');
   ok(/14-day average: \d+%/.test(await page.locator('#momentum-summary').innerText()), 'trend summary has a number', await page.locator('#momentum-summary').innerText());
 

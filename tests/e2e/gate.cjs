@@ -32,6 +32,12 @@ const BASE = 'http://localhost:8765/';
   const q = await other.newPage();
   await q.goto(BASE + 'privacy.html');
   ok(/privacy\.html/.test(q.url()), 'privacy page opens without choosing');
+  // Reading it, or looking at the sign-in page, isn't choosing: the app still asks.
+  for (const page of ['privacy.html', 'login.html?left=1']) {
+    await q.goto(BASE + page); await q.waitForFunction(() => document.documentElement.dataset.ready === 'true'); await q.waitForTimeout(300);
+    await q.goto(BASE + 'habits.html'); await q.waitForURL(/login\.html/, { timeout: 5000 }).catch(() => {});
+    ok(/next=habits\.html/.test(q.url()), `after ${page}, the first page of the app still asks how you want to use it`, q.url());
+  }
   // Someone with data from before the gate existed isn't sent to it.
   await q.evaluate(() => localStorage.setItem('lassitude', '{}'));
   await q.goto(BASE + 'index.html');

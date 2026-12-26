@@ -42,7 +42,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
   const range = values => { const min = Math.min(...values); const max = Math.max(...values); return min === max ? `${min}` : `${min}–${max}`; };
 
   // ---------- Weekly plan ----------
-  function planTable(routines, { compact = false, interactive = true } = {}) {
+  function planTable(routines, { compact = false, interactive = true, startToday = true } = {}) {
     const plan = weeklyPlan(routines);
     const today = new Date().getDay();
     const shown = compact ? 3 : 4;
@@ -57,8 +57,9 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
       const exercises = sessions.flatMap(session => session.exercises);
       const rests = exercises.map(item => item.rest);
       const reps = [...new Set(exercises.map(item => item.repRange || `${item.reps}${item.unit === 'seconds' ? 's' : ''}`))];
-      const start = interactive ? h('button', { type: 'button', class: isToday ? 'small-btn' : 'ghost small-btn' }, isToday ? 'Start' : 'Preview') : null;
-      start?.addEventListener('click', () => (isToday ? startRoutine(sessions[0].id) : reply(dayCard(day))));
+      const starts = isToday && startToday;
+      const start = interactive ? h('button', { type: 'button', class: starts ? 'small-btn' : 'ghost small-btn' }, starts ? 'Start' : 'Preview') : null;
+      start?.addEventListener('click', () => (starts ? startRoutine(sessions[0].id) : reply(dayCard(day))));
       return h('tr', { class: `plan-train${isToday ? ' is-today' : ''}` }, label,
         h('td', {},
           h('strong', {}, sessions.map(session => session.title).join(' + ')),
@@ -82,16 +83,36 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     if (!routines.length) {
       box.replaceChildren(h('div', { class: 'week-empty' },
         h('p', { class: 'week-empty-title' }, 'No plan equipped yet'),
-        h('p', {}, `New here? Start a short full-body workout for ${EQUIPMENT[getState().workoutPrefs.equipment].toLowerCase()} right now. To plan your week, paste the routine you follow or equip a ready-made program.`),
+        h('p', {}, `Start a short full-body workout for ${EQUIPMENT[getState().workoutPrefs.equipment].toLowerCase()} right now. To plan your week, paste the routine you follow or equip a ready-made program.`),
         h('div', { class: 'coach-actions' }, actionButton('Start today’s workout', () => quickStart?.()), actionButton('Paste my plan', () => startPaste(), 'ghost'), actionButton('Equip a program', () => reply(programCard()), 'ghost'))));
       return;
     }
-    const summary = planSummary(routines);
-    box.replaceChildren(
-      h('div', { class: 'week-summary' },
-        h('span', {}, h('strong', {}, `${summary.days}`), ' training days'),
-        h('span', { class: 'week-schedule' }, summary.schedule)),
-      planTable(routines));
+    // What you came for is on top: today's workout with its Start button. The seven days fold away on a phone.
+    const days = planSummary(routines).days;
+    const week = h('details', { class: 'week-fold', ...(weekOpen ? { open: '' } : {}) }, h('summary', { class: 'week-summary' }, `Your whole week: ${days} training day${days === 1 ? '' : 's'}`), planTable(routines, { startToday: false }));
+    week.addEventListener('toggle', () => { weekOpen = week.open; });
+    box.replaceChildren(todayCard(routines), week);
+  }
+
+  let weekOpen = typeof matchMedia !== 'function' || matchMedia('(min-width:981px)').matches;
+  function todayCard(routines) {
+    const plan = weeklyPlan(routines);
+    const day = new Date().getDay();
+    const { type, sessions } = plan.find(item => item.day === day);
+    if (type === 'train') {
+      const exercises = sessions.flatMap(session => session.exercises);
+      const start = h('button', { type: 'button', class: 'plan-start' }, 'Start');
+      start.addEventListener('click', () => startRoutine(sessions[0].id));
+      return h('div', { class: 'plan-today' }, h('div', {},
+        h('p', { class: 'eyebrow' }, 'Today'), h('h3', {}, sessions.map(session => session.title).join(' + ')),
+        h('p', { class: 'plan-ex' }, `${exercises.length} exercise${exercises.length === 1 ? '' : 's'}: ${exercises.slice(0, 4).map(name).join(', ')}${exercises.length > 4 ? ` and ${exercises.length - 4} more` : ''}`)), start);
+    }
+    const next = [1, 2, 3, 4, 5, 6, 7].map(offset => plan.find(item => item.day === (day + offset) % 7)).find(item => item.type === 'train');
+    const look = next ? h('button', { type: 'button', class: 'ghost small-btn' }, `Preview ${WEEKDAYS[next.day]}`) : null;
+    look?.addEventListener('click', () => reply(dayCard(next.day)));
+    return h('div', { class: 'plan-today' }, h('div', {},
+      h('p', { class: 'eyebrow' }, 'Today'), h('h3', {}, type === 'recovery' ? 'Active recovery' : 'Rest day'),
+      h('p', { class: 'plan-ex' }, `${type === 'recovery' ? 'A light walk and stretching, 20 to 30 minutes.' : 'Sleep, water and recovery.'}${next ? ` Next: ${next.sessions[0].title} on ${WEEKDAYS[next.day]}.` : ''}`)), look);
   }
 
   // ---------- Coach replies ----------

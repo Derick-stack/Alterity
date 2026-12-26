@@ -126,6 +126,7 @@ export function initScenes() {
     if (track.dataset.looped) return;
     track.dataset.looped = 'true';
     // A second copy makes the loop seamless: the row slides exactly one copy's width, then repeats.
-    [...track.children].forEach(item => track.append(item.cloneNode(true)));
+    // The copy is only for the eye: keyboards and screen readers meet each example once.
+    [...track.children].forEach(item => { const copy = item.cloneNode(true); copy.setAttribute('aria-hidden', 'true'); if (copy.matches('a')) copy.tabIndex = -1; track.append(copy); });
   });
 }

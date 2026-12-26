@@ -480,11 +480,16 @@ globalThis.window?.addEventListener?.('storage', event => {
 globalThis.document?.addEventListener?.('visibilitychange', back);
 globalThis.window?.addEventListener?.('pageshow', event => { if (event.persisted) back(); });
 
+// The sign-in page, Privacy and Terms open before you've chosen how to use Alterity (js/gate.js). Looking at them leaves a
+// new browser as it was, so the first page of the app still asks. Your first real change there is saved like anywhere else.
+const beforeChoosing = () => Boolean(globalThis.document?.querySelector) && !document.querySelector('script[src$="js/gate.js"]');
+
 function readInitialState() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     const parsed = saved ? JSON.parse(saved) : null;
     const next = migrate(parsed);
+    if (saved === null && beforeChoosing()) return next;
     if (!saved || !parsed || parsed.schemaVersion !== SCHEMA_VERSION) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     }

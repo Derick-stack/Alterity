@@ -23,7 +23,7 @@ const saved = page => page.evaluate(() => JSON.parse(localStorage.getItem('lassi
     const { page, ctx } = await open(seed({ goals: [{ id: 'goals-old', title: 'Run a 5k', done: false, dueDate: '' }] }), 'future.html');
     ok(await page.locator('[data-goal="goals-old"]').count() === 1, 'an old goal still shows');
     ok(await page.locator('[data-goal="goals-old"] [role=progressbar]').count() === 0, 'and has no bar until it has a target or steps');
-    await page.fill('#g', 'Read 24 books');
+    await page.fill('#g', 'Read 24 books'); await page.click('.goal-more > summary');
     await page.fill('#goalTarget', '24');
     await page.fill('#goalUnit', 'books');
     await page.click('#goalForm button');
@@ -84,7 +84,7 @@ const saved = page => page.evaluate(() => JSON.parse(localStorage.getItem('lassi
       goals: [{ id: 'g', title: 'Read 12 books', done: true, doneAt: d(6, 1) }]
     }), 'progress.html');
     const section = page.locator('#year-review');
-    await section.locator('.review-tiles').waitFor();
+    await section.locator('.review-tiles').first().waitFor();
     const text = await section.textContent();
     ok(new RegExp(`${year} in review`).test(text), 'titled with the year');
     ok(/Days you showed up\s*3/.test(text) && /Workouts\s*1/.test(text) && /Goals finished\s*1/.test(text), 'tiles count the year', text.slice(0, 300));

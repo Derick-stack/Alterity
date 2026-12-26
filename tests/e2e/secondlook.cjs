@@ -137,7 +137,7 @@ const events = page => page.evaluate(() => JSON.parse(localStorage.getItem('lass
     await a.page.waitForURL(/login\.html/, { timeout: 15000 });
     ok(!(await left(a.page)).length, 'signing out of a shared computer leaves no journal, chat or city behind', (await left(a.page)).join());
     ok((a.cloud.db.journal_entries || []).some(row => /Only for me/.test(JSON.stringify(row))), 'after everything was sent to the account', JSON.stringify(Object.keys(a.cloud.db)));
-    await a.page.goto(BASE + 'journal.html');
+    await a.page.goto(BASE + 'journal.html'); await a.page.waitForURL(/login\.html/, { timeout: 5000 }).catch(() => {});
     ok(/login\.html/.test(a.page.url()), 'and the next person starts at the sign-in page', a.page.url());
     await a.ctx.close();
     const b = await signedIn({ offline: true });
@@ -195,7 +195,7 @@ const events = page => page.evaluate(() => JSON.parse(localStorage.getItem('lass
 
   // Settings counts and clears every chat, and “Delete all data” can be undone with the chats.
   {
-    const { ctx, page } = await open(browser, 'index.html', { state: { name: 'Sam' } });
+    const { ctx, page } = await open(browser, 'privacy.html', { state: { name: 'Sam' } }); // a page without the chat, which would say hello in between
     await page.evaluate(() => { localStorage.setItem('lassitude-nadir-chat', '[]'); localStorage.setItem('alterity-chats', JSON.stringify({ active: 'b', list: [{ id: 'a', title: 'Old one', at: 1 }, { id: 'b', title: 'New chat', at: 2 }] })); localStorage.setItem('alterity-chat-a', JSON.stringify([{ role: 'user', text: 'old secret', at: 1 }, { role: 'assistant', text: 'ok', at: 2 }])); });
     await page.goto(BASE + 'settings.html#chat-count'); await page.locator('#chat-count').waitFor();
     ok(/^2 messages/.test(await page.locator('#chat-count').innerText()) && await page.locator('#chat-clear').isEnabled(), 'an empty open chat doesn’t hide the other chats from Settings', await page.locator('#chat-count').innerText());

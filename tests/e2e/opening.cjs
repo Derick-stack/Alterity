@@ -79,8 +79,9 @@ const total = moved => moved.reduce((sum, shift) => sum + shift.by, 0);
     const [early, later] = await page.evaluate(() => ['look-350', 'look-1000'].map(key => JSON.parse(sessionStorage.getItem(key))));
     ok(early?.lit === early?.now && early?.away < 60, 'the tab you tap lights up right away', JSON.stringify(early));
     ok(later?.away < 6 && later?.line > .1, 'a slow page shows a line at the top that it’s on its way', JSON.stringify(later));
-    await page.goBack(); await page.waitForURL('**/index.html'); await page.waitForTimeout(700);
-    ok(await page.evaluate(() => { const tab = document.querySelector('.tabbar a[href="index.html"]'); const mark = document.querySelector('.tab-indicator'); return Math.abs(mark.getBoundingClientRect().left - tab.getBoundingClientRect().left) < 6 && !document.querySelector('.tab-link[data-going]') && getComputedStyle(document.documentElement, '::before').display === 'none'; }), 'after Back, the right tab is lit and the line is gone');
+    await page.goBack(); await page.waitForURL('**/index.html'); await settled(page);
+    const calm = await page.waitForFunction(() => { const tab = document.querySelector('.tabbar a[href="index.html"]'); const mark = document.querySelector('.tab-indicator'); return tab && mark && Math.abs(mark.getBoundingClientRect().left - tab.getBoundingClientRect().left) < 6 && !document.querySelector('.tab-link[data-going]') && getComputedStyle(document.documentElement, '::before').display === 'none'; }, null, { timeout: 4000 }).then(() => true, () => false);
+    ok(calm, 'after Back, the right tab is lit and the line is gone', await page.evaluate(() => JSON.stringify({ html: document.documentElement.className, going: document.querySelectorAll('.tab-link[data-going]').length, line: getComputedStyle(document.documentElement, '::before').display })));
     await ctx.close();
   }
 

@@ -49,7 +49,7 @@ export function suggestion(area, state = getState(), now = new Date()) {
   }
   if (area === 'focus') {
     const minutes = state.focusPrefs.focusMinutes || 25;
-    return { title: `One ${minutes}-minute focus session`, detail: 'Pick one task and work on only that until the timer ends.', href: 'focus.html', action: 'Start timer' };
+    return { title: `${minutes}-minute focus session`, detail: 'Pick one task and work on only that until the timer ends.', href: 'focus.html', action: 'Start timer' };
   }
   if (area === 'habits') {
     const logs = state.habitLogs[getDayKey(now)] || {};

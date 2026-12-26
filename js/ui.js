@@ -25,7 +25,7 @@ export function h(tag, attributes = {}, ...children) {
 export function emptyState(tag, text, label, action) {
   // Outlined when the section already has its own gold submit button; gold only when it's the lone action.
   const button = h('button', { type: 'button', class: 'small empty-go' }, label);
-  queueMicrotask(() => { if (button.closest('section, .card')?.querySelector('form button:not([type=button]):not(.ghost)')) button.classList.add('ghost'); });
+  queueMicrotask(() => { if ((typeof action === 'string' && document.querySelector(action)?.matches('button')) || button.closest('section, .card')?.querySelector('form button:not([type=button]):not(.ghost)')) button.classList.add('ghost'); });
   button.addEventListener('click', () => {
     if (typeof action === 'function') { action(); return; }
     const target = document.querySelector(action);
@@ -101,37 +101,42 @@ export function arriveAt(element) {
   window.setTimeout(() => box.classList.remove('arrived'), 2000);
 }
 
+/** Lets a section with [data-fold] fold away. Its whole heading opens and closes it, not just the small button. */
+export function makeFold(section) {
+  let heading = section.querySelector(':scope > .section-heading');
+  const title = section.querySelector('h2')?.textContent || 'section';
+  if (!heading) {
+    const h2 = section.querySelector(':scope > h2');
+    if (!h2) return;
+    heading = h('div', { class: 'section-heading fold-heading' });
+    h2.before(heading);
+    heading.append(h2);
+  }
+  if (heading.querySelector('.fold-btn')) return;
+  const button = h('button', { type: 'button', class: 'ghost small fold-btn', 'aria-expanded': 'true' });
+  const set = (open, remember = true) => {
+    section.toggleAttribute('data-folded', !open);
+    button.setAttribute('aria-expanded', String(open));
+    button.textContent = open ? 'Hide' : 'Show';
+    button.setAttribute('aria-label', `${open ? 'Hide' : 'Show'} ${title}`);
+    if (remember) saveFold(section.dataset.fold, open);
+  };
+  const remembered = readFolds()[section.dataset.fold];
+  set(remembered ? remembered === 'open' : section.dataset.foldDefault !== 'closed', false);
+  heading.addEventListener('click', event => {
+    if (!event.target.closest('button:not(.fold-btn), a, input, select, label, summary') && !String(getSelection())) set(section.hasAttribute('data-folded'));
+  });
+  section.unfold = () => set(true);
+  heading.append(button);
+}
+
 export function initFolds(root = document) {
   const folds = readFolds();
   root.querySelectorAll('details[data-fold]').forEach(details => {
     if (folds[details.dataset.fold]) details.open = folds[details.dataset.fold] === 'open';
     details.addEventListener('toggle', () => saveFold(details.dataset.fold, details.open));
   });
-  root.querySelectorAll('section[data-fold]').forEach(section => {
-    let heading = section.querySelector(':scope > .section-heading');
-    const title = section.querySelector('h2')?.textContent || 'section';
-    if (!heading) {
-      const h2 = section.querySelector(':scope > h2');
-      if (!h2) return;
-      heading = h('div', { class: 'section-heading fold-heading' });
-      h2.before(heading);
-      heading.append(h2);
-    }
-    if (heading.querySelector('.fold-btn')) return;
-    const button = h('button', { type: 'button', class: 'ghost small fold-btn', 'aria-expanded': 'true' });
-    const set = (open, remember = true) => {
-      section.toggleAttribute('data-folded', !open);
-      button.setAttribute('aria-expanded', String(open));
-      button.textContent = open ? 'Hide' : 'Show';
-      button.setAttribute('aria-label', `${open ? 'Hide' : 'Show'} ${title}`);
-      if (remember) saveFold(section.dataset.fold, open);
-    };
-    const remembered = folds[section.dataset.fold];
-    set(remembered ? remembered === 'open' : section.dataset.foldDefault !== 'closed', false);
-    button.addEventListener('click', () => set(section.hasAttribute('data-folded')));
-    section.unfold = () => set(true);
-    heading.append(button);
-  });
+  root.querySelectorAll('section[data-fold]').forEach(makeFold);
   const unfoldTarget = hash => {
     const target = hash && hash.length > 1 ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
     target?.closest('section[data-folded]')?.unfold?.();
@@ -229,7 +234,7 @@ export function mountShell() {
     const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Quick navigation' }, tabLinks, more);
     const dockApi = mountDock({ tabbar, tabLinks, tabs, more, header, pages: [...primaryItems, ...secondaryItems, ['account.html', 'Account', 'account']] });
     openPhoneMenu = () => dockApi.setDrawer(!document.documentElement.classList.contains('drawer-open'));
-    document.body.append(h('footer', {}, h('a', { href: 'settings.html#data' }, 'Your data: export, restore & sync'), ' · ', h('a', { href: 'privacy.html' }, 'Privacy'), ' · ', h('a', { href: 'terms.html' }, 'Terms'), ' · ', reportButton()));
+    document.body.append(h('footer', {}, h('a', { href: 'settings.html#data' }, 'Your data: export, restore & sync'), h('a', { href: 'privacy.html' }, 'Privacy'), h('a', { href: 'terms.html' }, 'Terms'), reportButton()));
   }
   initInteractions();
   document.addEventListener('keydown', handleEnterToSubmit);
@@ -295,7 +300,13 @@ let leaving = false;
 /** Loads this page again. A message that comes up while it's on its way out is shown on the new page, so it isn't lost. */
 export function loadAgain() { leaving = true; location.reload(); }
 
-/** A short message at the bottom. `passing`: a nudge, not an answer to something you did, so it leaves as soon as you start typing. */
+// How long a message stays: long enough to read it, and at least ten seconds when it offers something, like Undo.
+const stay = (text, duration, offers) => Math.max(duration, 1400 + text.length * 55, offers ? 10_000 : 0);
+
+/**
+ * A short message at the bottom. It waits while your finger, mouse or keyboard is on it, or while the page is in the
+ * background. `passing`: a nudge, not an answer to something you did, so it leaves as soon as you start typing.
+ */
 export function toast(message, { actionLabel, onAction, duration = 4000, success = false, detail = '', passing = false } = {}) {
   if (leaving && !actionLabel && typeof message === 'string') try { sessionStorage.setItem(CARRIED, JSON.stringify({ message, success, detail })); } catch { /* storage blocked: it's shown for as long as this page lasts */ }
   const region = $('#toast-region');
@@ -304,11 +315,22 @@ export function toast(message, { actionLabel, onAction, duration = 4000, success
   const item = h('div', { class: `toast${success ? ' toast-success' : ''}`, role: 'status' }, success ? h('span', { class: 'toast-icon', 'aria-hidden': 'true' }, '✓') : null, text);
   if (actionLabel && onAction) item.append(h('button', { class: 'ghost toast-action', type: 'button' }, actionLabel));
   region.append(item);
+  // Two at most: a third takes the place of the oldest, so they never pile up over the page.
+  while (region.children.length > 2) region.firstElementChild.remove();
   const action = $('.toast-action', item);
   if (action) action.addEventListener('click', () => { onAction(); item.remove(); });
   // In the way? A tap on the message itself puts it away.
   text.addEventListener('click', () => item.remove());
-  window.setTimeout(() => item.remove(), duration);
+  let left = stay(`${text.textContent}`, duration, Boolean(action) && !passing);
+  let since = 0;
+  let timer = 0;
+  const go = () => { window.clearTimeout(timer); since = Date.now(); timer = window.setTimeout(() => { if (item.isConnected) item.remove(); document.removeEventListener('visibilitychange', away); }, left); };
+  const wait = () => { window.clearTimeout(timer); left = Math.max(3000, left - (Date.now() - since)); };
+  const away = () => (document.hidden ? wait() : go());
+  ['pointerenter', 'focusin'].forEach(name => item.addEventListener(name, wait));
+  ['pointerleave', 'focusout'].forEach(name => item.addEventListener(name, go));
+  document.addEventListener('visibilitychange', away);
+  if (document.hidden) since = Date.now(); else go();
   if (passing) {
     const typing = event => { if (event.target.matches?.('input, textarea, select, [contenteditable="true"]')) { item.remove(); document.removeEventListener('focusin', typing); } };
     document.addEventListener('focusin', typing);
@@ -330,6 +352,13 @@ export function saved(message, options = {}) {
   const where = document.documentElement.dataset.account === 'signed-in' ? 'Saved and syncing to your account' : 'Saved to this browser';
   toast(message, { success: true, detail: where, ...options });
 }
+
+// Ctrl+Z (⌘Z on a Mac) presses the Undo of the message that's showing, unless you're typing: there it undoes your typing.
+if (typeof document !== 'undefined') document.addEventListener('keydown', event => {
+  if (event.key.toLowerCase() !== 'z' || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.target.closest?.('input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable="true"]')) return;
+  const undo = $$('#toast-region .toast-action').filter(button => button.textContent === 'Undo').at(-1);
+  if (undo) { event.preventDefault(); undo.click(); }
+});
 
 // One rule for every chat and short note box: Enter sends, Shift+Enter adds a line.
 // Long journal boxes keep Enter for new lines; Ctrl/Cmd+Enter saves them.

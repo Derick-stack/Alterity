@@ -45,6 +45,7 @@
 <link rel="modulepreload" href="js/music.js">
 <link rel="modulepreload" href="js/interactions.js">
 <link rel="modulepreload" href="js/device-data.js">
+<link rel="modulepreload" href="js/lead.js">
 <link rel="modulepreload" href="js/sounds.js">
 <link rel="modulepreload" href="js/config.js">
 <link rel="modulepreload" href="js/mesh.js">
@@ -123,12 +124,14 @@
 <input id="parking-input" type="text" maxlength="200" placeholder="Distracting thought?" autocomplete="off">
 <button type="submit" class="ghost">Park</button>
 </form>
+<details class="timer-settings sound-fold" id="sound-fold">
+<summary><span id="sound-label">Background sound</span><b class="fold-now" id="sound-now">Off</b></summary>
 <div class="sound-row">
-<span class="sound-label" id="sound-label">Sound</span>
 <div class="sound-pills" role="radiogroup" aria-labelledby="sound-label" id="sound-pills"></div>
 <label for="ambient-volume" class="sr">Volume</label><input id="ambient-volume" type="range" min="0" max="1" step="0.01" aria-describedby="ambient-volume-value"><output id="ambient-volume-value" for="ambient-volume" class="sr"></output>
 </div>
 <p class="sound-preview-row"><button type="button" id="sound-preview" class="ghost small-btn">Preview sounds</button><small id="ambient-status" aria-live="polite">Pick a sound to hear it now; it keeps playing while you focus.</small></p>
+</details>
 <details class="timer-settings music-fold" data-section="music">
 <summary>Music</summary>
 <div data-music-mount="focus"></div>

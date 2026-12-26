@@ -202,7 +202,7 @@ export function tutorSection({ root, back }) {
   const due = missed.filter(item => isDueNow(item, now));
   const nextDue = missed.filter(item => !isDueNow(item, now)).map(item => item.due).sort((a, b) => a - b)[0];
   const byClass = missed.reduce((counts, item) => ({ ...counts, [item.deck]: (counts[item.deck] || 0) + 1 }), {});
-  const review = h('button', { type: 'button', class: due.length ? '' : 'ghost', 'data-review-missed': '' }, due.length ? `Retry missed (${due.length} due)` : `Practice missed (${missed.length})`);
+  const review = h('button', { type: 'button', class: 'ghost', 'data-review-missed': '' }, due.length ? `Retry missed (${due.length} due)` : `Practice missed (${missed.length})`);
   review.addEventListener('click', () => runTutor({ root, back, subject: '', topic: '', reviewOnly: true }));
   const clear = h('button', { type: 'button', class: 'link-btn' }, 'Clear');
   clear.addEventListener('click', async () => {

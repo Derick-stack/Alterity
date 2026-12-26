@@ -62,6 +62,8 @@ const ok = (label, cond, extra = '') => console.log(`${cond ? 'PASS' : 'FAIL'} $
   if (tab) { await tab.click(); await page.waitForTimeout(300); }
   ok('Focus: Study panel has no literal "null"', !(await page.evaluate(() => [...document.querySelectorAll('main *')].some(el => [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim() === 'null')))));
   await page.click('#ftab-timer'); await page.waitForTimeout(200);
+  ok('Focus: the sounds wait behind one line that says what is on', !(await page.isVisible('#sound-preview')) && /Off/.test(await page.textContent('#sound-fold summary')));
+  await page.click('#sound-fold summary');
   ok('Focus: preview button present', await page.isVisible('#sound-preview'));
 
   // Sign-up age gate
