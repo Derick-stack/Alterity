@@ -126,6 +126,22 @@ const measure = page => page.evaluate(() => {
     await ctx.close();
   }
 
+  // Today's workout, once it's done, says so and stops asking. With two on one day, the second one is next.
+  {
+    const now = new Date(); const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const lift = { id: 'goblet-squat', sets: 3, reps: 10, unit: 'reps', weight: 45, rest: 60, notes: '' }; const every = [0, 1, 2, 3, 4, 5, 6];
+    const routines = [{ id: 'one', title: 'Morning lift', days: every, active: true, exercises: [lift] }, { id: 'two', title: 'Evening run', days: every, active: true, exercises: [lift] }];
+    const did = id => ({ id: `s-${id}`, routineId: id, title: id, date: day, startedAt: Date.now() - 36e5, finishedAt: Date.now() - 18e5, durationSeconds: 1800, volume: 100, prs: [], exercises: [] });
+    for (const [sessions, look, says] of [[[], 'gold', /^today$/i], [[did('one')], 'gold', /1 of 2 done/i], [[did('one'), did('two')], 'quiet', /done today/i]]) {
+      const { ctx, page, go } = await open(browser, { when: '', state: { ...filled(), workoutRoutines: routines, workoutSessions: sessions } });
+      await go('workouts'); const card = page.locator('.plan-today'); const button = card.locator('button').first();
+      const gold = await button.evaluate(el => getComputedStyle(el).backgroundImage !== 'none');
+      ok(says.test((await card.locator('.eyebrow').innerText()).trim()) && gold === (look === 'gold'), `Workouts, ${sessions.length} of 2 done today: the card says so`, `${await card.innerText()} (${gold ? 'gold' : 'quiet'})`);
+      if (sessions.length === 1) { await button.tap(); await page.waitForTimeout(400); ok(/Evening run/.test(await page.locator('#session-title').innerText()), 'and Start starts the one that’s left', await page.locator('#session-title').innerText()); }
+      await ctx.close();
+    }
+  }
+
   // Habits: the trend starts with your first week (two weeks of check-offs here), not with ten empty ones.
   {
     const { ctx, page, go } = await open(browser, { when: '' });

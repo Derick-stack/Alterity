@@ -1,5 +1,5 @@
 import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
-import { getState, update } from './store.js';
+import { getDayKey, getState, update } from './store.js';
 import { jointSafe } from './joints.js';
 import { $, confirmDialog, h, toast } from './ui.js';
 import { TODAY_ONLY, clearDraft, keepDraft } from './drafts.js';
@@ -81,6 +81,14 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     const routines = activeRoutines();
     const box = $('#week-plan');
     if (!routines.length) {
+      // Trained already today? Then the next step isn't another workout, it's a plan for the week.
+      if (getState().workoutSessions.some(item => item.date === getDayKey())) {
+        box.replaceChildren(h('div', { class: 'week-empty' },
+          h('p', { class: 'week-empty-title' }, '✓ Workout done today'),
+          h('p', {}, 'Want your week planned for you? Equip a ready-made program, or paste the routine you follow.'),
+          h('div', { class: 'coach-actions' }, actionButton('Equip a program', () => reply(programCard())), actionButton('Paste my plan', () => startPaste(), 'ghost'), actionButton('Start another workout', () => quickStart?.(), 'ghost'))));
+        return;
+      }
       box.replaceChildren(h('div', { class: 'week-empty' },
         h('p', { class: 'week-empty-title' }, 'No plan equipped yet'),
         h('p', {}, `Start a short full-body workout for ${EQUIPMENT[getState().workoutPrefs.equipment].toLowerCase()} right now. To plan your week, paste the routine you follow or equip a ready-made program.`),
@@ -100,11 +108,15 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     const day = new Date().getDay();
     const { type, sessions } = plan.find(item => item.day === day);
     if (type === 'train') {
-      const exercises = sessions.flatMap(session => session.exercises);
-      const start = h('button', { type: 'button', class: 'plan-start' }, 'Start');
-      start.addEventListener('click', () => startRoutine(sessions[0].id));
+      // Done already? Then it says so and stops asking. With two on one day, Start is for the one that's left.
+      const finished = new Set(getState().workoutSessions.filter(item => item.date === getDayKey()).map(item => item.routineId));
+      const left = sessions.filter(session => !finished.has(session.id));
+      const did = sessions.length - left.length;
+      const exercises = (left.length ? left : sessions).flatMap(session => session.exercises);
+      const start = h('button', { type: 'button', class: left.length ? 'plan-start' : 'ghost' }, left.length ? 'Start' : 'Do it again');
+      start.addEventListener('click', () => startRoutine((left[0] || sessions[0]).id));
       return h('div', { class: 'plan-today' }, h('div', {},
-        h('p', { class: 'eyebrow' }, 'Today'), h('h3', {}, sessions.map(session => session.title).join(' + ')),
+        h('p', { class: 'eyebrow' }, !left.length ? '✓ Done today' : did ? `Today · ${did} of ${sessions.length} done` : 'Today'), h('h3', {}, (left.length ? left : sessions).map(session => session.title).join(' + ')),
         h('p', { class: 'plan-ex' }, `${exercises.length} exercise${exercises.length === 1 ? '' : 's'}: ${exercises.slice(0, 4).map(name).join(', ')}${exercises.length > 4 ? ` and ${exercises.length - 4} more` : ''}`)), start);
     }
     const next = [1, 2, 3, 4, 5, 6, 7].map(offset => plan.find(item => item.day === (day + offset) % 7)).find(item => item.type === 'train');

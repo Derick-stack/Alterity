@@ -609,6 +609,7 @@ export function initWorkouts() {
     $('#active-workout').hidden = true;
     stopMusic($('#active-workout'));
     renderHistory();
+    coach.renderWeek(); // today's card says it's done
     const habit = announceWorkout(done < planned ? 'Workout saved.' : 'Workout complete.', session.date);
     renderSummary(session, { done, planned, habit });
   }
@@ -623,10 +624,12 @@ export function initWorkouts() {
     if (habit) clearHabitLog(habit.id, session.date);
     $('#session-summary').hidden = true;
     renderHistory();
+    coach.renderWeek();
     toast('Workout deleted.', { actionLabel: 'Undo', duration: 6000, onAction: () => {
       update(state => { state.workoutSessions.unshift(session); if (log) state.workoutLogs.unshift(log); });
       if (habit) completeWorkoutHabit(session.date);
       renderHistory();
+      coach.renderWeek();
     } });
   }
 
