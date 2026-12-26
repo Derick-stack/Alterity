@@ -471,6 +471,8 @@ button[aria-busy=true]{animation:busy-pulse 1.1s ease-in-out infinite}
 	.tab-link svg{width:1.4rem;height:1.4rem}
 	.tab-link:hover{transform:none;box-shadow:none;color:var(--text)}
 	.tab-link[aria-current=page],.tab-link[aria-expanded=true]{color:var(--gold2);background:transparent}
+	.tabbar[data-going] .tab-link[aria-current=page]{color:var(--muted)}
+	.tabbar .tab-link[data-going]{color:var(--gold2)}
 	body{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
 	/* A backdrop-filter would make the header the containing block for the fixed menu sheet */
 	header{backdrop-filter:none;-webkit-backdrop-filter:none;background:color-mix(in srgb,var(--bg1) 96%,transparent)}
@@ -944,20 +946,28 @@ h1{letter-spacing:-.03em}
 html.reveal-on .reveal{opacity:0;transform:translate3d(0,40px,0);transition:opacity .9s cubic-bezier(.16,1,.3,1) var(--reveal-delay,0s),transform .9s cubic-bezier(.16,1,.3,1) var(--reveal-delay,0s)}
 html.reveal-on .reveal.is-in{opacity:1;transform:none}
 
-/* ---- Loading screen between pages ---- */
-html::after{content:"Alterity";position:fixed;inset:0;z-index:100;display:grid;place-items:center;font:800 clamp(2rem,6vw,3rem)/1 var(--font-display);letter-spacing:-.035em;color:var(--gold);background:radial-gradient(600px 400px at 50% 45%,var(--glow),transparent 70%),var(--bg1);pointer-events:none;animation:loader-out .5s cubic-bezier(.16,1,.3,1) .12s both}
-html::before{content:"";position:fixed;z-index:101;top:0;left:0;height:3px;width:100%;transform-origin:left;background:linear-gradient(90deg,var(--gold),var(--gold2));box-shadow:0 0 12px var(--glow);pointer-events:none;animation:loader-bar .55s cubic-bezier(.16,1,.3,1) both}
+/* ---- Opening a page ---- */
+/* It's drawn once it is finished (js/vt.js takes .opening off), so nothing jumps while you reach for it. */
+html.opening :is(main,body>footer){opacity:0}
+/* On a first visit the name covers that moment; it fades as soon as the page is finished, or after 2 seconds. */
+html::after{content:"Alterity";position:fixed;inset:0;z-index:100;display:grid;place-items:center;font:800 clamp(2rem,6vw,3rem)/1 var(--font-display);letter-spacing:-.035em;color:var(--gold);background:radial-gradient(600px 400px at 50% 45%,var(--glow),transparent 70%),var(--bg1);pointer-events:none;animation:loader-out .3s ease-out 2s both}
+html::before{content:"";position:fixed;z-index:101;top:0;left:0;height:3px;width:100%;transform-origin:left;background:linear-gradient(90deg,var(--gold),var(--gold2));box-shadow:0 0 12px var(--glow);pointer-events:none;animation:loader-bar-leave 2s cubic-bezier(.16,1,.3,1) both}
+html[data-ready]::after{animation:loader-away .22s ease-out both}
+html[data-ready]::before{animation:loader-bar .3s ease-out both}
 html.is-leaving::after{animation:loader-in .25s ease-out both}
 html.is-leaving::before{animation:loader-bar-leave 1.2s cubic-bezier(.16,1,.3,1) both}
-html.loader-done:not(.is-leaving)::after,html.loader-done:not(.is-leaving)::before{display:none}
-@media print{html::after,html::before{display:none}html.reveal-on .reveal{opacity:1;transform:none}}
+html.loader-done:not(.is-leaving)::after,html.loader-done:not(.is-leaving,.is-going)::before{display:none}
+/* The next page is taking a moment: a line at the top moves along until it's here. */
+html.is-going::before{animation:loader-bar-leave 3s .3s cubic-bezier(.16,1,.3,1) both}
+@media print{html::after,html::before{display:none}html.opening :is(main,body>footer){opacity:1}html.reveal-on .reveal{opacity:1;transform:none}}
 @keyframes loader-out{from{opacity:1;visibility:visible}to{opacity:0;visibility:hidden}}
+@keyframes loader-away{from{opacity:1;visibility:visible}to{opacity:0;visibility:hidden}}
 @keyframes loader-in{from{opacity:0;visibility:visible}to{opacity:1;visibility:visible}}
-@keyframes loader-bar{0%{transform:scaleX(.6);opacity:1}70%{transform:scaleX(1);opacity:1}100%{transform:scaleX(1);opacity:0}}
+@keyframes loader-bar{0%{transform:scaleX(.85);opacity:1}70%{transform:scaleX(1);opacity:1}100%{transform:scaleX(1);opacity:0}}
 @keyframes loader-bar-leave{from{transform:scaleX(0)}to{transform:scaleX(.85)}}
-@media(prefers-reduced-motion:reduce){html::after{animation:loader-out .2s linear both}html::before{display:none}html.reveal-on .reveal{opacity:1;transform:none;transition:none}}
-[data-motion=reduce]::after{animation-duration:.15s!important;animation-delay:0s!important}
-[data-motion=reduce]::before{display:none}
+@media(prefers-reduced-motion:reduce){html[data-ready]::after{animation-duration:.15s}html:not(.is-going)::before{display:none}html.is-going::before{animation-timing-function:steps(6)}html.reveal-on .reveal{opacity:1;transform:none;transition:none}}
+[data-motion=reduce]::after{animation-duration:.15s!important}
+[data-motion=reduce]:not(.is-going)::before{display:none}
 
 /* ---- Calendar ---- */
 .cal-hero{padding-block:1.6rem}

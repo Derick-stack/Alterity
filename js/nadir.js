@@ -765,12 +765,20 @@ export function mountNadir(root) {
   };
   // To the newest message. An answer taller than the chat opens at its first line, so it's read from the start; a card
   // opens at its end, where its buttons are.
+  // Folded away (Today's "More" card) there's nothing to scroll: it goes to the newest message when it opens.
+  const fold = root.closest('details');
+  let drawing = false;
   const scrollToEnd = (force = false) => {
-    if (!force && !getState().appPrefs.chatAutoScroll) return;
+    if (drawing || (fold && !fold.open) || (!force && !getState().appPrefs.chatAutoScroll)) return;
     const last = log.lastElementChild;
     const tall = last?.matches('.nadir-bot') && !last.querySelector('[data-confirm]') && last.offsetHeight > log.clientHeight - 24;
-    log.scrollTop = tall ? log.scrollTop + last.getBoundingClientRect().top - log.getBoundingClientRect().top - 10 : log.scrollHeight;
+    const top = tall ? log.scrollTop + last.getBoundingClientRect().top - log.getBoundingClientRect().top - 10 : log.scrollHeight;
+    // Opening a chat starts at its end; a new message glides in.
+    log.scrollTo({ top, behavior: force ? 'instant' : 'auto' });
   };
+  fold?.addEventListener('toggle', () => { if (fold.open) scrollToEnd(true); });
+  /** Every message of this chat, then to the end of it once. */
+  const drawAll = () => { drawing = true; history.forEach(render); drawing = false; scrollToEnd(true); };
   // Actions are stored by id so the buttons keep working after a reload.
   const actionsById = Object.fromEntries(Object.entries(actions).filter(([, action]) => action.run).map(([id, action]) => [id, action]));
   const serialize = list => list.map(action => action.href ? { label: action.label, href: action.href } : action.fill ? { label: action.label, fill: action.fill } : action.ask ? { label: action.label, ask: action.ask } : { label: action.label, id: action.id || Object.keys(actionsById).find(id => actionsById[id] === action) });
@@ -1072,7 +1080,7 @@ export function mountNadir(root) {
     history = loadHistory();
     lastEvent = null;
     log.replaceChildren();
-    if (history.length) { history.forEach(render); scrollToEnd(true); } else greet();
+    if (history.length) drawAll(); else greet();
     showChats();
   };
   $('[data-nadir-new]', root)?.addEventListener('click', () => { newChat(); reopen(); input.focus(); });
@@ -1092,7 +1100,7 @@ export function mountNadir(root) {
     const opening = offlineReply('hello', buildContext(), { welcome: !welcomed });
     add('assistant', opening.text, opening.actions);
   }
-  if (history.length) { history.forEach(render); scrollToEnd(true); } else greet();
+  if (history.length) drawAll(); else greet();
   showChats();
   // Speaking first: "Chem test in 3 days. Study today?" (once a day, only when nothing's planned).
   const first = firstWord(getState());

@@ -96,7 +96,8 @@ export function initHome() {
   openChat();
   addEventListener('hashchange', openChat);
   document.addEventListener('click', event => { if (event.target.closest('a[href="#nadir"]') && location.hash === '#nadir') setTimeout(openChat, 0); });
-  void import('../extras.js').then(module => module.mountHomeExtras());
+  // The greeting line and the note about an update sit above other things: the page shows once they're in (see boot.js).
+  const extras = import('../extras.js').then(module => module.mountHomeExtras()).catch(() => {});
   mountPartners();
   mountWeeklyNote();
   mountGroups();
@@ -196,6 +197,7 @@ export function initHome() {
   mountAskBox(meridian);
   renderRing();
   subscribe(renderRing);
+  return extras;
 }
 
 function todaysHabits(state) {

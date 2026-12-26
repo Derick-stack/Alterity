@@ -69,7 +69,7 @@ export function initWorkouts() {
   const coach = initWorkoutCoach({ getLibrary: () => library, programs, startRoutine, showGroup, onPlanChanged, quickStart });
   mountBuildPlanner({ container: $('#goal-plan'), getLibrary: () => library, equip: program => coach.equipProgram(program) });
   renderMuscleGroups();
-  loadLibrary();
+  const loaded = loadLibrary();
   renderPrograms();
   renderRoutineSelect();
   renderHistory();
@@ -101,6 +101,7 @@ export function initWorkouts() {
   $('#start-workout').addEventListener('click', startWorkout);
   // Hold to end: no pop-up, and a stray tap mid-set can't end the workout.
   holdToConfirm($('#cancel-workout'), endWorkout, { label: 'Hold to end the workout' });
+  return loaded; // the page shows once your week is drawn (see boot.js)
 
   async function loadLibrary() {
     try {

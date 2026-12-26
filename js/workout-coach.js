@@ -264,13 +264,14 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     if (node) bubble.append(node);
     if (getState().appPrefs.chatTimestamps && item.at) bubble.append(h('time', { class: 'nadir-time' }, new Date(item.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
     log.append(bubble);
-    log.scrollTop = log.scrollHeight;
   }
+  const toEnd = () => { log.scrollTop = log.scrollHeight; };
   function say(role, text, node) {
     const item = { role, text, at: Date.now() };
     history.push(item);
     saveHistory(history);
     render(item, node);
+    toEnd();
   }
   function reply(result) { say('assistant', result.text, result.node); }
   function ask(text) {
@@ -327,7 +328,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
       ? { text: today.type === 'train' ? `Today is ${today.sessions[0].title}. Ask me anything about your plan.` : `Today is ${today.type === 'recovery' ? 'an active recovery day' : 'a rest day'}. Ask me about your week, or swap exercises for the equipment you have.` }
       : { text: 'Hi! I’m your workout coach. Paste the routine you already follow and I’ll organize it into your week, or equip one of the programs below.' });
   }
-  if (history.length) history.forEach(item => render(item)); else greet();
+  if (history.length) { history.forEach(item => render(item)); toEnd(); } else greet();
 
   function equipProgram(program) {
     const routines = program.parts.map(part => ({ title: part.title, days: part.days, programId: program.id, exercises: part.exercises.map(([id, sets, reps, unit = 'reps', rest = unit === 'seconds' ? 20 : 90, notes = '']) => ({ id, sets, reps, unit, rest, notes })) }));

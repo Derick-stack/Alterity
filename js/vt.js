@@ -31,6 +31,35 @@
       if (look.tall && look.wide === innerWidth) root.style.setProperty('--header-h', look.tall + 'px');
     }
   } catch (error) { /* storage blocked: the usual look, then js/ui.js */ }
+  // A page opens finished. The one you came from stays on the screen until this one is drawn with your numbers in it, so
+  // nothing jumps under your finger; on a first visit the opening screen covers that moment. Never for long: when the code
+  // is slow to come (or never does), what the page already holds is shown.
+  var hold = null;
+  var show = function () {
+    if (hold) hold.remove(); // lets a browser that was holding the first picture draw it
+    hold = null;
+    root.classList.remove('opening');
+  };
+  var open = function () {
+    var inside = false;
+    try { inside = Boolean(document.referrer) && new URL(document.referrer).origin === location.origin; } catch (error) { /* an odd address */ }
+    var fades = 'CSSViewTransitionRule' in window; // this browser fades from page to page by itself: no opening screen needed
+    if (inside && fades) root.classList.add('loader-done');
+    window.setTimeout(show, inside ? 1200 : 1800);
+  };
+  root.classList.add('opening');
+  try {
+    if (document.referrer && new URL(document.referrer).origin === location.origin) {
+      hold = document.createElement('link');
+      hold.rel = 'expect';
+      hold.href = '#finished';
+      hold.setAttribute('blocking', 'render');
+      document.head.append(hold);
+    }
+  } catch (error) { hold = null; }
+  // A page the browser prepared in the background starts counting when you open it.
+  if (document.prerendering) document.addEventListener('prerenderingchange', open, { once: true }); else open();
+  addEventListener('alterity-ready', show, { once: true });
   // A form sent before the rest of the page's code has arrived (a slow phone) would reload the page and lose what was
   // typed. It's held here instead, and sent again once the page is ready (js/boot.js says when).
   var held = null;

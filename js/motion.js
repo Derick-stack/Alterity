@@ -25,7 +25,7 @@ export function initPageTransitions() {
     [transition.ready, transition.finished, transition.updateCallbackDone].forEach(promise => promise?.catch?.(() => {}));
     if (reducedMotion()) transition.skipTransition();
   });
-  // Show the loading screen before leaving for another Alterity page.
+  // A tap on a link answers at once. Browsers that don't fade from page to page by themselves bring up the opening screen.
   document.addEventListener('click', event => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const link = event.target.closest('a[href]');
@@ -33,24 +33,19 @@ export function initPageTransitions() {
     const url = new URL(link.href, location.href);
     if (url.origin !== location.origin || !/\.html$|\/$/.test(url.pathname)) return;
     if (url.pathname === location.pathname && url.search === location.search) return;
-    // Browsers with cross-page view transitions animate the change themselves (styled in CSS): just go.
-    if (viewTransitions()) return;
-    event.preventDefault();
-    if (reducedMotion()) { location.href = url.href; return; }
-    document.documentElement.classList.add('is-leaving');
-    window.setTimeout(() => { location.href = url.href; }, 240);
-    // If the next page never loads (offline, blocked, a download), take the overlay down again.
-    window.setTimeout(() => document.documentElement.classList.remove('is-leaving'), 4000);
+    // This page stays until the next one is drawn. When that takes a moment, a line at the top says it's on its way.
+    const sign = viewTransitions() || reducedMotion() ? 'is-going' : 'is-leaving';
+    document.documentElement.classList.add(sign);
+    // If the next page never loads (offline, blocked, a download), take the sign down again.
+    window.setTimeout(() => document.documentElement.classList.remove(sign), sign === 'is-going' ? 9000 : 4000);
   });
-  // The loading screen fades out with a CSS animation. Browsers can pause animations (background tabs,
-  // power saving, some embedded views), which left a blank gradient covering the page, so remove it outright.
+  // The opening screen fades when the page is finished (js/vt.js says when), then it's removed outright: browsers can pause
+  // animations (background tabs, power saving, some embedded views), which once left it covering the page.
   const done = () => document.documentElement.classList.add('loader-done');
-  // Arriving from another Alterity page with a view transition: the transition is the loading cue.
-  try { if (viewTransitions() && document.referrer && new URL(document.referrer).origin === location.origin) done(); } catch { /* bad referrer */ }
-  window.setTimeout(done, 900);
-  addEventListener('load', () => window.setTimeout(done, 700), { once: true });
+  addEventListener('alterity-ready', () => window.setTimeout(done, 400), { once: true });
+  window.setTimeout(done, 3000);
   // Coming back with the browser's Back button restores the page from cache; clear the overlay.
-  addEventListener('pageshow', event => { if (event.persisted) document.documentElement.classList.remove('is-leaving'); });
+  addEventListener('pageshow', event => { if (event.persisted) document.documentElement.classList.remove('is-leaving', 'is-going'); });
 }
 
 export function initReveal() {
