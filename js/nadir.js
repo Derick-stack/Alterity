@@ -763,7 +763,14 @@ export function mountNadir(root) {
     log.append(bubble);
     scrollToEnd();
   };
-  const scrollToEnd = (force = false) => { if (force || getState().appPrefs.chatAutoScroll) log.scrollTop = log.scrollHeight; };
+  // To the newest message. An answer taller than the chat opens at its first line, so it's read from the start; a card
+  // opens at its end, where its buttons are.
+  const scrollToEnd = (force = false) => {
+    if (!force && !getState().appPrefs.chatAutoScroll) return;
+    const last = log.lastElementChild;
+    const tall = last?.matches('.nadir-bot') && !last.querySelector('[data-confirm]') && last.offsetHeight > log.clientHeight - 24;
+    log.scrollTop = tall ? log.scrollTop + last.getBoundingClientRect().top - log.getBoundingClientRect().top - 10 : log.scrollHeight;
+  };
   // Actions are stored by id so the buttons keep working after a reload.
   const actionsById = Object.fromEntries(Object.entries(actions).filter(([, action]) => action.run).map(([id, action]) => [id, action]));
   const serialize = list => list.map(action => action.href ? { label: action.label, href: action.href } : action.fill ? { label: action.label, fill: action.fill } : action.ask ? { label: action.label, ask: action.ask } : { label: action.label, id: action.id || Object.keys(actionsById).find(id => actionsById[id] === action) });

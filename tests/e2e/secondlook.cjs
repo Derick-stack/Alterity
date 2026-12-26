@@ -282,6 +282,18 @@ const events = page => page.evaluate(() => JSON.parse(localStorage.getItem('lass
     await ctx.close();
   }
 
+  // A long answer opens at its first line, not its last; a card still shows its buttons.
+  for (const viewport of [{ width: 390, height: 844 }, { width: 375, height: 553 }]) {
+    const { ctx, page } = await open(browser, 'index.html#nadir', { viewport });
+    const say = async text => { const before = await page.locator('#nadir .nadir-msg').count(); await page.fill('#ask-input', text); await page.press('#ask-input', 'Enter'); await page.waitForFunction(count => document.querySelectorAll('#nadir .nadir-msg').length >= count + 2, before); await page.waitForTimeout(700); };
+    const seen = () => page.evaluate(() => { const log = document.querySelector('[data-nadir-log]').getBoundingClientRect(); const answer = [...document.querySelectorAll('#nadir .nadir-bot')].pop(); const box = answer.getBoundingClientRect(); const button = answer.querySelector('[data-confirm]')?.getBoundingClientRect(); return { tall: box.height > log.height, top: Math.round(box.top - log.top), button: button ? Math.round(log.bottom - button.bottom) : null }; });
+    await page.locator('#ask-input').waitFor(); await say('someone is blackmailing me');
+    const long = await seen(); ok(long.tall && long.top >= 0 && long.top < 60, `on a ${viewport.height} px phone, a long answer opens at its first line`, JSON.stringify(long));
+    await say('dentist friday at 4 and remind me an hour before');
+    const card = await seen(); ok(card.button !== null && card.button >= 0, 'and a card shows its buttons', JSON.stringify(card));
+    await ctx.close();
+  }
+
   // A message that comes up while the page is loading itself again (new things from another device) is shown on the new page.
   {
     const { ctx, page } = await open(browser, 'index.html', { when: '' });
