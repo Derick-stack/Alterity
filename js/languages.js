@@ -105,7 +105,8 @@ const tokens = text => [...new Set(plain(String(text || '')).toLowerCase().split
 /** Which of Spanish, French or Portuguese this is, or '' for English and everything else. */
 export function languageOf(text) {
   const said = tokens(text);
-  const count = lang => said.filter(word => EVERYDAY[lang].has(word)).length;
+  // One letter alone never decides: "y = 2x + 3" is math, "t = 5" too. With a longer word ("y mañana") it counts.
+  const count = lang => { const known = said.filter(word => EVERYDAY[lang].has(word)); return known.some(word => word.length > 1) ? known.length : 0; };
   const english = count('en');
   const scores = ['es', 'fr', 'pt'].map(lang => [lang, count(lang)]).sort((x, y) => y[1] - x[1]);
   const best = scores[0][1];

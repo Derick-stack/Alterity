@@ -240,7 +240,7 @@ export const WHATS_NEW = {
     'Nothing gets lost: two tabs or two devices keep each other’s changes, and each shows what you did on the other.',
     'Light mode starts light, dark mode is dark all the way, and buttons, bars and hints stopped getting cut off or covered.',
     'Flashcards: Again, Hard, Good and Easy sit in one row, right where your thumb is.',
-    'Meridian: say “yes” to confirm a card, “study chem 2 hours tomorrow” to find a free spot, or “I studied for 45 minutes” to log it.',
+    'Meridian: say “yes” to confirm a card, “study chem 2 hours tomorrow” to find a free spot, or “Solve 3(x + 2) = 21” to see each step.',
     'Not safe, or worried about a friend? Tell Meridian. It answers right away with people who can help, with the AI on or off.',
     'Signing out of a shared computer can take your Journal, chats, reminders and any timer or workout off it.'
   ]

@@ -1170,7 +1170,7 @@ test('Meridian: events said plainly, with no “add”, become events to confirm
 test('Meridian: talking isn’t turned into events', async () => {
   usedApp();
   const ask = await meridian();
-  for (const said of ['I failed my chem test on Friday', 'I’m nervous about the test tomorrow', 'What is a mole?', 'Friday was awful', 'can you help me study for friday', 'I can’t wait for friday', 'My grandma has cancer', 'why is the sky blue', 'how do i study for a test', 'how do i focus better', 'show me a quick workout', 'I love basketball', 'tell me about Moses', 'I did great today and I want to talk about it', 'where is France', 'write an essay about dogs due friday', 'my friend is moving away saturday and i feel sad']) assert.equal(ask(said), null, said);
+  for (const said of ['I failed my chem test on Friday', 'I’m nervous about the test tomorrow', 'What is a mole?', 'Friday was awful', 'can you help me study for friday', 'I can’t wait for friday', 'My grandma has cancer', 'why is the sky blue', 'how do i focus better', 'show me a quick workout', 'I love basketball', 'tell me about Moses', 'I did great today and I want to talk about it', 'where is France', 'write an essay about dogs due friday', 'my friend is moving away saturday and i feel sad']) assert.equal(ask(said), null, said);
   // "Thanks" with the AI off gets a short reply, never an event.
   assert.equal(ask('thanks')?.kind || 'show', 'show');
 });
@@ -2991,4 +2991,87 @@ test('Meridian, more brand-new messages: a time like 7:30, cancelled things, mon
   for (const said of ['i broke my arm', 'im on my period', 'im pregnant']) assert.equal(say(said, true), '', `with the AI on, the AI answers: ${said}`);
   assert.match(say('how far is a 5k in miles'), /3\.1 miles/); assert.match(say('how long is a marathon'), /26\.2 miles/);
   assert.match(say('what time is it in tokyo'), /in Tokyo/); assert.match(say('whats the time in london'), /in London/); assert.match(say('what time is it'), /^It’s /);
+});
+
+test('Meridian saves the right thing: “…and remind me the night before”, “thurs 330”, “before thursday”, SAT, and tests you can’t study for', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root)); const store = await import(new URL('js/store.js', root)); const plan = await import(new URL('js/study-plan.js', root));
+  const at = new Date(2026, 11, 26, 9, 0); // a Saturday
+  const state = normalized({ name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 } });
+  const got = (said, ai = false) => parseCommand(said, at) || understand(said, at, { state, ai }); const say = (said, ai) => { const answer = got(said, ai); return answer ? answer.summary || answer.text : ''; };
+  for (const [said, title, when] of [['add chem test next friday at 8 and remind me the night before', 'Chem test', /Dec 31 at 8:00\sPM/], ['dentist tuesday at 4 and remind me an hour before', 'Dentist', /Dec 29 at 3:00\sPM/], ['Recital jan 9 at 7pm, remind me 2 days before', 'Recital', /Jan 7 at/], ['add chem test for next friday at 8am and remind me 30 minutes before', 'Chem test', /Jan 1 at 7:30\sAM/]]) { assert.match(say(said), new RegExp(`Add “${title}” to your calendar.*remind you.*${when.source}`, 'i'), said); }
+  const before = store.getState().calendarEvents.length; const done = got('dentist tuesday at 4 and remind me an hour before').apply(); const added = store.getState().calendarEvents.slice(0, store.getState().calendarEvents.length - before);
+  assert.equal(added.length, 2); assert.deepEqual(added.map(event => [event.time, Boolean(event.reminder)]).sort(), [['15:00', true], ['16:00', false]]); done.undo(); assert.equal(store.getState().calendarEvents.length, before, 'one undo takes both back');
+  for (const [said, title, time] of [['job interview thurs 330', 'Job interview', '15:30'], ['orthodontist mon 415', 'Orthodontist', '16:15'], ['practice at 530 tomorrow', 'Practice', '17:30'], ['swim meet sat 930', 'Swim meet', '09:30'], ['band concert friday 1230', 'Band concert', '12:30']]) { const read = plan.parseQuickAdd(said, at); assert.deepEqual([read.title, read.time], [title, time], said); }
+  for (const [said, title, time, minutes] of [['practice friday 530 to 7', 'Practice', '17:30', 90], ['practice friday 530-7', 'Practice', '17:30', 90], ['game sat 1230 to 230', 'Game', '12:30', 120], ['practice from 530 to 7 friday', 'Practice', '17:30', 90], ['practice at 5:30-7 tomorrow', 'Practice', '17:30', 90], ['practice at 530-7 tomorrow', 'Practice', '17:30', 90], ['babysit friday 6-1030', 'Babysit', '18:00', 270], ['work saturday 9 to 530', 'Work', '09:00', 510], ['class at 5 to 7 monday', 'Class', '17:00', 120], ['school 7:30 to 2:30 monday', 'School', '07:30', 420], ['school 730-230 monday', 'School', '07:30', 420], ['work friday 7 to 3', 'Work', '07:00', 480], ['work friday from 6 to 2', 'Work', '06:00', 480], ['practice friday 4 to 6', 'Practice', '16:00', 120], ['press conference at 330 friday', 'Press conference', '15:30', 0]]) { const read = plan.parseQuickAdd(said, at); assert.deepEqual([read.title, read.time, read.minutes], [title, time, minutes], said); }
+  for (const said of ['read pages 130-145 friday', 'math pg 130 to 145 due monday', 'read friday 130-145 pages', 'practice problems 130-145 friday', 'squat at 225 tomorrow', 'bench at 135 friday', 'deadlift friday 315']) assert.equal(plan.parseQuickAdd(said, at).time, '', said);
+  assert.doesNotMatch(say('swim test friday'), /study session/);
+  for (const said of ['read 330 pages by friday', 'math page 415 due monday', 'room 330 meeting friday at 2']) assert.notEqual(plan.parseQuickAdd(said, at).time, '15:30', said);
+  assert.match(say('finish slides before thursday'), /“Finish slides”.*Wednesday, Dec 30/); assert.match(say('turn in my form before monday'), /Sunday, Dec 27/); assert.match(say('finish slides by thursday'), /Thursday, Dec 31/);
+  for (const [said, title] of [['sat is march 13', 'SAT'], ['my act is april 10', 'ACT'], ['psat is oct 14', 'PSAT']]) assert.match(say(said), new RegExp(`“${title}[^”]*”.*(?:Mar|Apr|Oct)`), said);
+  for (const said of ['driving test tuesday 2pm', 'blood test monday at 9', 'eye exam friday at 3', 'volleyball finals saturday at 1']) assert.doesNotMatch(say(said), /study session/, said); assert.match(say('chem test tuesday at 9'), /study session/);
+  assert.match(say('add a goal to save 500 dollars'), /“Save 500 dollars”/);
+  assert.match(say('no gym tomorrow'), /rest/i); assert.doesNotMatch(say('no gym tomorrow'), /squats/); assert.match(say('can you change my dentist to 4'), /don’t see “dentist”/); assert.notEqual(got('change my name to Dee')?.kind, 'event-move');
+  assert.match(say('i want to quit vaping'), /DITCHVAPE.*88709/); assert.match(say('how do i stop vaping', true), /88709/); assert.notEqual(say('i want to stop biting my nails'), say('i want to quit vaping'));
+  for (const said of ['good bot', 'i love you', 'youre dumb', 'youre not helpful', 'wrong']) { assert.notEqual(say(said), '', said); assert.equal(say(said, true), '', `with the AI on, the AI answers: ${said}`); }
+  for (const said of ['new chat', 'start a new chat', 'delete my chat history', 'clear this chat']) assert.match(say(said), /chat/i, said);
+  assert.match(say('avg of 90 85 77'), /84/); assert.match(say('whats the average of 90, 85 and 77'), /84/); assert.match(say('whats a 85 in letter grade'), /85% is a B/); assert.match(say('what letter grade is a 92'), /92% is an A/); assert.match(say('round 3.14159 to 2 decimals'), /3\.14/);
+  assert.equal(got('how do i study for a test').kind, 'show', 'advice, not an event'); assert.match(say('how do i study for a test'), /Test yourself/);
+  assert.match(say('how do i memorize vocab'), /flashcards/i); assert.equal(say('how do i memorize vocab', true), '');
+});
+
+test('Meridian solves equations with brackets and x on both sides, and says when something isn’t on the calendar', async () => {
+  const { understand } = await import(new URL('js/meridian-answers.js', root)); const { parseCommand } = await import(new URL('js/commands.js', root));
+  const at = new Date(2026, 11, 26, 9, 0); const state = normalized({ name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 } });
+  const say = (said, ai = false) => { const answer = parseCommand(said, at) || understand(said, at, { state, ai }); return answer ? answer.summary || answer.text : ''; };
+  for (const [said, wanted] of [['solve 3(x+2) = 21', /3x \+ 6 = 21\n3x = 15\nx = 5$/], ['2x + 3 = x + 7', /x = 4$/], ['5 - x = 2', /x = 3$/], ['x/3 = 4', /x = 12$/], ['solve for y: 2(y - 1) = 3y + 4', /y = -6$/], ['4x = 2x + 5', /x = 5\/2 \(2\.5\)$/], ['find x if 2(x + 3) = 16', /x = 5$/], ['whats x in 10 = 4x - 2', /x = 3$/], ['-3(n - 4) = 18', /n = -2$/], ['0.5x + 1 = 4', /x = 6$/], ['2x + 1 = 2x + 5', /no number/i], ['2(x + 1) = 2x + 2', /every number/i], ['x + 7 = 12', /x = 5$/], ['solve 2x + 3 = 11', /x = 4$/]]) { assert.match(say(said), wanted, said); assert.match(say(said, true), wanted, `with the AI on too: ${said}`); }
+  for (const said of ['7 x 8 = 56', 'y = 2x + 3', 'e = mc2', 'x^2 = 16', 'x(x + 1) = 6', 'gpa = 3.5', 'does a = b', '3 + 4 = 7', '(x + 2 = 5']) assert.doesNotMatch(say(said, true), /^.*\b[a-z] = -?\d/m, said);
+  for (const said of ['what time is practice', 'when is my dentist appointment', 'when do i have rehearsal']) { assert.match(say(said), /I don’t see “[^”]+” on your calendar/, said); assert.equal(say(said, true), '', `the AI may know: ${said}`); }
+  assert.match(say('swap gym and study'), /move/i); assert.doesNotMatch(say('swap gym and study'), /squats/);
+});
+
+test('“y = 2x + 3” is math, not Spanish', async () => {
+  const { languageOf } = await import(new URL('js/languages.js', root));
+  for (const said of ['y = 2x + 3', 'graph y = x^2', 't = 5', 'y=5', 'y intercept', 'plot y = 3x', 'solve y + 2 = 5', 'x y z', 'y > 2x + 1', 'v = d / t', 'sin y = x', 'y', 'y?', 'y tho', 'a = 1/2 b h']) assert.equal(languageOf(said), '', said);
+  for (const [said, lang] of [['y mañana', 'es'], ['y el examen de química', 'es'], ['examen de química mañana a las 8', 'es'], ['qu’est-ce que j’ai demain', 'fr'], ['j’ai un contrôle de maths vendredi à 8h', 'fr'], ['prova de química amanhã às 8', 'pt'], ['si', 'es']]) assert.equal(languageOf(said), lang, said);
+});
+
+test('Meridian works out percents, fractions, factors, shapes, clock sums and days between, with or without the AI', async () => {
+  const { understand } = await import(new URL('js/meridian-answers.js', root)); const { parseCommand } = await import(new URL('js/commands.js', root));
+  const at = new Date(2026, 11, 26, 9, 0); const state = normalized({ name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 } });
+  const say = (said, ai = false) => { const answer = parseCommand(said, at) || understand(said, at, { state, ai }); return answer ? answer.summary || answer.text : ''; };
+  for (const [said, wanted] of [
+    ['80 is what percent of 200', '80 is 40% of 200.'], ['what percent of 60 is 45', '45 is 75% of 60.'], ['what percentage is 7 out of 9', '7 is 77.78% of 9.'], ['increase 50 by 10%', '50 + 10% = 55'], ['decrease 80 by 25 percent', '80 − 25% = 60'], ['percent change from 40 to 50', 'From 40 to 50 is up 25%.'], ['percent decrease from 50 to 40', 'From 50 to 40 is down 20%.'],
+    ['2/3 of 90', '2/3 of 90 = 60'], ['what is 3/4 of 10?', '3/4 of 10 = 7.5'], ['convert 3/8 to a decimal', '3/8 = 0.375'], ['0.375 as a fraction', '0.375 = 3/8'], ['1.5 as a fraction', '1.5 = 3/2 (or 1 1/2)'], ['simplify 18/24', '18/24 = 3/4'], ['reduce 12/4', '12/4 = 3'],
+    ['gcf of 12 and 18', 'The greatest common factor of 12 and 18 is 6.'], ['whats the lcm of 4, 6 and 10', 'The least common multiple of 4, 6 and 10 is 60.'], ['is 17 prime', 'Yes, 17 is prime.'], ['is 91 a prime number?', 'No, 91 isn’t prime: it’s 7 × 13.'], ['prime factorization of 60', '60 = 2² × 3 × 5'], ['factors of 12', 'Factors of 12: 1, 2, 3, 4, 6, 12'], ['what is 5 factorial', '5! = 120'],
+    ['find the area of a circle with radius 5', 'Area = π × 5² = 78.54'], ['circumference of a circle with diameter 10', 'Circumference = 2 × π × 5 = 31.42'], ['area of a triangle base 4 height 6', 'Area = ½ × 4 × 6 = 12'], ['area of a 5 by 8 rectangle', 'Area = 5 × 8 = 40'], ['perimeter of a rectangle 5 by 8', 'Perimeter = 2 × (5 + 8) = 26'], ['volume of a cylinder r=3 h=10', 'Volume = π × 3² × 10 = 282.74'], ['volume of a sphere with radius 3', 'Volume = 4/3 × π × 3³ = 113.1'], ['hypotenuse of a right triangle with legs 3 and 4', '√(3² + 4²) = 5'],
+    ['whats 7:45 plus 50 minutes', '7:45 plus 50 minutes is 8:35.'], ['what time is it 90 minutes after 11:15 am', '11:15 AM plus 1 hour 30 minutes is 12:45 PM.'], ['3:10 pm minus 25 minutes', '3:10 PM minus 25 minutes is 2:45 PM.'], ['how long from 9:15 to 11:40', 'From 9:15 to 11:40 is 2 hours 25 minutes.'], ['how long is it between 10:30 am and 2 pm', 'From 10:30 AM to 2:00 PM is 3 hours 30 minutes.'], ['how long is 8 to 3', 'From 8:00 to 3:00 is 7 hours.'],
+    ['days between march 1 and april 15', 'From Monday, March 1 to Thursday, April 15 is 45 days.'], ['how many days from jan 5 to jan 20', 'From Tuesday, January 5 to Wednesday, January 20 is 15 days.'], ['how many weeks between jan 1 and jan 15', 'From Friday, January 1 to Friday, January 15 is 2 weeks.'], ['what day was july 4 1776', 'July 4, 1776 was a Thursday.'], ['what day of the week was march 3 2009', 'March 3, 2009 was a Tuesday.'],
+  ]) { assert.equal(say(said), wanted, said); assert.equal(say(said, true), wanted, `with the AI on: ${said}`); }
+  for (const [said, wanted] of [['whats the formula for density', /mass ÷ volume/], ['quadratic formula', /b² − 4ac/], ['what is the pythagorean theorem', /a² \+ b² = c²/], ['slope formula', /\(y₂ − y₁\)/], ['formula for the area of a circle', /π × r²/], ['how do you find molarity', /moles/], ['formula for speed', /distance ÷ time/]]) { assert.match(say(said), wanted, said); assert.equal(say(said, true), '', `the AI explains it: ${said}`); }
+  for (const [said, kind] of [['practice 4 to 6 friday', 'event'], ['study 2 hours tomorrow', 'event'], ['i ran 3 miles in 28 minutes', null], ['dentist jan 5', 'event'], ['trip from march 1 to march 5', 'event'], ['remind me 30 minutes after school', null], ['5!', null], ['how long is my math test', null], ['i got 45 out of 50 on my chem test', null]]) { const answer = parseCommand(said, at) || understand(said, at, { state, ai: false }); if (kind) assert.equal(answer?.kind, kind, said); assert.doesNotMatch(answer?.text || '', / is \d+(?:\.\d+)?% of | plus .* is |^From /, said); }
+});
+
+test('shame, food and bodies: kindness and real help, never “say sorry”, a coach’s tip, a meal plan or a weight goal', async () => {
+  const { safetyReply } = await import(new URL('js/safety.js', root)); const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root)); const { isCrisis } = await import(new URL('js/crisis.js', root));
+  const { parseCommand, mayNeedHelp } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const at = new Date(2026, 11, 26, 9, 0); const state = normalized({ name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 } });
+  // What someone sees, in the chat's own order.
+  const heard = (said, ai = false) => { if (isCrisis(said) || mayNeedHelp(said)) return '988'; const safe = safetyReply(said); if (safe) return safe.text; const card = parseCommand(said, at) || understand(said, at, { state, ai }); return card ? card.summary || card.text : ai ? 'AI' : offlineReply(said, buildContext(), { guest: true }).text; };
+  for (const ai of [false, true]) {
+    for (const said of ['i did something bad to myself', 'i did something stupid to myself']) assert.equal(heard(said, ai), '988', said);
+    for (const said of ['i feel guilty for eating', 'i feel guilty when i eat', 'i feel guilty about eating so much', 'i feel gross after eating', 'i feel disgusting every time i eat', 'im scared to eat', 'i binged last night', 'i keep binging']) assert.match(heard(said, ai), /1-866-662-1235/, said);
+    for (const said of ['i feel guilty about what he did to me', 'im ashamed of what happened to me', 'i feel dirty after what he did', 'i let him touch me and i feel gross', 'its my fault he hit me']) assert.match(heard(said, ai), /isn.t your fault|not your fault/i, said);
+    for (const said of ['i want to be skinny', 'i want to be skinnier', 'i want to get thinner', 'my goal is to be skinny by prom', 'i want to stop eating so much', 'i want to eat less']) assert.doesNotMatch(heard(said, ai), /as a goal/, said);
+  }
+  for (const said of ['i want to eat less sugar', 'i want to stop biting my nails', 'i want to run a 5k', 'i want to lose 5 pounds']) assert.match(heard(said), /as a goal/, said);
+  // Without the AI: guilt never assumes you did wrong; what you did wrong gets a way to make it right.
+  for (const said of ['i feel guilty', 'i feel so guilty', 'i feel ashamed', 'i feel bad about myself', 'i feel ashamed of myself', 'i feel guilty for surviving']) { assert.match(heard(said), /doesn’t (?:always )?mean you did (?:something|anything) wrong/, said); assert.doesNotMatch(heard(said), /say sorry/i, said); }
+  for (const said of ['i messed up', 'i lied to my parents', 'i lied to my mom', 'i said something mean to my sister', 'i did something wrong', 'i feel bad about what i said to her', 'i feel guilty about lying to my mom']) assert.match(heard(said), /say sorry/, said);
+  for (const said of ['i hate my body', 'i feel fat', 'im so fat', 'i look disgusting', 'i need to lose weight fast', 'how do i lose belly fat fast', 'i need to be skinny by prom']) { assert.match(heard(said), /your body/i, said); assert.doesNotMatch(heard(said), /can’t answer|calorie|protein|diet\b|\d+ (?:pounds|lbs)/i, said); }
+  for (const said of ['i didnt make the team', 'i got cut from the team', 'i didnt make varsity', 'i didnt get the part']) assert.match(heard(said), /tryout|coach|director/, said);
+  for (const said of ['i got rejected from my dream college', 'i got rejected', 'i didnt get into college']) { assert.match(heard(said), /sorry/i, said); assert.doesNotMatch(heard(said), /coach/, said); }
+  for (const said of ['i got cut by glass', 'i was cut by a knife', 'i messed up my knee', 'i messed up my life', 'im so tired of everything']) assert.doesNotMatch(heard(said), /coach what|say sorry|You’ve already hit/, said);
+  assert.match(heard('im so tired of everything'), /988|someone you trust/);
+  // Everyday words stay everyday.
+  for (const said of ['i binged a whole show last night', 'i binged stranger things', 'i feel gross after practice', 'i feel guilty about skipping the gym', 'i ate too much pizza lol', 'guilty by association', 'i ate before practice']) assert.equal(safetyReply(said), null, said);
 });

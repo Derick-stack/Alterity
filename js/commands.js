@@ -186,6 +186,21 @@ function beforeEvent(event, howMany, unit, now, todo = '') {
   return eventProposal({ title, date: key(at), time: `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`, minutes: 0, type: 'custom', repeat: 'none', days: [], exam: false, weight: '' }, { remind: true });
 }
 
+const EARLY = /[,\s]+(?:and\s+|&\s+|then\s+|also\s+)*remind me\s+(?:(the)\s+(night|evening|day|morning)|(an?|half an|\d{1,3}|one|two|three|five|ten|fifteen|thirty)\s*(hours?|hrs?|min(?:ute)?s?|days?|weeks?))\s+(?:before(?:\s*hand)?|earlier|early|ahead)(?:\s+(?:it|that|it starts))?[.!]?$/i;
+/** "Dentist Tuesday at 4 and remind me an hour before": the event and its early reminder on one card. `read` understands the first half. */
+export function withEarlyReminder(said, now, read) {
+  const match = EARLY.exec(said);
+  if (!match) return null;
+  const card = read(said.slice(0, match.index).trim());
+  const event = card?.kind === 'event' && card.followable?.parsed;
+  if (!event || event.repeat !== 'none') return card;
+  const word = { five: 5, ten: 10, fifteen: 15, thirty: 30 }[(match[3] || '').toLowerCase()];
+  const early = beforeEvent({ ...event, recurrence: { frequency: 'none', interval: 1, days: [], until: '' } }, word ? String(word) : match[3], match[2] === 'evening' ? 'night' : match[2] || match[4], now);
+  if (early.kind !== 'event') return card;
+  return { ...card, summary: `${card.summary} And I’ll remind you ${early.summary.replace(/^Remind you: “[^”]*” /, '')}`,
+    apply() { const done = card.apply(); const ring = early.apply(); return { ...done, text: `${done.text} Your reminder is set too.`, undo: () => { ring.undo?.(); done.undo?.(); } }; } };
+}
+
 // ---------- Changing calendar events: "move chem to 5", "push dentist to Friday", "delete chem test" ----------
 const words = text => new Set(String(text).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(word => word.length > 1 && !['the', 'my', 'a', 'an', 'study', 'session'].includes(word)));
 /** The calendar event someone means by a name ("chem"), soonest upcoming first; on a named day if given. */
@@ -383,9 +398,12 @@ function moved(text, now) {
 // They get the same caring reply, and are never turned into a goal, an event or a joke.
 const HEAVY = [
   /\b(?:what(?:'?s| is) the|no|see the|see any) point (?:of|in|to) (?:living|life|being (?:alive|here)|going on|any of it|anything)\b/, /\b(?:nobody|no ?one|none of you|everyone|they|people) (?:would|will|wouldn'?t|won'?t) (?:even )?(?:care|notice|miss me|be better off)\b.*\b(?:gone|dead|died|disappeared|left|without me|here)\b/, /\bbetter off without me\b/,
-  /\b(?:want|wish|wanna|like) (?:to |i could )?(?:just )?(?:disappear|vanish|stop existing|not exist|never wake up)\b/, /\bdisappear forever\b/, /\b(?:don'?t|do not) (?:want|wanna) (?:to )?wake up(?: (?:anymore|any more|again|tomorrow|ever))?\s*[.!]*$/, /\b(?:tired|sick) of (?:living|life|being alive|existing)\b/, /\bhate (?:my life|myself|being alive)\b/, /\bcan'?t (?:do|take) (?:this|it) any ?more\b/, /\bgive up on life\b/
+  /\b(?:want|wish|wanna|like) (?:to |i could )?(?:just )?(?:disappear|vanish|stop existing|not exist|never wake up)\b/, /\bdisappear forever\b/, /\b(?:don'?t|do not) (?:want|wanna) (?:to )?wake up(?: (?:anymore|any more|again|tomorrow|ever))?\s*[.!]*$/, /\b(?:tired|sick) of (?:living|life|being alive|existing)\b/, /\bhate (?:my life|myself|being alive)\b/, /\bcan'?t (?:do|take) (?:this|it) any ?more\b/, /\bgive up on life\b/, /\bdid something (?:really |so )?(?:bad|stupid|terrible|awful|dumb|wrong|horrible) to myself\b/
 ];
 export const mayNeedHelp = text => { const said = String(text || '').toLowerCase().replace(/[\u2018\u2019]/g, "'"); return HEAVY.some(pattern => pattern.test(said)); };
+
+// "I want to be skinny", "I want to eat less": never saved as a goal to chase. ("Eat less sugar" is fine.)
+const BODY_WISH = /\b(?:skinn(?:y|ier|iest)|thin(?:ner)?|size (?:0|zero)|thigh gap)\b|\b(?:stop|quit) eating(?: so much| food)?\s*$|\beat (?:way |a lot |much )?less\s*$|\bskip(?:ping)? (?:meals|breakfast|lunch|dinner)\b/i;
 
 const unfinishedGoals = (state = getState()) => (state.goals || []).filter(goal => !goal.done);
 
@@ -406,6 +424,8 @@ const addTo = (list, item) => { update(state => { state[list].push(item); }); re
  * Returns null for anything else (Meridian then answers normally).
  */
 export function parseCommand(input, now = new Date()) {
+  const paired = withEarlyReminder(String(input).trim(), now, first => parseCommand(first, now));
+  if (paired) return paired;
   // Phone keyboards type curly quotes (haven’t); treat them like straight ones.
   const typed = input.trim().replace(/[^\S\n]+/g, ' ').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[A-Za-z]{3,10}/g, word => SLIPS[word.toLowerCase()] || word);
   // "Don't let me forget to…" and "text grandma at 5" (which the app can't do itself) are reminders.
@@ -505,7 +525,7 @@ export function parseCommand(input, now = new Date()) {
     // "Set a goal to run a 5k by April", "my goal is to read more", "make it my goal to sleep earlier"
     || /^(?:please\s+)?(?:i\s+(?:want\s+to\s+|wanna\s+)?)?(?:(?:set|make|create|add|have|start)\s+(?:it\s+)?(?:a|my|myself a)\s+(?:new\s+)?|my\s+(?:new\s+)?|a\s+)goal\s+(?:is\s+|for myself\s+)?(?:to|of)\s+(.+?)(\s+by\s+.+)?[.!]?$/i.exec(text);
   if (goal) {
-    const title = capital(tidy(goal[1]));
+    const title = capital(tidy(goal[1]).replace(/^to\s+(?=[a-z]{3})/i, ''));
     // "…to my goals for next month", "…by March": next month is until it ends.
     const by = goal[2] ? /\bnext month\b/i.test(goal[2]) ? key(new Date(now.getFullYear(), now.getMonth() + 2, 0)) : /\b(?:by|for|before|in)\s+.+$/i.exec(goal[2])?.[0].replace(/^(?:for|before)\s/i, 'by ') : '';
     const dueDate = by ? parseDay(by, now) || '' : '';
@@ -594,7 +614,7 @@ export function parseCommand(input, now = new Date()) {
   const want = /^(?:i\s+want\s+to|i'd\s+like\s+to|my\s+(?:new\s+)?goal\s+is\s+to|i\s+wanna)\s+(.+?)(\s+by\s+.+)?$/i.exec(text);
   // Not for questions or talking ("I want to know…", "I want to talk about…"): those go to Meridian.
   const soon = want ? readWhen(want[1], now).date : null; // "I want to take tomorrow off" is a plan for one day, not a goal
-  if (want && !(soon && soon - now < 14 * 864e5) && want[1].split(' ').length <= 10 && !/\?/.test(text) && !/^(?:know|understand|ask|talk|chat|vent|say|tell|see|share|figure|get\s+help|quit|give\s+up|die|hurt|kill)\b/i.test(want[1])) {
+  if (want && !BODY_WISH.test(want[1]) && !(soon && soon - now < 14 * 864e5) && want[1].split(' ').length <= 10 && !/\?/.test(text) && !/^(?:know|understand|ask|talk|chat|vent|say|tell|see|share|figure|get\s+help|quit|give\s+up|die|hurt|kill)\b/i.test(want[1])) {
     const title = capital(tidy(want[1]));
     const dueDate = want[2] ? parseDay(want[2], now) || '' : '';
     return {

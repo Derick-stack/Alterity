@@ -3,6 +3,7 @@
 import { addDays, dateKey, fromKey, occursOn } from './calendar-utils.js';
 import { clock } from './commands.js';
 import { percentOf, progressOf } from './goals.js';
+import { letter } from './study-tools.js';
 import { finishFocusSession, getDayKey, getState, update } from './store.js';
 import { sessionsFor } from './study-plan.js';
 import { streakInfo } from './streak.js';
@@ -149,10 +150,55 @@ function timeThere(said, now) {
   try { return show(`It’s ${now.toLocaleString(undefined, { timeZone: zone, weekday: 'long', hour: 'numeric', minute: '2-digit' })} in ${name}.`); } catch { return null; }
 }
 
+/** "No gym tomorrow": rest, not a workout idea. */
+function restDay(said) {
+  if (!/^no (?:gym|work ?out|lifting|training)\b.*\b(?:tomorrow|tonight|(?:mon|tues|wednes|thurs|fri|satur|sun)day|this week)\b/i.test(said)) return null;
+  return show('Good: rest is when muscles grow. There’s nothing to change now. On the day, say “skip my workout today”. Same day every week? Make it your rest day, and it never breaks your streak.', [to('Pick a rest day', 'settings.html#rest-day')]);
+}
+
+/** "Swap gym and study": one at a time, for now. */
+function swapping(said, now, state, { ai }) {
+  const match = ai ? null : /^(?:can you |please )?(?:swap|trade)\s+(?:my |the )?(.{2,40}?)\s+and\s+(?:my |the )?(.{2,40}?)[.?!]*$/i.exec(said);
+  return match ? show(`I can’t swap two things at once. Move one, then the other, like “move ${match[1]} to 5”, then “move ${match[2]} to 4”.`, [to('Open calendar', 'calendar.html')]) : null;
+}
+
 /** "No practice this week", when there's no practice on the calendar (js/commands.js skips the ones that are). */
 function nothingToSkip(said) {
   const match = /^no (?:more )?(?!school\b)([\w' ]{3,30}?) (?:this|next) week[.!]?$/i.exec(said);
   return match ? show(`I don’t see “${match[1]}” on your calendar, so there’s nothing to take off.`, [to('Open calendar', 'calendar.html')]) : null;
 }
 
-export const EVERYDAY_READERS = [studied, nothingToSkip, kindly, exercises, races, timeThere, tomorrow, yesterday, streaks, privateWriting, behind, goalStanding, equipment, planDay, meals];
+/** Quitting vaping or smoking: a free program made for it, and a goal to go with it. */
+function quitting(said) {
+  if (!/\b(?:quit|stop|give up|get off|stopping|quitting)\b.*\b(?:vap(?:e|es|ing)|nicotine|smoking|cigarettes?|juul|zyns?|e-?cigs?)\b/i.test(said) || /\b(?:my (?:mom|dad|friend|brother|sister))\b/i.test(said)) return null;
+  return show('Good for you. It’s hard, and it gets easier after the first couple of weeks. A free program made for teens and young adults texts you through it: text DITCHVAPE to 88709 (US, anonymous). Tell one person you trust too, and if it feels like too much, a doctor can help.', [{ label: 'Text DITCHVAPE', href: 'sms:88709?&body=DITCHVAPE' }, asking('Make it a goal', 'Set a goal to quit vaping')]);
+}
+
+/** The chat itself: starting a new one, clearing it. */
+function chatItself(said) {
+  if (/^(?:please\s+)?(?:start |open |make |begin )?(?:a |another )?new (?:chat|conversation)[.!]?$|^start over[.!]?$/i.test(said)) return show('Tap “New chat” above the messages. This one stays in your list of chats.', []);
+  if (/^(?:please\s+|can you\s+)?(?:delete|clear|erase|wipe)\s+(?:my |this |our |the |all my |all )?(?:chats?|chat history|conversations?|messages)[.!?]*$/i.test(said)) return show('Tap “Clear chat” above the messages for this one, or clear every chat in Settings › Meridian & chat.', [to('Open Meridian settings', 'settings.html#meridian-mentor')]);
+  return null;
+}
+
+/** Averages, letter grades and rounding. */
+function schoolNumbers(said) {
+  const several = /^(?:what(?:'s|s| is) (?:the |my )?|find (?:the )?|calculate (?:the )?)?(?:avg|average|mean)\s+(?:of|for)\s+([\d.,\s&]+(?:and\s+[\d.]+)?)\s*\??$/i.exec(said);
+  if (several) { const list = (several[1].match(/\d+(?:\.\d+)?/g) || []).map(Number); if (list.length > 1) return show(`Average of ${list.join(', ')} = ${Math.round(list.reduce((sum, one) => sum + one, 0) / list.length * 100) / 100}`); }
+  const grade = /^what(?:'s|s| is)\s+an?\s+(\d{1,3}(?:\.\d+)?)\s*%?\s+(?:as an?|in|for an?)\s+(?:a )?letter(?: grade)?\s*\??$/i.exec(said) || /^what letter(?: grade)? is\s+(?:an?\s+)?(\d{1,3}(?:\.\d+)?)\s*%?\s*\??$/i.exec(said);
+  if (grade && Number(grade[1]) <= 110) { const mark = letter(Number(grade[1])); return show(`${grade[1]}% is ${/^[AF]/.test(mark) ? 'an' : 'a'} ${mark} on the usual scale. Your school’s may differ a little.`); }
+  const round = /^round\s+(-?\d+(?:\.\d+)?)\s+to\s+(?:the nearest\s+)?(?:(\d|one|two|three)\s+(?:decimals?|decimal places?|places?)|(whole(?: number)?|tenth|hundredth|thousandth|ten|hundred))[.?!]*$/i.exec(said);
+  if (round) { const places = round[2] ? { one: 1, two: 2, three: 3 }[round[2].toLowerCase()] ?? Number(round[2]) : { tenth: 1, hundredth: 2, thousandth: 3, ten: -1, hundred: -2 }[round[3].toLowerCase()] ?? 0; const by = 10 ** places; const value = Math.round((Number(round[1]) + Number.EPSILON) * by) / by; return show(`${round[1]} rounded is ${places > 0 ? value.toFixed(places) : value}.`); }
+  return null;
+}
+
+/** Small talk and study tips when the AI is off. (Hard moments: `intents` in js/nadir.js.) */
+function warmly(said, now, state, { ai }) {
+  if (ai) return null;
+  if (/^(?:good (?:bot|job|one|work)|nice(?: one| job)?|you(?:'re|re| are) (?:the best|awesome|great|amazing|so helpful|cool|smart)|i (?:love|like) (?:you|this app|this)|love (?:you|this))[.!]*$/i.test(said)) return show('Thank you, that’s kind! What’s next?', [asking('What’s left today?', 'What’s left today?')]);
+  if (/^(?:wrong|no,? that'?s wrong|that'?s (?:wrong|not right|not what i (?:said|meant|asked))|you(?:'re|re| are) (?:not helpful|useless|dumb|stupid|wrong|bad(?: at this)?)|this (?:is (?:dumb|stupid)|sucks)|you suck|bad bot)[.!]*$/i.test(said)) return show('Sorry, I got that wrong. Tell me what you meant in other words, like “Chem test Friday at 8” or “Remind me at 5 to call grandma”. If something looks broken, “Report a problem” at the bottom of the page goes straight to the person who runs Alterity.');
+  if (/^how (?:do|can|should) i (?:memorize|remember|learn)\b|^(?:what(?:'s|s| is) the )?best way to (?:study|memorize|learn|remember)\b|^how (?:do|should|can) i study (?:for|better)\b/i.test(said)) return show('What works best:\n• Test yourself instead of rereading. Flashcards in Study do this, and bring each one back right before you’d forget it.\n• Little and often: 20 minutes on five days beats two hours on one.\n• Say it out loud to someone, or teach it to a wall.\n• Sleep on it. Really.', [to('Make flashcards', 'focus.html#study'), asking('Find me a time', 'When can I study tomorrow?')]);
+  return null;
+}
+
+export const EVERYDAY_READERS = [studied, restDay, swapping, quitting, chatItself, schoolNumbers, warmly, nothingToSkip, kindly, exercises, races, timeThere, tomorrow, yesterday, streaks, privateWriting, behind, goalStanding, equipment, planDay, meals];

@@ -3,7 +3,7 @@
 // the app. No AI, nothing sent, and like every command nothing changes until you tap to confirm.
 import { addDays, dateKey, dayText, fromKey, occursOn, routinesForDate, startOfWeek } from './calendar-utils.js';
 import { describeDistance } from './cardio.js';
-import { clock, deleteProposal, eventProposal, findEvent, howOften, manySessions, mayNeedHelp, moveProposal, nextDay, nice, parseCommand, parseDay, severalEvents } from './commands.js';
+import { clock, deleteProposal, eventProposal, findEvent, howOften, manySessions, mayNeedHelp, moveProposal, nextDay, nice, parseCommand, parseDay, severalEvents, withEarlyReminder } from './commands.js';
 import { safetyReply } from './safety.js';
 import { evaluate } from './calc.js';
 import { AREA_INFO, isDone } from './daily-three.js';
@@ -16,6 +16,7 @@ import { LOG_READERS, reading } from './meridian-logs.js';
 import { PLACES } from './places.js';
 import { freeTime } from './meridian-plan.js';
 import { EVERYDAY_READERS } from './meridian-everyday.js';
+import { MATH_READERS } from './meridian-math.js';
 import { TALK_READERS } from './meridian-talk.js';
 import { setsProposal } from './meridian-lifts.js';
 import { CHANGE_READERS } from './meridian-change.js';
@@ -205,7 +206,13 @@ function whenIs(said, now, state) {
   if (special) return show(`${special.name.replace(/^the /, 'The ')} is ${nice(dateKey(special.date))}, ${away(dateKey(special.date), now)}.`);
   // "When is the first Monday of May?", "what day is April 20?"
   const when = readWhen(wanted, now);
-  return when.date && when.repeat === 'none' && !when.time && !when.once && !/[a-z0-9]/i.test(when.rest) ? show(`That’s ${nice(dateKey(when.date))}, ${away(dateKey(when.date), now)}.`) : null;
+  if (when.date && when.repeat === 'none' && !when.time && !when.once && !/[a-z0-9]/i.test(when.rest)) return show(`That’s ${nice(dateKey(when.date))}, ${away(dateKey(when.date), now)}.`);
+  return null;
+}
+/** "What time is practice?" when it isn't on the calendar (the AI may know more). */
+function notThere(said, now, state, { ai }) {
+  const wanted = ai ? '' : /^(?:when|what time|what day)(?:'s| is| are|s| do i have)\s+(?:my |the |our )?(?:next )?([a-z][a-z' ]{2,30}?)\??$/i.exec(said)?.[1] || '';
+  return HAPPENS.test(wanted) && wanted.split(' ').length <= 4 ? show(`I don’t see “${wanted}” on your calendar. Tell me when it is, like “${wanted.charAt(0).toUpperCase()}${wanted.slice(1)} ${/\b(?:birthday|bday|anniversary|wedding|graduation|trip|due|deadline|rent|bill|project|essay|report|paper|homework)\b/i.test(wanted) ? 'March 3' : 'Tuesday at 4'}”, and I’ll keep it there.`, CALENDAR) : null;
 }
 
 // ---------- Said plainly: "Chem test Friday at 8" ----------
@@ -541,6 +548,58 @@ const UNIT_NAMES = [[/^(?:miles?|mi)$/i, 'mi'], [/^(?:kilomet(?:er|re)s?|kms?|k)
 const unitOf = word => UNIT_NAMES.find(([pattern]) => pattern.test(word || ''))?.[1];
 const written = (amount, unit) => `${amount} ${Number(amount) === 1 && unit.length > 3 && unit.endsWith('s') ? unit.slice(0, -1) : unit}`;
 const round = value => String(Math.round(value * 100) / 100);
+/** One side of an equation as [how many x, the rest]: "3(x + 2)" is [3, 6]. Null when it isn't that kind of sum. */
+function straight(side, letter) {
+  const written = side.replace(/\s+/g, '').replace(/[−–]/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/');
+  const marks = written.match(/\d+(?:\.\d+)?|\.\d+|[a-z]|[-+*/()]/gi) || [];
+  if (!marks.length || marks.join('') !== written) return null;
+  let at = 0;
+  const one = () => {
+    const mark = marks[at++];
+    if (mark === '-' || mark === '+') { const [x, n] = one(); return mark === '-' ? [-x, -n] : [x, n]; }
+    if (mark === '(') { const inside = sum(); if (marks[at++] !== ')') throw new Error('brackets'); return inside; }
+    if (mark?.toLowerCase() === letter) return [1, 0];
+    if (!/\d/.test(mark || '')) throw new Error('not a number');
+    return [0, Number(mark)];
+  };
+  const product = () => {
+    let [x, n] = one();
+    while (marks[at] && !/^[-+)]$/.test(marks[at])) {
+      const divide = marks[at] === '/';
+      if (divide || marks[at] === '*') at += 1;
+      const [a, b] = one();
+      if ((x && a) || (divide && (a || !b))) throw new Error('not a straight line');
+      [x, n] = divide ? [x / b, n / b] : [x * b + a * n, n * b];
+    }
+    return [x, n];
+  };
+  function sum() {
+    let [x, n] = product();
+    while (marks[at] === '+' || marks[at] === '-') { const sign = marks[at++] === '+' ? 1 : -1; const [a, b] = product(); x += sign * a; n += sign * b; }
+    return [x, n];
+  }
+  try { const all = sum(); return at === marks.length ? all : null; } catch { return null; }
+}
+/** "Solve 3(x + 2) = 21", "2x + 3 = x + 7": brackets, and x on both sides, worked out step by step. */
+function equation(said) {
+  const match = /^(?:(?:can you |please )?(?:solve|find|work out|what(?:'s| is|s)?)\s+)?(?:for\s+[a-z]\s*[:,]?\s*(?:in|if|when)?\s*|[a-z]\s+(?:in|if|when)\s+)?([^=]+)=([^=]+?)[?.!\s]*$/i.exec(said);
+  if (!match || /[a-z]{2}|\d\s*x\s*\d/i.test(`${match[1]} = ${match[2]}`)) return null;
+  const letters = [...new Set(`${match[1]}${match[2]}`.toLowerCase().match(/[a-z]/g) || [])];
+  const [left, right] = letters.length === 1 ? [straight(match[1], letters[0]), straight(match[2], letters[0])] : [];
+  if (!left || !right) return null;
+  const tidyUp = value => Math.round(value * 1e6) / 1e6;
+  const side = ([x, n]) => { const many = tidyUp(x); const rest = tidyUp(n); return !many ? `${rest}` : `${many === 1 ? '' : many === -1 ? '-' : many}${letters[0]}${rest ? ` ${rest < 0 ? '-' : '+'} ${Math.abs(rest)}` : ''}`; };
+  const [exact, over] = [left[0] - right[0], right[1] - left[1]];
+  const [many, rest] = [tidyUp(exact), tidyUp(over)];
+  const neat = (...values) => values.every(value => Math.abs(value * 1000 - Math.round(value * 1000)) < 1e-6); // no "0.333333x" steps
+  const asSaid = `${match[1].trim().replace(/\s+/g, ' ')} = ${match[2].trim().replace(/\s+/g, ' ')}`;
+  const steps = [asSaid, neat(...left, ...right) ? `${side(left)} = ${side(right)}` : asSaid];
+  if (!many) return show([...new Set(steps), rest ? `The ${letters[0]}s cancel out, so no number makes this true.` : `Both sides are the same, so every number works.`].join('\n'));
+  let answer = `${tidyUp(over / exact)}`;
+  if (Number.isInteger(many) && Number.isInteger(rest) && rest % many) { const shared = (a, b) => (b ? shared(b, a % b) : Math.abs(a)); const by = shared(rest, many) * Math.sign(many); answer = `${rest / by}/${many / by} (${Math.round(rest / many * 1000) / 1000})`; }
+  return show([...new Set([...steps, neat(exact, over) ? `${side([many, 0])} = ${rest}` : asSaid, `${letters[0]} = ${answer}`])].join('\n'));
+}
+
 function math(said) {
   const text = said.replace(/^(?:what(?:'s| is|s)|calculate|how much is|convert)\s+/i, '').replace(/[?=\s]+$/, '');
   let match = /^(\d+(?:\.\d+)?)\s*(?:%|percent) (?:of|off) \$?(\d+(?:\.\d+)?)$/i.exec(text);
@@ -569,6 +628,8 @@ function math(said) {
     const steps = [`${match[1]}x${match[3] ? ` ${match[2]} ${match[3]}` : ''} = ${c}`, b ? `${match[1]}x = ${round(c - b)}` : '', a !== 1 ? `x = ${round(c - b)} ÷ ${a}` : '', `x = ${round((c - b) / a)}`].filter(Boolean);
     return show([...new Set(steps)].join('\n'));
   }
+  const solved = equation(said);
+  if (solved) return solved;
   match = /^how (?:many|much|far) (\w+) (?:is|are|in|are in|are there in) (-?\d+(?:\.\d+)?|an?|one) ?(\w+)$/i.exec(said.replace(/\?$/, ''));
   const [amount, from, into] = match ? [/^(?:an?|one)$/i.test(match[2]) ? 1 : Number(match[2]), match[3], match[1]] : (match = /^(-?\d+(?:\.\d+)?) ?°?(\w+) (?:to|in|into|as) °?(\w+)$/i.exec(text)) ? [Number(match[1]), match[2], match[3]] : [];
   if (!match) return null;
@@ -619,7 +680,7 @@ function findPlace(said) {
   return show(`Here it is: ${where}.`, [to(`Open ${first.label.split(':')[0]}`, first.url), ...(second && second.kind === first.kind ? [to(second.label.split(':')[0], second.url)] : [])]);
 }
 
-const READERS = [clearAll, cantDo, clockNow, freeTime, ...EVERYDAY_READERS, ...TALK_READERS, ...CHANGE_READERS, setsProposal, reminders, whatsDue, agenda, daysUntil, whenIs, isItOn, shift, nothingToMove, rename, remove, reading, goals, today, ...LOG_READERS, cardio, habitDone, lastLift, focusTimer, study, math, identity, findPlace];
+const READERS = [clearAll, cantDo, clockNow, ...MATH_READERS, freeTime, ...EVERYDAY_READERS, ...TALK_READERS, ...CHANGE_READERS, setsProposal, reminders, whatsDue, agenda, daysUntil, whenIs, isItOn, shift, nothingToMove, rename, remove, reading, goals, today, ...LOG_READERS, cardio, habitDone, lastLift, focusTimer, study, math, identity, notThere, findPlace];
 // How people start a sentence before getting to it.
 const LEAD_IN = /^(?:(?:yo|hey|hi|hello|ok|okay|so|um+|uh+|well|also|alright|bro|dude|please|pls|plz|meridian|(?:can|could|would|will) (?:you|u|ya)(?: please| pls| plz)?|go ahead and|i need you to)\b[,!.\s]*)+/i;
 /**
@@ -630,6 +691,13 @@ const LEAD_IN = /^(?:(?:yo|hey|hi|hello|ok|okay|so|um+|uh+|well|also|alright|bro
 function sayAnotherWay(said, state, now) {
   // "Whos playing", "whens my mom's birthday"
   let text = said.replace(/^(who|when|where|how|why)s\b/i, "$1's");
+  // "No gym today", "change my dentist to 4"
+  text = text.replace(/^no (?:gym|work ?out|lifting|training)(?: for me)? today[.!]?$/i, 'skip my workout today');
+  text = text.replace(/^(?:can you |could you |please )?change (?:my |the )?(?!name\b|goal|habit|theme|text|password|email|daily|grade|weight)(.+?) to (?=\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*[?.!]?$|(?:next |this )?(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|tomorrow\b)/i, 'move $1 to ').replace(/^(move .+)\?$/i, '$1');
+  // "SAT is March 13" (not Saturday)
+  text = text.replace(/^(?:my |the )?(p?sat|act)\s+(?:test\s+|exam\s+)?(?:is|on)\s+(?:on\s+)?(?=(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d|\d{1,2}\/\d)/i, (all, name) => `${name.toUpperCase()} test `);
+  // "Finish slides before Thursday": done by Wednesday.
+  text = text.replace(/\bbefore\s+(sun|mon|tues|wednes|thurs|fri|satur)day(?=\s*[.!]?$)/i, (all, day) => { const names = ['sun', 'mon', 'tues', 'wednes', 'thurs', 'fri', 'satur']; return `by ${names[(names.indexOf(day.toLowerCase()) + 6) % 7]}day`; });
   // "Practice got cancelled tomorrow": take it off, don't add "Practice cancelled".
   const off = /^(?:my |our |the |today'?s )?([\w' ]+?)\s+(?:(?:is|was|gets?|got|has been|just got|been)\s+)?cancell?ed(?:\s+(?:for\s+)?(.+?))?[.!]?$/i.exec(text);
   if (off && !/^(?:i|we|they|he|she|you)\b|\b(?:not|isn't|wasn't)\b/i.test(off[1])) return `cancel ${off[1]}${off[2] ? ` ${off[2]}` : ''}`;
@@ -643,6 +711,8 @@ function sayAnotherWay(said, state, now) {
   return text;
 }
 export function understand(input, now = new Date(), { ai = false, talking = false, state = getState() } = {}) {
+  const paired = withEarlyReminder(String(input).trim(), now, first => parseCommand(first, now) || understand(first, now, { ai, talking, state }));
+  if (paired) return paired;
   const said = String(input).trim().replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\s+/g, ' ');
   if (said.length < 3 || said.length > 160 || mayNeedHelp(said) || safetyReply(said)) return null;
   const read = text => { for (const reader of READERS) { const answer = reader(text, now, state, { ai, talking }); if (answer) return answer; } return null; };
