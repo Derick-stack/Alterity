@@ -243,7 +243,6 @@ export const WHATS_NEW = {
     'Sleep: tell Today (or Meridian) how long you slept and see your week on Progress. “Day at a glance” puts all of today on one screen.',
     'One line a day in your Journal, and on Goals, a word for the year and a life wheel to see where life feels out of balance.',
     'Your next step is on top: today’s workout has a big Start, and your habits and goals come before the forms for new ones.',
-    'One gold button at a time, and it’s always what to do next. Everything on a phone is big enough to tap.',
     'No account needed: your Journal, reminders and everything else work without one. Account now says what one adds.',
     'Not safe, or worried about a friend? Tell Meridian. It answers right away with people who can help, with the AI on or off.'
   ]
