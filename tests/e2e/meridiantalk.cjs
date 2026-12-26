@@ -34,7 +34,7 @@ const BASE = 'http://localhost:8765/';
   await last(page).locator('[data-confirm]').click(); await page.waitForTimeout(200);
   ok((await data(page)).cardioLogs[0].minutes === 28, 'and logged');
   ok(await page.locator('#nadir [data-undo]').count() === 1 && await page.locator('.toast').count() === 0, 'what happened and Undo are in the chat, where you tapped; no message covers it');
-  await page.locator('#nadir [data-undo]').click(); await page.waitForTimeout(200);
+  await page.waitForTimeout(500); await page.locator('#nadir [data-undo]').click(); await page.waitForTimeout(200); // quicker than that, in the same spot, is a double tap
   ok(/^Undone/.test((await page.locator('#nadir .nadir-proposal-result').last().innerText()).trim()) && await page.locator('#nadir [data-undo]').count() === 0, 'Undo says so, once');
   ok((await data(page)).cardioLogs[0].minutes !== 28 || (await data(page)).cardioLogs[0].type !== 'Run' || (await data(page)).cardioLogs.length === 2, 'Undo takes it back');
   said = await ask(page, 'start a 20 minute focus timer');
@@ -52,7 +52,7 @@ const BASE = 'http://localhost:8765/';
   said = await ask(page, 'undo that');
   ok(/Undone/.test(said) && !(await data(page)).calendarEvents.some(event => event.title === 'Practice'), '“undo that” takes it back', said);
   said = await ask(page, 'undo');
-  ok(/only undo the last thing/.test(said), 'a second undo says there’s nothing left to undo', said);
+  ok(/undone already/.test(said), 'a second undo says there’s nothing left to undo', said);
   // One day of something that repeats can move, with the rest left alone, and come back.
   const youth = () => data(page).then(now => now.calendarEvents.filter(event => event.title === 'Youth group'));
   const weekly = JSON.stringify(await youth());

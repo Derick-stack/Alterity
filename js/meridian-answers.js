@@ -18,6 +18,7 @@ import { freeTime } from './meridian-plan.js';
 import { EVERYDAY_READERS } from './meridian-everyday.js';
 import { MATH_READERS } from './meridian-math.js';
 import { TALK_READERS } from './meridian-talk.js';
+export { aboutCard } from './meridian-talk.js'; // what you say about a card
 import { setsProposal } from './meridian-lifts.js';
 import { CHANGE_READERS } from './meridian-change.js';
 import { clearHabitLog, getDayKey, getState, logHabit, update, updateCalendarEvent } from './store.js';

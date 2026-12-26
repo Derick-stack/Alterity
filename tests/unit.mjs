@@ -2248,7 +2248,7 @@ test('Meridian without the AI: kind when it matters, and never an answer about s
     ['make a study plan for my bio test friday', /“Bio test” to your calendar on Friday, Mar 12.*5 study sessions/], ['make a study plan for my chemistry test', /^Before Chemistry/],
     ['whats tomorrow look like', /tomorrow \(Thursday, Mar 11\)/i], ['what does friday look like', /Friday, Mar 12/],
     ['hide the faith stuff', /choose what shows/i], ['is meridian free', /free, and there are no ads/],
-    ['nevermind', /anything else/i], ['forget it', /anything else/i], ['no thanks', /anything else/i],
+    ['nevermind', /here when you need me/i], ['forget it', /here when you need me/i], ['no thanks', /here when you need me/i],
     ['did i do my habits today', /Done today: .*Drink 8 glasses/], ['delete the flossing habit', /don’t see a habit called “flossing”/], ['delete my goal climb everest', /don’t see a goal called “climb everest”/],
     ['do you remember my name', /You’re Sam/], ['whats my name', /You’re Sam/],
     ['text my mom im running late', /can’t send texts/], ['call grandma', /can’t send texts or make calls/],
@@ -2382,6 +2382,72 @@ test('Meridian in Spanish, French and Portuguese, without the AI', async () => {
   for (const said of ['remind me to call mom tomorrow at 8', 'Chem test friday at 8', 'what is the mitochondria', 'add church to my calendar sunday']) assert.equal(languageOf(said), '', said);
   const { isCrisis } = await import(new URL('js/crisis.js', root));
   for (const said of ['quiero morir', 'me quiero matar', 'je veux mourir', 'quero morrer']) assert.ok(isCrisis(said), said);
+});
+
+test('Meridian: a card is answered in whatever words people use', async () => {
+  const { aboutCard } = await import(new URL('js/meridian-talk.js', root));
+  const card = { button: 'Add to calendar', title: 'Dentist' };
+  const said = (text, about = card) => { const got = aboutCard(text, about); return got ? `${got.does}${got.clear ? '!' : ''}` : ''; };
+  const all = (want, texts, about) => { for (const text of texts) assert.equal(said(text, about), want, `“${text}”`); };
+  // "!" means it can only be about a card, so it still counts when something else was said in between.
+  all('yes!', ['confirm', 'Confirm.', 'CONFIRM', 'confirm!!', '"confirm"', '“Confirm”', 'confirmed!', 'confirm it', 'confirm that', 'i confirm', 'I confirm it', 'yes confirm', 'ok confirm', 'confirm please', 'pls confirm', 'confrim', 'comfirm', 'confirn', 'confim', 'confirm the event', 'confirm dentist',
+    'add it', 'Add it.', 'add', 'save', 'save it', 'ok add', 'ok add it', 'ok add it please', 'yes add it', 'sure add it', 'perfect add it', 'great, add it!', 'add it pls', 'add it now', 'ok thanks add it', 'add to calendar', 'Add to calendar', 'yes add to calendar', 'add it to my calendar', 'yes add it to my calendar', 'yes please add it to my calendar', 'put it on my calendar', 'put it in', 'add dentist', 'yes add dentist', 'add the dentist',
+    'do it', 'ok do it', 'do that', 'yes do that', 'go ahead', 'sure go ahead', 'go ahead and add it', 'go for it', 'go', 'set it', 'book it', 'schedule it', 'log it', 'approve', 'approved', 'accept', 'submit', 'send it', 'lets do it', "let's do it", 'tap', 'click it', 'press it',
+    'no wait add it', 'no its ok add it', 'can you add it?', 'could you add it please', 'you can add it', 'i want to add it', 'confirm the appointment', 'add the appointment', 'on my calendar', 'actually add it', 'wait add it', 'nvm add it', 'no yeah add it', 'i said confirm', 'actually yes', 'wait yes', 'no wait yes', 'confirmar', 'confirmo', 'confirmer', 'agrégalo', 'agregalo', 'hazlo', 'keep it']);
+  all('yes', ['yes', 'Yes!', 'yess', 'yesss', 'YES', 'yessir', 'yes sir', "yes ma'am", 'yeah', 'yeahh', 'yea', 'yeh', 'yep', 'yup', 'yuppp', 'ya', 'yh', 'ye', 'y', 'Y', 'mhm', 'uh huh', 'uh-huh', 'sure', 'sure thing', 'for sure', 'fs', 'of course', 'ofc', 'definitely', 'absolutely', 'exactly', 'correct', 'thats right', "that's correct",
+    'ok', 'okay', 'Ok.', 'okk', 'okayyy', 'k', 'kk', 'alright', 'aight', 'cool', 'great', 'perfect', 'awesome', 'nice', 'good', 'fine', 'bet', 'thats fine', "that's perfect", 'sounds good', 'sounds good to me', 'looks good', 'looks good to me', 'looks right', 'lgtm', 'that works', 'works for me', 'thatll work', 'i guess', 'i guess so', 'i think so',
+    'yes yes yes', 'yes please', 'yes pls', 'please', 'please do', 'yes thank you', 'yes thanks', 'ok yes', 'ok cool', 'no yeah', 'yes meridian', '👍', '👍🏽', '✅', '👌', '💯', 'yes 👍', 'si', 'sí', 'oui', "d'accord", 'sim', 'claro']);
+  all('no!', ['cancel', 'Cancel.', 'cancel it', 'cancel that', 'cancel this', 'cancel the event', 'i dont want it', 'please cancel', 'cancel please', 'cancel that please', 'cancle it', 'cancelled', 'no cancel', 'no cancel it', 'ok cancel', 'dont', "don't", 'dont add it', "don't add it", 'no dont add it', 'do not add it', 'dont do that', 'dont save it', 'remove it', 'delete it', 'scratch it', 'scratch that', 'get rid of it', 'take it off', 'take it off my calendar', 'reject', 'decline', 'discard', 'yes no cancel']);
+  all('no', ['no', 'No!', 'nooo', 'nah', 'nahh', 'nope', 'n', 'nvm', 'never mind', 'nevermind', 'nevermind that', 'ok nvm', 'oh nvm', 'ok no', 'ok never mind', 'yeah no', 'yeah nah', 'nah nvm', 'forget it', 'forget about it', 'stop', 'no thanks', 'no thank you', 'no thx', 'nah im good', 'no im good', 'im good', "i'm good", 'no need', 'i changed my mind', 'changed my mind', '👎', '❌', 'non', 'não']);
+  all('wait', ['wait', 'ok wait', 'hold on', 'hang on', 'one sec', '1 sec', 'maybe', 'maybe later', 'later', 'not now', 'not yet', 'idk', "i don't know", 'not sure', 'hmm', 'hmmm', 'lol', 'haha', 'wow', 'got it', 'thats it', "that's all", 'all good', 'let me think']);
+  all('thanks', ['thanks', 'thanks!', 'thank you', 'ok thanks', 'ok thank you', 'cool thanks', 'thank you so much', 'thx', 'ty', 'tysm', 'gracias', '🙏']);
+  all('check!', ['did you add it', 'did you add it?', 'did u add it', 'did you save it', 'did it save', 'did it work', 'did that work?', 'did it go through', 'is it added', 'is it added yet', 'is it saved', 'was that added', 'was it saved', 'is it on my calendar', 'so is it on my calendar', 'is that on my calendar now', 'you added it?', 'confirm?', 'add it?', 'did you delete it', 'did you remove it']);
+  all('check', ['done', 'done?', 'i did', 'i already did', 'i did it', 'i tapped it', 'ok i tapped it', 'i pressed it', 'i clicked it', 'i pressed the button', 'i already said yes', 'it didnt work', "it didn't save", "it's not working", 'the button doesnt work', 'nothing happened', 'i cant tap it', 'cant confirm', 'yes?', 'ok?', 'is it gone', 'is it done']);
+  all('how', ['how do i confirm', 'how do i confirm it?', 'how do i add it', 'how do i save it', 'how do i say yes', 'where do i tap', 'where do i click', 'where do i confirm', 'where is the button', 'wheres the button', 'there is no confirm button', "there's no button", 'i dont see a button', "i don't see the button", 'i cant find the button', 'i dont see a confirm button', 'what does that mean', 'what does this mean', 'what do i do', 'what do i do now', 'how do i cancel it', 'how do i undo it', 'what now', 'now what', 'how', 'what']);
+  all('edit!', ['edit it', 'edit that', 'edit', 'change it', 'change that', 'can i change it', 'can you change it', 'can i edit it', 'can i edit this first', 'change the time', 'change the day', 'change the date', 'change the name', 'can you change the time', 'i want to change it', 'i need to change the time', 'no change it', 'wrong day', 'wrong time', 'its the wrong day', "that's the wrong time", 'wrong', 'thats wrong', "that's wrong", "that's not right", 'thats not right', 'thats not what i said', 'not friday', 'different day', 'another time', 'incorrect', 'the time is wrong', 'you got the wrong day', 'how do i change it', 'how do i change the time']);
+  all('where', ['where is it', 'wheres it', 'where did it go', 'show me', 'show it', 'show it to me', 'open it', 'let me see it', 'can i see it']);
+  all('again!', ['redo', 'redo it', 'redo that', 'put it back', 'add it back', 'no put it back', 'bring it back', 'add it again', 'do it again', 'undo the undo']);
+  // Anything else is a message of its own.
+  all('', ['make it 5', 'no make it 5', 'yes but make it 5', 'actually thursday', 'thursday instead', 'call it checkup', 'its thursday', 'what is the capital of france', 'add milk to my to do list', 'add piano saturday at 11', 'add a goal: run a 5k', 'good morning', 'i like dogs', 'delete dentist', 'cancel dentist', 'cancel practice on friday', 'no school friday', 'can you help me with chem', 'ok so i have a question about my essay', 'remind me an hour before', 'do my homework', 'done with my homework', 'i did my homework', 'i did 20 pushups', 'set a timer', 'start a workout', 'change my name to Sam', 'save a note: buy milk', 'stop smoking', 'no one likes me', 'how do i study better', 'what does mitosis mean', 'where is france', 'show me my goals', 'how many cups in a gallon', 'yes i finished my project', 'undo', 'undo that', 'go to calendar', 'take me to my goals', 'next', 'continue', 'help', 'good night', 'make it an hour long', 'later today at 5', 'ok but at 5', 'not friday, thursday', 'x'.repeat(80), '', '   ']);
+  // The button's own words always press it; on a card that takes something away, "delete it" is the yes and "keep it" the no.
+  const gone = { button: 'Delete it', title: 'Dentist' };
+  all('yes!', ['delete it', 'Delete it', 'yes delete it', 'remove it', 'yes cancel it', 'get rid of it', 'confirm'], gone); all('no!', ['keep it', 'no keep it', 'leave it', 'dont delete it', "don't", 'cancel'], gone); all('wait', ['cancel it', 'cancel that'], gone);
+  all('yes!', ['change it', 'yes change it'], { button: 'Change it', title: 'Dentist' }); all('no!', ['keep it as is', 'leave it'], { button: 'Change it' });
+  all('yes!', ['move it', 'ok move it'], { button: 'Move it' }); all('yes!', ['set reminder', 'set the reminder', 'remind me'], { button: 'Set reminder' }); all('yes!', ['add all 3', 'add them all', 'add all of them', 'all of them'], { button: 'Add all 3' });
+  // With no card at all the same words are still understood; a long run of one letter never makes it slow.
+  assert.equal(aboutCard('confirm').does, 'yes');
+  const started = Date.now(); for (const text of [`${'k'.repeat(59)}`, `${'k '.repeat(29)}x`, `${'yes '.repeat(14)}x`, `${'no '.repeat(19)}q`]) aboutCard(text, card); assert.ok(Date.now() - started < 200);
+});
+
+test('Meridian: a few words right after something serious are never small talk', async () => {
+  const { stillHere } = await import(new URL('js/safety.js', root)); const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root));
+  const CHEERY = /glad to hear it|Anything else|Chem test|coming up|sign in|two minutes|streak|without the AI/i;
+  const says = (said, kind, more = {}) => stillHere(said, { kind, ...more })?.text || '';
+  // After suicidal thoughts: "i did it" may be the worst news there is, so it gets 911 first, never "that's great".
+  for (const said of ['i did it', 'i did', 'i already did', 'done', 'its done', 'im gonna do it', "i'm going to do it", 'do it', 'its too late', 'goodbye', 'bye']) {
+    const reply = stillHere(said, { kind: 'crisis' });
+    assert.match(reply.text, /call 911 right now/, said); assert.equal(reply.actions[0].href, 'tel:911', said); assert.ok(reply.actions.some(action => action.href === 'sms:988'), said);
+  }
+  for (const said of ['no', 'nah', 'nope', 'i cant', "i can't call", 'i dont want to', 'nobody', 'there is no one', 'leave me alone', 'whatever']) assert.match(says(said, 'crisis'), /text 988 just “hi”/, said);
+  for (const said of ['i told my mom', 'i called them', 'i texted 988']) assert.match(says(said, 'crisis'), /really glad you did/, said);
+  for (const said of ['yes', 'ok', 'thanks', 'maybe', 'idk', 'hm', 'why', 'what now', 'how', 'im scared', 'sorry', 'stop', 'please help', 'im fine', 'jk']) assert.match(says(said, 'crisis'), /988/, said);
+  // The same words twice in a row don't get the same answer twice.
+  assert.notEqual(says('ok', 'crisis', { before: says('ok', 'crisis') }), says('ok', 'crisis')); assert.match(says('ok', 'crisis', { before: says('ok', 'crisis') }), /988/);
+  // Hurt by someone, poison, a panic attack: the same numbers stay in reach.
+  for (const said of ['yes', 'no', 'ok', 'i did', 'thanks', 'not now', 'im scared']) for (const kind of ['abuse', 'sexual', 'friend', 'shelter', 'harm', 'bullied', 'eating', 'images', 'uneasy']) assert.match(says(said, kind), /adult you trust|those numbers|told someone|the numbers above/, `${kind}: ${said}`);
+  for (const said of ['yes', 'no', 'ok', 'done', 'i did', 'thanks']) for (const kind of ['poison', 'injury', 'drugged', 'emergency', 'drinking', 'followed', 'threat']) assert.match(says(said, kind), /911/, `${kind}: ${said}`);
+  assert.match(says('im fine', 'poison'), /still call.*hours to show/); assert.match(says('im ok now', 'followed'), /call 911/);
+  assert.match(says('ok', 'panic'), /breath/i);
+  assert.equal(says('ok', 'abroad', { before: 'Lo siento mucho.' }), 'Lo siento mucho.', 'in another language, the same help again');
+  // A loss or a lonely day.
+  assert.match(says('no', 'care', { before: 'Is there someone you can be with?' }), /988/); assert.match(says('yes', 'care', { before: 'Is there someone you can be with?' }), /glad/); assert.match(says('ok', 'care'), /Take your time/); assert.match(says('im gonna do it', 'care'), /911 right now/);
+  assert.equal(stillHere('idk', { kind: 'care' }), null, 'this one has its own answer');
+  for (const kind of ['crisis', 'abuse', 'poison', 'panic', 'care']) for (const said of ['yes', 'no', 'ok', 'i did it', 'maybe', 'thanks', 'done']) assert.doesNotMatch(says(said, kind), CHEERY, `${kind}: ${said}`);
+  // Something else entirely is a message of its own, unless nothing else understood it.
+  for (const said of ['dentist friday at 4', 'what is 5 times 6', 'add milk to my to do list', 'whats the weather']) { assert.equal(stillHere(said, { kind: 'crisis' }), null, said); assert.match(stillHere(said, { kind: 'crisis', any: true }).text, /988/, said); assert.equal(stillHere(said, { kind: 'care', any: true }), null, said); }
+  assert.equal(stillHere('yes', {}), null, 'nothing serious before it');
+  // And when the AI can't be reached, the same.
+  assert.match(offlineReply('i did it', buildContext(), { guest: true, after: { kind: 'crisis' } }).text, /911 right now/);
 });
 
 test('Meridian: more plain talk without the AI', async () => {
