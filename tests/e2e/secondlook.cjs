@@ -255,6 +255,23 @@ const events = page => page.evaluate(() => JSON.parse(localStorage.getItem('lass
     await ctx.close();
   }
 
+  // Signing in on a new phone or laptop and landing on Today: your own things, never the setup for new people on top of them.
+  for (const [who, account, slow] of [['someone returning', true, 200], ['someone returning, on a slow connection', true, 1500], ['someone new', false, 200]]) {
+    const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
+    const me = { id: '00000000-0000-4000-8000-000000000001', email: 'me@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: { provider: 'email' } };
+    await ctx.addInitScript(user => { if (location.host && !localStorage.getItem('sb-tkibyqkudkttsuruasyd-auth-token')) localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user })); }, me);
+    const cloud = require('../fake-database.cjs')(); if (account) cloud.db = { settings: [{ user_id: me.id, data: { name: 'Sam', dailyPicks: ['study', 'faith', 'habits'], onboarding: { completed: true, skipped: false, startedAt: 1 } } }] };
+    await ctx.route('**/auth/v1/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(me) })); await ctx.route('**/functions/v1/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+    await ctx.route('**/rest/v1/**', async route => { await new Promise(done => setTimeout(done, slow)); await cloud.rest(route); });
+    const page = await ctx.newPage(); let asked = false; await page.goto(BASE + 'index.html');
+    const setup = () => page.locator('dialog[open]', { hasText: 'Pick your three' }).count().catch(() => 0);
+    for (let i = 0; i < (account ? 24 : 30) && !(asked && !account); i += 1) { if (await setup()) asked = true; await page.waitForTimeout(250); }
+    if (account) ok(!asked && /Sam/.test(await page.locator('#greet').innerText()), `${who} signs in on a new device: straight to their own Today`, `${asked ? 'was asked to set up' : ''} ${await page.locator('#greet').innerText()}`);
+    else ok(asked, `${who} still gets the short setup`);
+    if (account) ok((await page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')).dailyPicks)).join() === 'study,faith,habits', `${who}: the Daily Three from the account is kept`);
+    await ctx.close();
+  }
+
   // Signed in with the AI on: what someone says about not being safe is answered here, and its words never go to the AI, not even later.
   {
     const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });

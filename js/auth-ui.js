@@ -48,7 +48,7 @@ export async function initAuthHeader() {
   bar.append(area);
   // Other modules (save toasts, Meridian) read this to say where data goes.
   // notice: only once we know this device really is signed out (not while the session is still loading).
-  const renderGuest = (notice = false) => { delete document.documentElement.dataset.account; showSync = null; area.replaceChildren(h('a', { class: 'btn auth-link', href: 'login.html' }, 'Sign in / Sync')); if (notice) standaloneNotice(); };
+  const renderGuest = (notice = false) => { delete document.documentElement.dataset.account; showSync = null; area.replaceChildren(h('a', { class: 'btn auth-link', href: 'login.html' }, 'Sign in / Sync')); if (notice) { document.dispatchEvent(new CustomEvent('signed-out')); standaloneNotice(); } };
   document.addEventListener('sync-status', event => showSync?.(event.detail));
   const renderSignedIn = user => {
     currentUser = user;
