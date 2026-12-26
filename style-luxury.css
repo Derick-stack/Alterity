@@ -2403,7 +2403,8 @@ body.focus-mode-on .run-pills,html.touring .run-pills,html.drawer-open .run-pill
 .wizard-heading h2:focus{outline:none}
 fieldset.wizard-three{border:0;padding:0;margin:.4rem 0 0}
 .wizard-three legend{padding:0;margin-bottom:.45rem;color:var(--text);font-weight:600}
-@media(max-width:560px){.wizard-actions{flex-wrap:nowrap}.wizard-actions>span:empty{display:none}.wizard-actions button{margin:0;padding:.55rem .85rem;white-space:nowrap}}
+/* One row when it fits; on a narrow phone, or with bigger text, the main button gets a row of its own. */
+@media(max-width:560px){.wizard-actions>span:empty{display:none}.wizard-actions button{margin:0;padding:.55rem .85rem;white-space:nowrap}.wizard-actions [type=submit]{flex:1 0 auto}}
 /* ---- First visit: a small picture of a day ---- */
 .peek{margin:.85rem auto 0;max-width:19rem}
 .peek-card{display:grid;gap:.3rem;padding:.7rem .85rem;border:1px solid var(--line);border-radius:16px;background:color-mix(in srgb,var(--bg1) 70%,transparent);text-align:left}

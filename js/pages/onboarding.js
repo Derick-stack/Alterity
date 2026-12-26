@@ -141,14 +141,14 @@ export async function showOnboardingIfNeeded() {
     const form = h('form', { class: 'wizard-form' }, ...content, error,
       h('div', { class: 'wizard-actions' },
         back,
-        h('button', { type: 'button', class: 'ghost wizard-skip' }, step === 0 ? 'Just look around' : 'Skip for now'),
+        h('button', { type: 'button', class: 'ghost wizard-skip' }, step === 0 ? 'Just look around' : 'Skip'),
         h('button', { type: 'submit' }, step === STEPS - 1 ? 'Start my day' : step === 0 ? 'Get started' : 'Continue')));
     form.querySelector('.wizard-skip').addEventListener('click', () => close(true));
     form.addEventListener('submit', async event => {
       event.preventDefault();
       capture();
       if (step === 0 && values.dailyPicks.length !== 3) { complain('Pick three to go on, or tap “Just look around”.'); three.first.focus({ preventScroll: true }); return; }
-      if (step === 1 && (values.starterHabits.length < 1 || values.starterHabits.length > 3)) { complain('Choose at least one habit, or tap Skip for now.'); return; }
+      if (step === 1 && (values.starterHabits.length < 1 || values.starterHabits.length > 3)) { complain('Choose at least one habit, or tap Skip.'); return; }
       if (step < STEPS - 1) { step += 1; render(); return; }
       await finish();
     });

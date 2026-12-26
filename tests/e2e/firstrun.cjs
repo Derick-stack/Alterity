@@ -130,6 +130,21 @@ const PHONE = { width: 390, height: 664 }; // iPhone 13 in Safari
     ok(await news.count() === 1 && await news.locator('li').count() <= 6 && /timer|workout/i.test(await news.innerText()) && /Journal/.test(await news.innerText()) && /remind/i.test(await news.innerText()), 'people who already use it are told what changed, briefly', await news.count() ? await news.innerText() : 'missing');
     await ctx.close();
   }
+  // ---- Every setup screen fits every phone, buttons and all ----
+  for (const width of [390, 375, 360, 320]) {
+    const { ctx, page } = await visitor({ width, height: 780 });
+    await page.goto(BASE + 'index.html'); await page.click('[data-choose=guest]'); await page.waitForSelector('#onboarding-dialog[open]');
+    for (const name of ['faith', 'fitness', 'study']) await pick(page, name).click();
+    const wide = [];
+    for (let screen = 1; screen <= 3; screen += 1) {
+      const fit = await page.evaluate(() => { const dialog = document.querySelector('#onboarding-dialog'); const edge = dialog.getBoundingClientRect().right; return { over: dialog.scrollWidth - dialog.clientWidth, cut: [...dialog.querySelectorAll('button, select, input, .choice')].filter(item => item.checkVisibility() && item.getBoundingClientRect().right > edge - 8).map(item => item.innerText.trim() || item.id) }; });
+      if (fit.over > 1 || fit.cut.length) wide.push(`screen ${screen}: ${fit.over} px too wide (${fit.cut.join(', ')})`);
+      if (screen < 3) { await next(page).click(); await page.waitForTimeout(350); }
+    }
+    ok(!wide.length, `setup fits a phone ${width} px wide, nothing cut off`, wide.join(' | '));
+    await ctx.close();
+  }
+
   ok(!errors.length, 'no page errors', errors.join(' | '));
   await browser.close();
   console.log(fails ? fails + ' FAILED' : 'ALL PASS');
