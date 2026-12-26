@@ -12,7 +12,7 @@ const key = off => { const d = new Date(); d.setDate(d.getDate() - off); return 
   const lastToast = () => page.evaluate(() => [...document.querySelectorAll('.toast')].map(t => t.textContent).pop() || '');
 
   // 1. Meridian first visit
-  await page.goto(B + 'index.html'); await page.waitForTimeout(600);
+  await page.goto(B + 'index.html'); await page.locator('[data-nadir-log] .nadir-action').first().waitFor({ timeout: 8000 }).catch(() => {}); await page.waitForTimeout(300);
   const first = await page.textContent('[data-nadir-log]');
   ok('Meridian: warm first greeting', /glad you’re here/.test(first) && !/next best three/.test(first), first);
   ok('Meridian: three starter buttons', (await page.$$('[data-nadir-log] .nadir-action')).length === 3);
