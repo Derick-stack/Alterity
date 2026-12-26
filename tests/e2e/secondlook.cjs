@@ -132,6 +132,43 @@ const events = page => page.evaluate(() => JSON.parse(localStorage.getItem('lass
     await c.ctx.close();
   }
 
+  // A new version of the site takes over: an open page loads it, but never in the middle of a sentence.
+  {
+    const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
+    await ctx.addInitScript(() => { if (!location.host || localStorage.getItem('lassitude')) return; localStorage.setItem('alterity-entry', 'guest'); localStorage.setItem('alterity-whats-new', '9999'); localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, reminders: { enabled: false } })); });
+    const page = await ctx.newPage(); await page.goto(BASE + 'calendar.html'); await page.evaluate(() => navigator.serviceWorker.ready); await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 15000 }).catch(() => {});
+    await page.reload(); await page.locator('#quick-add-input').waitFor(); await page.waitForTimeout(600);
+    let loads = 0; page.on('load', () => { loads += 1; });
+    await page.locator('#quick-add-input').pressSequentially('dentist tomor');
+    await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange')));
+    await page.waitForTimeout(1500);
+    ok(loads === 0 && await page.inputValue('#quick-add-input') === 'dentist tomor', 'a new version waits while you type', `${loads} loads`);
+    await page.fill('#quick-add-input', ''); await page.locator('#quick-add-input').blur();
+    await page.clock.setFixedTime(new Date(Date.now() + 40000));
+    for (let i = 0; i < 40 && !loads; i += 1) await page.waitForTimeout(200);
+    ok(loads === 1, 'and loads once you’re done', `${loads} loads`);
+    await ctx.close();
+  }
+
+  // The calendar link: making a new one that fails leaves the one you have on screen.
+  {
+    const ME = { id: '00000000-0000-4000-8000-000000000001', email: 'me@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: { provider: 'email' } };
+    const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
+    await ctx.addInitScript(me => { if (!location.host || localStorage.getItem('x')) return; localStorage.setItem('x', '1'); localStorage.setItem('alterity-whats-new', '9999'); localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, reminders: { enabled: false } })); localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: me })); }, ME);
+    const cloud = require('../fake-database.cjs')(); cloud.db = {}; let answer = 'good';
+    await ctx.route('**/auth/v1/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ME) })); await ctx.route('**/rest/v1/**', cloud.rest);
+    await ctx.route('**/rest/v1/rpc/calendar_feed_token**', route => (answer === 'good' ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify('a'.repeat(48)) }) : answer === 'missing' ? route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ code: 'PGRST202', message: 'Could not find the function public.calendar_feed_token(fresh) in the schema cache' }) }) : route.abort()));
+    const page = await ctx.newPage(); page.on('pageerror', error => errors.push(`calendar link: ${error.message}`));
+    await page.goto(BASE + 'calendar.html#feed'); await page.locator('.feed-link').waitFor({ timeout: 15000 });
+    answer = 'down'; await page.getByRole('button', { name: 'Make a new link' }).click();
+    await page.locator('.toast-text', { hasText: 'Couldn’t make a new link' }).waitFor();
+    ok(await page.locator('.feed-link').count() === 1 && await page.getByRole('button', { name: 'Make a new link' }).isEnabled(), 'a new calendar link that can’t be made leaves the old one there');
+    answer = 'missing'; await page.goto(BASE + 'index.html'); await page.goto(BASE + 'calendar.html#feed');
+    const said = page.locator('.feed-body', { hasText: /aren’t switched on yet/ });
+    ok(await said.waitFor({ timeout: 15000 }).then(() => true, () => false), 'and if the server part isn’t set up yet, it says that, not “check your connection”', await page.locator('.feed-body').innerText().catch(() => ''));
+    await ctx.close();
+  }
+
   // Settings counts and clears every chat, and “Delete all data” can be undone with the chats.
   {
     const { ctx, page } = await open(browser, 'index.html', { state: { name: 'Sam' } });

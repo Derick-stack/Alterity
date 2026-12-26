@@ -2815,3 +2815,39 @@ test('two tabs: a tab never saves an older copy over what another tab just saved
   localStorage.setItem('lassitude', '{broken'); assert.equal(store.refreshState(), false);
   off(); localStorage.clear(); store.clearData();
 });
+
+test('deleting takes out that item, never whatever is in its place now', () => {
+  store.clearData();
+  store.update(state => { state.focusTasks = ['One', 'Two', 'Three'].map(title => ({ id: title, title, done: false, createdAt: 1 })); });
+  const [one, two, three] = store.getState().focusTasks;
+  const back = store.removeItem('focusTasks', two);
+  assert.deepEqual(store.getState().focusTasks.map(task => task.title), ['One', 'Three']);
+  // Pressed again on a page that still shows it (another tab deleted it): nothing else goes.
+  assert.equal(store.removeItem('focusTasks', two), null);
+  assert.deepEqual(store.getState().focusTasks.map(task => task.title), ['One', 'Three']);
+  back(); back();
+  assert.deepEqual(store.getState().focusTasks.map(task => task.title), ['One', 'Two', 'Three'], 'Undo puts it back where it was, once');
+  // The list changed since: still the right one.
+  store.update(state => { state.focusTasks.unshift({ id: 'New', title: 'New', done: false, createdAt: 2 }); });
+  store.removeItem('focusTasks', three);
+  assert.deepEqual(store.getState().focusTasks.map(task => task.title), ['New', 'One', 'Two']); assert.ok(one);
+  store.clearData();
+  // No page may go by position again.
+  for (const file of ['js/pages/future.js', 'js/pages/focus.js', 'js/pages/faith.js', 'js/pages/journal.js', 'js/vision.js']) assert.doesNotMatch(readFileSync(new URL(file, root), 'utf8'), /state(?:\[\w+\]|\.\w+)\.splice\(|draft\.goals\.splice\(/, file);
+});
+
+test('reading aloud: long answers go in short pieces, and nothing is left out', async () => {
+  const { pieces, spoken } = await import(new URL('js/speak.js', root));
+  const long = `${'This is a sentence about moles and grams. '.repeat(30)}The end!`;
+  const cut = pieces(long);
+  assert.ok(cut.length > 3 && cut.every(piece => piece.length <= 200), 'no piece is long enough to be cut off');
+  assert.equal(cut.join(' ').replace(/\s+/g, ' '), long.replace(/\s+/g, ' ').trim());
+  const endless = 'word '.repeat(150).trim();
+  assert.ok(pieces(endless).every(piece => piece.length <= 200)); assert.equal(pieces(endless).join(' '), endless);
+  assert.deepEqual(pieces('Hi.'), ['Hi.']); assert.deepEqual(pieces(''), []);
+  assert.equal(pieces(spoken('Eat 3.5 g of protein, then rest.')).join(' '), 'Eat 3.5 g of protein, then rest.');
+});
+
+test('photos: a saved picture or screenshot can be picked, not only a new one from the camera', () => {
+  for (const file of ['js/nadir.js', 'js/study-files.js']) assert.doesNotMatch(readFileSync(new URL(file, root), 'utf8'), /capture: '|capture="/, file);
+});

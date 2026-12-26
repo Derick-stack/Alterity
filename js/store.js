@@ -515,6 +515,19 @@ export function update(mutator) {
   return saved;
 }
 
+/**
+ * Takes an item out of a saved list by what it is, never by its place: another tab or device may have changed the list
+ * since the page was drawn. Returns a function that puts it back where it was, or null when it was already gone.
+ */
+export function removeItem(list, item) {
+  let at = -1; let gone = null;
+  const it = entry => (item.id ? entry.id === item.id : JSON.stringify(entry) === JSON.stringify(item));
+  if (!state[list].some(it)) return null;
+  update(draft => { at = draft[list].findIndex(it); if (at >= 0) [gone] = draft[list].splice(at, 1); });
+  if (!gone) return null;
+  return () => { if (gone.id && state[list].some(it)) return; update(draft => { draft[list].splice(Math.min(at, draft[list].length), 0, gone); }); };
+}
+
 export function subscribe(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);

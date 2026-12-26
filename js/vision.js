@@ -5,7 +5,7 @@
 //   and, after 30 untouched days, ask if you still want them.
 // - A letter to your future self that stays sealed until the date you pick.
 // - A three-minute weekly review: did this week move each one?
-import { aiLocked, getDayKey, getState, update } from './store.js';
+import { aiLocked, getDayKey, getState, removeItem, update } from './store.js';
 import { habitWeek, weekKey } from './habit-utils.js';
 import { habitMomentum } from './momentum.js';
 import { $, confirmDialog, h, saved, toast } from './ui.js';
@@ -180,15 +180,15 @@ export function mountVision() {
 
   function achieve(id) {
     const item = find(id);
+    if (!item) { render(); return; } // removed on another device meanwhile
     change(id, (entry, state) => { entry.done = true; state.miles.unshift({ id: `miles-${crypto.randomUUID()}`, title: `Achieved: ${entry.title}`, date: getDayKey() }); });
     saved(`You did it: ${item.title}. Added to your milestones.`);
   }
 
   async function remove(item) {
-    const index = getState().vision.findIndex(entry => entry.id === item.id);
-    update(state => { state.vision = state.vision.filter(entry => entry.id !== item.id); });
+    const undo = removeItem('vision', item);
     render();
-    toast('Removed.', { actionLabel: 'Undo', duration: 5000, onAction: () => { update(state => state.vision.splice(index, 0, item)); render(); } });
+    if (undo) toast('Removed.', { actionLabel: 'Undo', duration: 5000, onAction: () => { undo(); render(); } });
   }
 
   // Three minutes, once a week: did this week move each committed vision?

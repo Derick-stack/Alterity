@@ -1,6 +1,6 @@
 // The Journal: one box to write in, one list to read. Each kind still lives where it always did in your data
 // (reflections, gratitude, prayers, workout notes), so backups, sync, search and the Daily Three work as before.
-import { getDayKey, getState, subscribe, update } from '../store.js';
+import { getDayKey, getState, removeItem, subscribe, update } from '../store.js';
 import { clearDraft, draftOf, saveDraft } from '../drafts.js';
 import { shareWorkoutCard } from '../workout-card.js';
 import { formatSet } from '../fitness.js';
@@ -175,10 +175,7 @@ export function initJournal() {
   }
 
   function removeEntry({ list, entry, label }) {
-    const at = getState()[list].findIndex(item => (entry.id ? item.id === entry.id : JSON.stringify(item) === JSON.stringify(entry)));
-    if (at < 0) return;
-    const removed = getState()[list][at];
-    update(state => { state[list].splice(at, 1); });
-    toast(`${label} deleted.`, { actionLabel: 'Undo', duration: 6000, onAction: () => update(state => { state[list].splice(at, 0, removed); }) });
+    const undo = removeItem(list, entry);
+    if (undo) toast(`${label} deleted.`, { actionLabel: 'Undo', duration: 6000, onAction: undo });
   }
 }

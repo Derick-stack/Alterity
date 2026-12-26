@@ -913,7 +913,7 @@ export function mountNadir(root) {
   const tutorToggle = $('[data-tutor-toggle]', root);
   // 📷 types up a photo into the message box for you to check before sending: in Tutor mode your handwritten work
   // (or a worksheet); otherwise a flyer, schedule, menu or label (read by Groq or Claude, never Gemini).
-  const photoInput = h('input', { type: 'file', accept: 'image/*,application/pdf', capture: 'environment', class: 'sr', tabindex: '-1', 'aria-hidden': 'true', 'aria-label': 'Choose a photo' });
+  const photoInput = h('input', { type: 'file', accept: 'image/*,application/pdf', class: 'sr', tabindex: '-1', 'aria-hidden': 'true', 'aria-label': 'Choose a photo' });
   const photo = h('button', { type: 'button', class: 'ghost nadir-photo', 'data-chat-photo': '', 'aria-label': 'Type up a photo of my work', title: 'Photo of my work', hidden: '' }, '📷');
   photo.addEventListener('click', () => photoInput.click());
   photoInput.addEventListener('change', async () => {

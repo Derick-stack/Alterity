@@ -1,4 +1,4 @@
-import { getDayKey, getState, update } from '../store.js';
+import { getDayKey, getState, removeItem, update } from '../store.js';
 import { $, h, saved, toast } from '../ui.js';
 import { dayText } from '../calendar-utils.js';
 import { habitWeek } from '../habit-utils.js';
@@ -25,7 +25,7 @@ function bindList(collection, formSelector, listSelector, options = {}) {
       const row = h('li');
       if (options.check) {
         const check = h('input', { type: 'checkbox', id, checked: Boolean(item.done) });
-        check.addEventListener('change', () => { update(state => { state[collection][index].done = check.checked; }); toast('Goal updated.'); render(); });
+        check.addEventListener('change', () => { update(state => { const entry = state[collection].find(other => (item.id ? other.id === item.id : other === state[collection][index])); if (entry) entry.done = check.checked; }); toast('Goal updated.'); render(); });
         row.append(check, h('label', { for: id, class: item.done ? 'done' : '' }, item.title || item.t));
         const state = getState();
         const linked = item.id ? state.habitDefinitions.filter(habit => !habit.archived && habit.schedule?.goal === item.id) : [];
@@ -36,8 +36,8 @@ function bindList(collection, formSelector, listSelector, options = {}) {
       }
       const remove = h('button', { class: 'x', type: 'button', 'aria-label': `Delete ${item.title || item.t}` }, '×');
       remove.addEventListener('click', () => {
-        update(state => { state[collection].splice(index, 1); });
-        toast('Item deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { update(state => state[collection].splice(index, 0, item)); render(); } });
+        const undo = removeItem(collection, item);
+        if (undo) toast('Item deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { undo(); render(); } });
         render();
       });
       row.append(remove);
@@ -91,9 +91,8 @@ function mountGoals() {
         pace.label ? h('span', { class: `goal-pace pace-${pace.status}`, 'data-pace': pace.status }, pace.label) : null);
       const remove = h('button', { class: 'x', type: 'button', 'aria-label': `Delete ${goal.title}` }, '×');
       remove.addEventListener('click', () => {
-        const index = getState().goals.findIndex(item => item.id === goal.id);
-        update(draft => { draft.goals.splice(index, 1); });
-        toast('Goal deleted.', { actionLabel: 'Undo', duration: 6000, onAction: () => { update(draft => { draft.goals.splice(index, 0, goal); }); render(); } });
+        const undo = removeItem('goals', goal);
+        if (undo) toast('Goal deleted.', { actionLabel: 'Undo', duration: 6000, onAction: () => { undo(); render(); } });
         render();
       });
       head.append(remove);

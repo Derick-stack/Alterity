@@ -11,7 +11,7 @@ import { showOnboardingIfNeeded } from './pages/onboarding.js';
 import { startReminders } from './reminders.js';
 import { initAuthHeader } from './auth-ui.js';
 import { mountRunPill } from './run-pill.js';
-import { showFresh } from './fresh.js';
+import { pageBusy, showFresh } from './fresh.js';
 import { onOtherTab } from './store.js';
 
 captureErrors();
@@ -64,7 +64,9 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   if (document.readyState === 'complete') register(); else addEventListener('load', register, { once: true });
   // When a new version takes over an already-open page, reload once so nobody keeps seeing the old one.
   if (navigator.serviceWorker.controller) {
-    let reloaded = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+    let reloading = false;
+    // Never in the middle of a sentence, a timer or a workout: then it waits until that's done.
+    const loadNew = () => { if (pageBusy()) window.setTimeout(loadNew, 4000); else location.reload(); };
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; loadNew(); } });
   }
 }
