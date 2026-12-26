@@ -167,7 +167,7 @@ const NOPE = /^(?:no+|nah+|nope|n|nvm|never ?mind|stop|no (?:thanks|thank you)|n
 const HEARD = /^(?:y|ye[sahp]*|yup|o?k+(?:ay)?|sure|alright|fine|good|cool|thank(?:s| you)|thx|ty|maybe|idk|i (?:don't )?know|dunno|hm+|um+|lol|wow|why|how|what|(?:now what|what now)|(?:so )?what (?:do|should|can) i (?:even )?do(?: now)?|wait|sorry|(?:i'm|i am) (?:so )?(?:sorry|scared|sad|tired|alone|trying|crying|not (?:ok(?:ay)?|safe))|please|(?:please )?help(?: me)?(?: please)?|i will|i'll try|i guess(?: so)?|really|are you (?:real|sure|there)|hello|hi|hey|true|got it|makes sense)$/;
 const LIFELINE = [dial('Call 988', '988'), text('Text 988', '988')];
 const URGENT = new Set(['poison', 'injury', 'drugged', 'emergency', 'drinking', 'followed', 'threat']);
-const DANGER = { text: 'If you’ve hurt yourself, or you’re about to, please call 911 right now, even if you feel okay. Go where someone else is, and let them help.\n\nIf you mean you told someone, I’m really glad. Stay with them for now.', actions: [EMERGENCY_CALL, ...LIFELINE], safety: 'crisis' };
+const DANGER = { text: 'If you’re hurt, please call 911 right now. Do it even if you feel okay, or if you’re about to hurt yourself. Go where someone else is, and let them help.\n\nIf you mean you told someone, I’m really glad. Stay with them for now.', actions: [EMERGENCY_CALL, ...LIFELINE], safety: 'crisis' };
 const STILL = 'I’m still here. The numbers above are real people who help with this every day, any time. If you’re in danger, call 911.';
 const NEXT = {
   crisis: { actions: LIFELINE,

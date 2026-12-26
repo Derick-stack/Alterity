@@ -690,6 +690,7 @@ export function mountNadir(root) {
     const no = h('button', { type: 'button', class: 'nadir-action ghost', 'data-cancel': '' }, 'Cancel');
     yes.addEventListener('click', event => {
       tapped = { at: Date.now(), x: event.clientX, y: event.clientY };
+      const settled = holdStill();
       let result;
       try {
         result = rows ? pending.apply(rows.map(entry => ({ ...entry.session, keep: entry.keep.checked, title: entry.title.value.trim().slice(0, 60), date: entry.date.value, time: entry.time.value }))) : pending.apply();
@@ -706,6 +707,7 @@ export function mountNadir(root) {
       lastChange = undo ? { id: proposal.id, summary: pending.summary, undo } : null;
       logAction(proposal.tool || pending.kind, pending.summary, 'completed');
       settle(item, 'done', said);
+      settled();
     });
     no.addEventListener('click', () => { logAction(proposal.tool || pending.kind, pending.summary, 'cancelled'); standAsBefore(proposal); settle(item, 'cancelled', 'Cancelled. Nothing was changed.'); });
     card.append(h('div', { class: 'nadir-actions' }, yes, no, pending.href ? h('a', { class: 'nadir-action ghost', href: pending.href }, openPage(pending.href)) : null));
@@ -761,10 +763,12 @@ export function mountNadir(root) {
   };
   const takeBack = change => {
     if (lastChange === change) lastChange = null;
+    const settled = holdStill();
     change.undo();
     const said = takenBack(change.summary);
     const item = history.find(entry => entry.proposal?.id === change.id);
     if (item) { if (item.proposal.event && !item.proposal.was) delete item.proposal.event.eventId; standAsBefore(item.proposal); settle(item, 'undone', said); }
+    settled();
     return said;
   };
   /** What you had said when this card came up. */
@@ -797,27 +801,36 @@ export function mountNadir(root) {
     offer(command, 'again');
   };
 
+  /** The buttons under an answer: a page to open, a question to ask, words to finish, or something to do. */
+  const actionRow = (list, calls = false) => {
+    const row = h('div', { class: 'nadir-actions' });
+    list.forEach((action, at) => {
+      if (action.href) row.append(h('a', { class: `nadir-action${calls && !at ? ' primary' : ''}`, href: action.href }, action.label));
+      else if (action.ask || action.fill) {
+        const button = h('button', { type: 'button', class: 'nadir-action' }, action.label);
+        button.addEventListener('click', () => (action.fill ? ask({ fill: action.fill }) : void sendMessage(action.ask)));
+        row.append(button);
+      }
+      else if (action.id && actionsById[action.id]) {
+        const button = h('button', { type: 'button', class: 'nadir-action' }, action.label);
+        button.addEventListener('click', () => { const result = actionsById[action.id].run(); if (!result) return; toast(result); button.disabled = true; button.textContent = '✓ Done'; });
+        row.append(button);
+      }
+    });
+    return row;
+  };
+
   const render = item => {
     const bubble = h('div', { class: `nadir-msg ${item.role === 'user' ? 'nadir-user' : 'nadir-bot'}` });
     const live = item.proposal && !item.proposal.status ? proposals.get(item.proposal.id) || revive(item) : null;
     if (item.role === 'user') item.text.split('\n').forEach((line, index) => { if (index) bubble.append(h('br')); bubble.append(line); });
-    else if (live || !onlyLead(item)) bubble.append(richText(item.text, 'span', 'nadir-text'));
-    if (item.actions?.length) {
-      const row = h('div', { class: 'nadir-actions' });
-      item.actions.forEach(action => {
-        if (action.href) row.append(h('a', { class: 'nadir-action', href: action.href }, action.label));
-        else if (action.ask || action.fill) {
-          const button = h('button', { type: 'button', class: 'nadir-action' }, action.label);
-          button.addEventListener('click', () => (action.fill ? ask({ fill: action.fill }) : void sendMessage(action.ask)));
-          row.append(button);
-        }
-        else if (action.id && actionsById[action.id]) {
-          const button = h('button', { type: 'button', class: 'nadir-action' }, action.label);
-          button.addEventListener('click', () => { const result = actionsById[action.id].run(); if (!result) return; toast(result); button.disabled = true; button.textContent = '✓ Done'; });
-          row.append(button);
-        }
-      });
-      bubble.append(row);
+    else {
+      // Someone to call or text comes right after the first sentence, so it's on screen before the longer words.
+      const calls = item.actions?.some(action => /^(?:tel|sms):/.test(action.href || ''));
+      const first = (calls && /^[^\n]{5,140}?[.!?](?=\s)/.exec(item.text)?.[0]) || item.text;
+      if (live || !onlyLead(item)) bubble.append(richText(first, 'span', onlyLead(item) ? 'nadir-text nadir-lead' : 'nadir-text'));
+      if (item.actions?.length) bubble.append(actionRow(item.actions, calls));
+      if (first !== item.text) bubble.append(richText(item.text.slice(first.length).trim(), 'span', 'nadir-text'));
     }
     if (item.proposal) bubble.append(live ? cardFor(item, live) : item.proposal.status ? outcome(item) : leftOver(item));
     if (item.blocked) bubble.append(h('p', { class: 'field-note', 'data-blocked': '' }, `I suggested a change the app didn’t allow: ${item.blocked} Nothing was changed.`));
@@ -876,8 +889,8 @@ export function mountNadir(root) {
       });
       tools.push(bad);
     }
-    if (tools.length) bubble.append(h('div', { class: 'nadir-tools' }, ...tools));
-    if (getState().appPrefs.chatTimestamps && item.at) bubble.append(h('time', { class: 'nadir-time', datetime: new Date(item.at).toISOString() }, formatTime(item.at)));
+    const time = getState().appPrefs.chatTimestamps && item.at ? h('time', { class: 'nadir-time', datetime: new Date(item.at).toISOString() }, formatTime(item.at)) : null;
+    if (time || tools.length) bubble.append(h('div', { class: 'nadir-tools' }, time, ...tools));
     log.append(bubble);
     scrollToEnd();
   };
@@ -889,12 +902,38 @@ export function mountNadir(root) {
   const scrollToEnd = (force = false) => {
     if (drawing || (fold && !fold.open) || (!force && !getState().appPrefs.chatAutoScroll)) return;
     const last = log.lastElementChild;
-    const tall = last?.matches('.nadir-bot') && !last.querySelector('[data-confirm]') && last.offsetHeight > log.clientHeight - 24;
-    const top = tall ? log.scrollTop + last.getBoundingClientRect().top - log.getBoundingClientRect().top - 10 : log.scrollHeight;
+    const tall = last?.matches('.nadir-bot') && last.offsetHeight > log.clientHeight - 24;
+    const yes = tall && last.querySelector('[data-confirm]'); const talk = log.getBoundingClientRect();
+    // A card that doesn't fit shows what it will do and its main button.
+    const top = yes ? log.scrollTop + yes.getBoundingClientRect().bottom - talk.bottom + 14 : tall ? log.scrollTop + last.getBoundingClientRect().top - talk.top - 10 : log.scrollHeight;
     // Opening a chat starts at its end; a new message glides in.
     log.scrollTo({ top, behavior: force ? 'instant' : 'auto' });
   };
   fold?.addEventListener('toggle', () => { if (fold.open) scrollToEnd(true); });
+  /** Saving something redraws Today above the chat: whatever changes size up there, the chat stays under your finger. */
+  const holdStill = () => {
+    const top = root.getBoundingClientRect().top;
+    const fix = () => { const moved = root.getBoundingClientRect().top - top; if (Math.abs(moved) > 1) scrollBy({ top: moved, behavior: 'instant' }); };
+    return () => { fix(); requestAnimationFrame(() => { fix(); requestAnimationFrame(fix); }); };
+  };
+  // What's around the messages, so the whole chat fits one screen (style-luxury.css): also with big letters, or a long message
+  // in the box.
+  const measure = () => { const talk = log.getBoundingClientRect(); if (talk.height) root.style.setProperty('--around', `${Math.round(talk.top - root.getBoundingClientRect().top + form.getBoundingClientRect().bottom - talk.bottom)}px`); };
+  if (typeof ResizeObserver !== 'undefined') { const sizes = new ResizeObserver(measure); [$('.nadir-head', root), $('[data-nadir-note]', root), chips, form].forEach(part => part && sizes.observe(part)); }
+  /** You sent something: the end of the talk and the message box are on screen, above the bottom bar or the keyboard. */
+  let leftAt = -1;
+  const bringUp = () => {
+    if (fold && !fold.open) return;
+    measure();
+    const dock = $('.dock')?.getBoundingClientRect(); const view = window.visualViewport;
+    // The bar at the bottom is 64 px tall at its full size (it shrinks while you scroll down).
+    const floor = Math.min(dock?.height ? Math.min(dock.top, dock.bottom - 64) : innerHeight, view ? view.offsetTop + view.height : innerHeight) - 6;
+    const head = $('#site-header')?.getBoundingClientRect().bottom || 0;
+    const box = form.getBoundingClientRect(); const talk = log.getBoundingClientRect();
+    const seen = Math.min(talk.bottom, floor) - Math.max(talk.top, head);
+    if (box.bottom > floor + 1 || seen < Math.min(talk.height - 40, 220)) scrollBy({ top: box.bottom - floor, behavior: 'instant' });
+    leftAt = scrollY;
+  };
   /** Every message of this chat, then to the end of it once. */
   const drawAll = () => { drawing = true; history.forEach(render); drawing = false; scrollToEnd(true); };
   // Actions are stored by id so the buttons keep working after a reload.
@@ -910,6 +949,8 @@ export function mountNadir(root) {
     history.push(item);
     saveHistory(history);
     render(item);
+    // Not if you scrolled away while an answer was on its way.
+    if (role === 'user' || (leftAt >= 0 && Math.abs(scrollY - leftAt) < 4)) bringUp();
     if (role === 'user' && history.filter(entry => entry.role === 'user').length === 1) showChats();
     // Asked out loud with 🎤: the answer is read back too.
     if (talkBack && role === 'assistant') { talkBack = false; log.querySelector('.nadir-msg:last-of-type .nadir-listen')?.click(); }
@@ -1174,7 +1215,7 @@ export function mountNadir(root) {
     if (queued) { const next = queued; queued = ''; void sendMessage(next); }
   }
 
-  const defaultPlaceholder = input.placeholder;
+  const defaultPlaceholder = matchMedia('(max-width: 700px)').matches ? 'Ask or add something…' : input.placeholder;
   const defaultLength = input.maxLength;
   const tutorToggle = $('[data-tutor-toggle]', root);
   // 📷 types up a photo into the message box for you to check before sending: in Tutor mode your handwritten work
@@ -1262,7 +1303,8 @@ export function mountNadir(root) {
   });
   showChips();
   input.addEventListener('input', event => { if (event.inputType) talkBack = false; });
-  input.addEventListener('input', () => { input.style.height = ''; input.style.height = `${Math.min(input.scrollHeight, 160)}px`; });
+  // The box grows with what you type (its border counts too, or it would shrink by two pixels at the first letter).
+  input.addEventListener('input', () => { input.style.height = ''; if (input.value) input.style.height = `${Math.min(input.scrollHeight + input.offsetHeight - input.clientHeight, 160)}px`; });
   keepDraft(input, 'chat', { keep: TODAY_ONLY });
   form.addEventListener('submit', event => {
     event.preventDefault();
@@ -1283,6 +1325,8 @@ export function mountNadir(root) {
     picker.hidden = chats.length < 2;
     picker.replaceChildren(...chats.map(chat => h('option', { value: chat.id, ...(chat.open ? { selected: '' } : {}) }, `${chat.title}${chat.open ? '' : ` · ${new Date(chat.at).toLocaleDateString([], { month: 'short', day: 'numeric' })}`}`)));
   };
+  // The + of the page makes room while the chat is on screen: here you can type anything it adds.
+  if (typeof IntersectionObserver !== 'undefined') new IntersectionObserver(entries => document.documentElement.toggleAttribute('data-chatting', entries.at(-1).isIntersecting)).observe(form);
   const reopen = () => {
     if (busy) stopReply();
     stopSpeaking();
@@ -1334,7 +1378,7 @@ export function mountNadir(root) {
         h('p', {}, 'Never sent: your journal, prayers, gratitude, the words of your study notes, your vision board, your sleep, your life wheel, or height and weight.'),
         h('a', { href: 'settings.html#chat' }, 'Change what Meridian can see')));
     }
-    else if (supabaseConfigured) note.replaceChildren('Guest mode: basic built-in replies. ', h('a', { href: 'login.html' }, 'Sign in free for full AI answers'), '. Typed requests like “add a goal” work either way.');
+    else if (supabaseConfigured) note.replaceChildren('Basic replies. ', h('a', { href: 'login.html' }, 'Sign in free for AI answers'), '.');
     else note.replaceChildren('Using the built-in offline coach. Replies are written in this browser.');
   };
   showMode(false);

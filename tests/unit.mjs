@@ -1664,7 +1664,10 @@ test('older iPhones: no script uses a pattern Safari only reads since iOS 16.4 (
   const found = files.filter(file => /\(\?<[=!]/.test(readFileSync(new URL(file, root), 'utf8')));
   assert.deepEqual(found, []);
   // The two that had one still find formulas and split sentences the same way.
-  const { hasMath } = await import(new URL('js/rich-text.js', root));
+  const { hasMath, plainParts } = await import(new URL('js/rich-text.js', root));
+  // **Bold**, bullets and headings an AI answer may bring along are shown as such; "2**3" and "-5" stay what they are.
+  const shown = text => plainParts(text).map(line => `${line.item ? '• ' : ''}${line.parts.map(part => (part.bold ? `[${part.text}]` : part.text)).join('')}`).join('\n');
+  for (const [text, want] of [['- **Calendar:** “Chem test”', '• [Calendar:] “Chem test”'], ['* one\n* two', '• one\n• two'], ['## Mitosis\nA cell divides.', '[Mitosis]\nA cell divides.'], ['Use **two** hands, **not one**.', 'Use [two] hands, [not one].'], ['2**3 = 8 and 3**2 = 9', '2**3 = 8 and 3**2 = 9'], ['-5 + 3 = -2', '-5 + 3 = -2'], ['a * b * c', 'a * b * c'], ['one\n---\ntwo', 'one\ntwo'], ['**whole line**', '[whole line]'], ['• already a list', '• already a list'], ['1. first\n2. second', '1. first\n2. second']]) assert.equal(shown(text), want, text);
   assert.deepEqual(['$x^2$', 'so $a + b$ is', 'it costs $5 and $10', '$ 5$', '$5 $', '$$x$$'].map(hasMath), [true, true, false, false, false, true]);
   const cards = extractCards('Osmosis is the movement of water through a membrane. Diffusion is the movement of particles, e.g. gas, from high to low. Pi is about 3.14 in value.');
   assert.ok(cards.some(card => /Osmosis/i.test(`${card.front} ${card.back}`) && !/Diffusion/.test(`${card.front} ${card.back}`)), JSON.stringify(cards));
@@ -2448,6 +2451,26 @@ test('Meridian: a few words right after something serious are never small talk',
   assert.equal(stillHere('yes', {}), null, 'nothing serious before it');
   // And when the AI can't be reached, the same.
   assert.match(offlineReply('i did it', buildContext(), { guest: true, after: { kind: 'crisis' } }).text, /911 right now/);
+});
+
+test('Meridian: everyday things with just a time, and several in one sentence', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const now = new Date(2027, 2, 10, 10, 0); // a Wednesday
+  const card = said => { const got = parseCommand(said, now) || understand(said, now); return got?.apply ? got.summary.replace(/\s+/g, ' ') : got?.text ? `says ${got.text.slice(0, 60)}` : ''; };
+  const check = (said, ...wants) => { const got = card(said); for (const want of wants) assert.match(got, want, `${said} → ${got || 'nothing'}`); };
+  for (const [said, title, time] of [['soccer at 4', 'Soccer', '4:00 PM'], ['piano at 6', 'Piano', '6:00 PM'], ['basketball at 5', 'Basketball', '5:00 PM'], ['band at 3:30', 'Band', '3:30 PM'], ['choir at 5', 'Choir', '5:00 PM'], ['tennis at 4pm', 'Tennis', '4:00 PM'], ['karate at 6', 'Karate', '6:00 PM'], ['babysitting at 5', 'Babysitting', '5:00 PM'], ['coffee with jake at 3', 'Coffee with jake', '3:00 PM'], ['guitar at 5', 'Guitar', '5:00 PM'], ['soccer 4pm', 'Soccer', '4:00 PM']]) check(said, new RegExp(`Add “${title}” to your calendar on Wednesday, Mar 10 at ${time.replace(' ', '\\s')}`));
+  check('pick up sister at 3', /Remind you: “Pick up sister” on Wednesday, Mar 10 at 3:00\sPM/);
+  check('soccer at 4 and piano at 6', /“Soccer” on Wednesday, Mar 10 at 4:00\sPM/, /“Piano” on Wednesday, Mar 10 at 6:00\sPM/);
+  check('dentist at 3pm and haircut at 5pm', /“Dentist” on Wednesday, Mar 10 at 3:00\sPM/, /“Haircut” on Wednesday, Mar 10 at 5:00\sPM/);
+  check('church sunday at 10 and lunch with grandma at 1 and practice monday at 5', /“Church” on Sunday, Mar 14 at 10:00\sAM/, /“Lunch with grandma” on Sunday, Mar 14 at 1:00\sPM/, /“Practice” on Monday, Mar 15 at 5:00\sPM/);
+  // A reminder in the middle is a reminder, and "it" is the thing before it.
+  check('add dentist friday at 4 and remind me to call mom at 6', /“Dentist” on Friday, Mar 12 at 4:00\sPM/, /“Call mom” on Friday, Mar 12 at 6:00\sPM \(I’ll remind you\)/); assert.doesNotMatch(card('add dentist friday at 4 and remind me to call mom at 6'), /Remind me to/);
+  check('chem test monday at 8 and study for it sunday at 5', /“Chem test” on Monday/, /“Study for chem test” on Sunday, Mar 14 at 5:00\sPM/);
+  const store2 = store; localStorage.clear(); store2.clearData(); const both = parseCommand('add dentist friday at 4 and remind me to call mom at 6', now); const done = both.apply();
+  assert.deepEqual(store2.getState().calendarEvents.map(event => [event.title, event.time, Boolean(event.reminder)]).sort(), [['Call mom', '18:00', true], ['Dentist', '16:00', false]]); done.undo(); assert.equal(store2.getState().calendarEvents.length, 0);
+  // Still one thing, or no event at all.
+  check('practice monday and wednesday at 5', /every Monday and Wednesday at 5:00\sPM/); check('fish and chips friday at 6', /“Fish and chips” to your calendar on Friday/);
+  for (const said of ['soccer', 'i like soccer', 'i love piano', 'the ratio is 4 to 1', 'my brother is 4 and my sister is 6', 'i got a 92 at school and an 88 at home', 'is soccer at 4', 'math is hard at 9', 'my mom said we have church sunday at 10 and lunch at 1 and practice monday at 5 so i am busy', 'we were at 4 and they were at 6']) { const got = card(said); assert.ok(!/^Add /.test(got), `${said} → ${got}`); }
 });
 
 test('Meridian: more plain talk without the AI', async () => {

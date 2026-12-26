@@ -218,15 +218,25 @@ function notThere(said, now, state, { ai }) {
 
 // ---------- Said plainly: "Chem test Friday at 8" ----------
 const HAPPENS = /\b(?:funeral|memorial|visitation|graduation|reunion|test|quiz|exam|final|midterm|practice|rehearsal|game|match|meet|meeting|tournament|appointment|appt|dentist|doctor|orthodontist|class|lesson|church|youth group|service|party|birthday|bday|wedding|recital|concert|show|trip|flight|interview|shift|work|due|deadline|project|essay|homework|presentation|lab|date|dinner|lunch|breakfast|sleepover|camp|haircut|checkup|tryouts?|competition|conference|club|study|gym|rent|bill|movie|sleep ?over|hangout|bible study|small group|mass|prom|dance|field trip|graduation|break|vacation|holiday|half day|day off|no school|early release|early dismissal|finals|tournament|festival|retreat|scrimmage|tutoring|therapy|physical|audition|trash|recycling|laundry|plants|allowance|payday|picture day|spirit (?:day|week)|senior night|opening (?:day|night)|moving day|open house|potluck|fundraiser|report cards?|(?:first|last) day)\b/i;
+// With just a time ("soccer at 4"), these are plans too.
+const ACTIVITY = /\b(?:soccer|basketball|football|volleyball|baseball|softball|tennis|golf|swim(?:ming)?|track|cross country|wrestling|hockey|lacrosse|rugby|cheer(?:leading)?|gymnastics|karate|taekwondo|jiu ?jitsu|martial arts|boxing|yoga|pilates|crossfit|band|choir|orchestra|piano|guitar|violin|cello|drums|theat(?:er|re)|drama|robotics|debate|babysit(?:ting)?|coffee|brunch|volunteer(?:ing)?|math|maths|chem(?:istry)?|bio(?:logy)?|physics|algebra|geometry|calc(?:ulus)?|english|history|spanish|driving|driver'?s ed|carpool|vet|worship team)\b/i;
 const TO_DO = /^(?:turn in|hand in|pay(?! attention)|sign up|submit|return|bring|buy|finish|print|pack|pick up|drop off|memorize|read|clean|wash|fill out|apply|register|order|mail|renew|feed|mow|vacuum|take out)\b/i;
 // Words of someone talking, not scheduling.
 const TALKING = /\b(?:yesterday|last (?:week|weekend|night|month|year|time|summer|winter|spring|fall|semester|quarter|(?:sun|mon|tues|wednes|thurs|fri|satur)day)(?! (?:of|in)\b)|was|were|went|did|didn'?t|don'?t|can'?t|won'?t|not|feel|feeling|felt|sad|mad|angry|stress\w*|worr\w*|nervous|scared|afraid|anxious|excited|hate|love|like|hope|wish|think|because|but|if|should|would|could|help|hurt|tired|bad|awful|failed?|sick|died|miss(?:ed)?|friend|about|i'?m|freak\w*|panick\w*|cry\w*|dread\w*|surgery|funeral|hospital|moving out)\b/i;
 const REMIND_TOO = /[,\s]+(?:and|&|then|also)\s+(?:also\s+)?remind me(?:\s+(?:about it|of it|too|then|when it starts))?[.!]?$/i;
 function plainEvent(said, now) {
-  if (/\?$/.test(said) || said.length > 120 || said.split(/\s+/).length > 14 || TALKING.test(said.replace(/\bfuneral\b(?=.*(?:\bat\s+\d|\d\s*(?:am|pm)\b|\bnoon\b))/i, '')) || /^(?:who|whos|wheres|whens|hows|whys)\b/i.test(said)) return null;
+  const words = said.split(/\s+/).length;
+  if (/\?$/.test(said) || said.length > 160 || words > 30 || TALKING.test(said.replace(/\bfuneral\b(?=.*(?:\bat\s+\d|\d\s*(?:am|pm)\b|\bnoon\b))/i, '')) || /^(?:who|whos|wheres|whens|hows|whys)\b/i.test(said)) return null;
   const ring = REMIND_TOO.test(said);
   const have = /^(?:(?:i|we)(?:'ve| have)?(?: got)?|i've got|there(?:'s| is)|got(?=\s+(?:an?|my)\s))\s+/i;
   let text = said.replace(REMIND_TOO, '').replace(/^i\s+(?=work\b)/i, '');
+  const talk = /\b(?:is|are|am|said|says|have|has|so|because|need|busy|that|we|he|she|they|i)\b/i; // "math is hard", "so i am busy"
+  const happens = title => HAPPENS.test(title) || (ACTIVITY.test(title) && !talk.test(title));
+  // A long sentence only counts as a list of plans, each with its own day or time and a short name.
+  if (words > 14 || said.length > 120) {
+    const many = severalEvents(text.replace(have, '').replace(/^(?:a|an|my|our|the)\s+/i, ''), now, { ring, happens });
+    return many && [...many.summary.matchAll(/“([^”]+)”/g)].every(([, title]) => title.split(' ').length <= 5 && !talk.test(title)) ? many : null;
+  }
   // "I need to turn in my permission slip by Thursday": on the calendar, with a reminder, so it gets done.
   const must = /^i(?:'ve)?\s+(?:(?:need|have|got)\s+to|gotta(?:\s+to)?|hafta)\s+(?!talk\b|know\b|go\b|be\b|stop\b|get better\b)(.+)$/i.exec(text);
   if (must) {
@@ -237,12 +247,14 @@ function plainEvent(said, now) {
   if (TO_DO.test(text)) {
     const read = parseQuickAdd(text, now); const { date, repeat } = readWhen(text, now);
     if (read && (date || repeat !== 'none') && read.title.split(' ').length <= 9) return eventProposal({ ...read, date: repeat === 'none' ? parseDay(text, now) || read.date : read.date }, { ring: true });
+    // "Pick up my sister at 3": today, as a reminder.
+    if (read?.time && read.title.split(' ').length <= 6 && !/\s(?:and|or)\s/i.test(text)) return eventProposal(read, { remind: true });
   }
   // "I have a math quiz tomorrow", "I got a dentist appointment Tuesday": the thing you have, not you.
   const mine = have.exec(text)?.[0];
   if (mine && /\b(?:have|got|'ve|there)\b/i.test(mine)) text = text.slice(mine.length);
   text = text.replace(/^let'?s\s+/i, '').replace(/^(?:a|an|my|our|the)\s+/i, '');
-  const both = /^(?:anything|any|something|nothing|what|when|where|who|why|how|which|is|are|do|does|can|tell|show|explain|write|teach|make|give|read|help)\b/i.test(text) ? null : severalEvents(text, now, { ring });
+  const both = /^(?:anything|any|something|nothing|what|when|where|who|why|how|which|is|are|do|does|can|tell|show|explain|write|teach|make|give|read|help)\b/i.test(text) ? null : severalEvents(text, now, { ring, happens });
   if (both) return both;
   if (!/^no (?:school|class|practice|work)\b/i.test(text) && /^(?:anything|any|something|nothing|what|when|where|who|why|how|which|is|are|am|do|does|can|will|may|tell|show me|give|explain|write|make|teach|quiz me|talk|pray|play|start|open|go|remind|move|push|shift(?!\s+(?:is|starts?|on|at|from|to(?:day|night|morrow)|this|next|\d|(?:mon|tues|wednes|thurs|fri|satur|sun)day))|bump|reschedule|postpone|change|switch|hide|delete|cancel|remove|i|you|he|she|they|it|we|please|thanks?|yes|no|to|sign|log|stop|skip|call(?! of\b)|note|search|find|solve)\b/i.test(text)) return null;
   const when = readWhen(text, now);
@@ -251,7 +263,7 @@ function plainEvent(said, now) {
   if (!read || !/[a-z]{2}/i.test(read.title) || read.title.split(' ').length > 8) return null;
   // "Dad's birthday is June 9" → "Dad's birthday"; "Friday is my recital" → "Recital"
   const title = read.title.replace(/\s+(?:is|are|will be|starts?|happens)$/i, '').replace(/^(?:is|are|will be)\s+(?:(?:my|our|the|an?)\s+)?(.)/i, (all, letter) => letter.toUpperCase());
-  const thing = HAPPENS.test(title) || read.minutes > 0 || /\bnap\b/i.test(title); // a length says it's planned: "nap 30 min at 3"
+  const thing = happens(title) || read.minutes > 0 || /\bnap\b/i.test(title); // a length says it's planned: "nap 30 min at 3"
   // With no day named ("gym at 6") or after "I have…", it has to be the kind of thing people schedule.
   if ((!when.date && when.repeat === 'none') || mine ? !thing || title.split(' ').length > 5 : !read.time && !thing) return null;
   // "Friday", said on a Friday, is next week's (the Calendar's box keeps today, where you can see it).
