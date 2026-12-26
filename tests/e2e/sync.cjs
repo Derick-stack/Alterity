@@ -29,7 +29,9 @@ const addNote = (page, id, body) => page.evaluate(async ([id, body]) => {
   const { update } = await import('./js/store.js');
   update(state => { state.studyNotes.push({ id, title: id, body, notebook: 'General', createdAt: Date.now(), updatedAt: Date.now() }); });
 }, [id, body]);
-const localNotes = page => page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')).studyNotes.map(note => note.id).sort());
+// The page may load itself again at any moment to show what arrived: a question asked right then is asked once more.
+const steady = async ask => { for (let tries = 0; ; tries += 1) { try { return await ask(); } catch (error) { if (tries >= 6 || !/context was destroyed|navigation/i.test(error.message)) throw error; await new Promise(done => setTimeout(done, 300)); } } };
+const localNotes = page => steady(() => page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')).studyNotes.map(note => note.id).sort()));
 const cloudNotes = () => (db.settings?.[0]?.data?.studyNotes || []).map(note => note.id).sort();
 const waitFor = async (check, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await (async () => check())().catch(error => { if (/context was destroyed|navigation/i.test(error.message)) return false; throw error; })) return true; await new Promise(r => setTimeout(r, 150)); } return false; };
 

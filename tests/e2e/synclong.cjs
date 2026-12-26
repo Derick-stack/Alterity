@@ -7,6 +7,8 @@ const BASE = 'http://localhost:8765/';
 const ME = { id: '00000000-0000-4000-8000-000000000001', email: 'me@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: { provider: 'email' } };
 const { db, rest } = require('../fake-database.cjs')();
 const waitFor = async (check, ms = 9000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await (async () => check())().catch(error => { if (/context was destroyed|navigation/i.test(error.message)) return false; throw error; })) return true; await new Promise(r => setTimeout(r, 150)); } return false; };
+// The page may load itself again at any moment to show what arrived: a question asked right then is asked once more.
+const steady = async ask => { for (let tries = 0; ; tries += 1) { try { return await ask(); } catch (error) { if (tries >= 6 || !/context was destroyed|navigation/i.test(error.message)) throw error; await new Promise(done => setTimeout(done, 300)); } } };
 // A new device loads its page once more to show what arrived: wait until its first sync is over and it has stopped doing that.
 const settled = page => page.waitForFunction(() => { const at = JSON.parse(localStorage.getItem('lassitude')).accountSync?.lastSyncedAt; return at && Date.now() - new Date(at) > 1500 && performance.now() > 1500; }, null, { timeout: 30000, polling: 200 });
 async function device(browser, seed) {
@@ -23,7 +25,7 @@ async function device(browser, seed) {
   page.on('pageerror', e => { if (!/^Transition was aborted because of invalid state/.test(e.message)) errors.push(e.message); });
   await page.goto(BASE + 'index.html');
   await settled(page);
-  return { ctx, page, errors, saved: pick => page.evaluate(pick => { const state = JSON.parse(localStorage.getItem('lassitude')); return new Function('state', `return ${pick}`)(state); }, pick) };
+  return { ctx, page, errors, saved: pick => steady(() => page.evaluate(pick => { const state = JSON.parse(localStorage.getItem('lassitude')); return new Function('state', `return ${pick}`)(state); }, pick)) };
 }
 (async () => {
   const browser = await chromium.launch();

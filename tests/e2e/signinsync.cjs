@@ -27,7 +27,9 @@ async function device(browser, { signedIn = true, linked = true, guestNotes = []
   await page.goto(BASE + 'index.html');
   return { ctx, page, errors };
 }
-const localNotes = page => page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')).studyNotes.map(item => item.id).sort().join(','));
+// The page may load itself again at any moment to show what arrived: a question asked right then is asked once more.
+const steady = async ask => { for (let tries = 0; ; tries += 1) { try { return await ask(); } catch (error) { if (tries >= 6 || !/context was destroyed|navigation/i.test(error.message)) throw error; await new Promise(done => setTimeout(done, 300)); } } };
+const localNotes = page => steady(() => page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')).studyNotes.map(item => item.id).sort().join(',')));
 const dot = page => page.locator('.account-chip .sync-dot').getAttribute('data-sync').catch(() => null);
 const allErrors = [];
 
@@ -52,7 +54,7 @@ const allErrors = [];
   {
     const d = await device(browser, { linked: false });
     await waitFor(async () => await dot(d.page) === 'ok');
-    const got = await d.page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')));
+    const got = await steady(() => d.page.evaluate(() => JSON.parse(localStorage.getItem('lassitude'))));
     ok(got.workoutRoutines.some(routine => routine.id === 'r-mon' && routine.exercises[0].weight === 20), 'the workout schedule comes across', JSON.stringify(got.workoutRoutines.map(routine => routine.id)));
     ok(got.workoutPrefs.setRest === 75 && got.workoutPrefs.exerciseRest === 150, 'workout settings come across');
     ok(got.buildProfile.build === 'lean' && got.tomorrowPlan.text === 'Leg day', 'planner answers and tomorrow’s plan come across', JSON.stringify([got.buildProfile, got.tomorrowPlan]));
