@@ -9,6 +9,8 @@ export function mountClearHead() {
   if (!box) return;
   const input = $('[data-clear-input]', box);
   const results = $('[data-clear-results]', box);
+  const sort = $('[data-clear-sort]', box);
+  const settle = () => sort.classList.remove('ghost');
   try { input.value = localStorage.getItem(DRAFT_KEY) || ''; } catch { /* nothing saved */ }
   input.addEventListener('input', () => { try { localStorage.setItem(DRAFT_KEY, input.value); } catch { /* still works */ } });
   $('[data-clear-form]', box).addEventListener('submit', event => {
@@ -30,10 +32,13 @@ export function mountClearHead() {
       input.value = '';
       try { localStorage.removeItem(DRAFT_KEY); } catch { /* fine */ }
       results.replaceChildren(h('p', { class: 'field-note', role: 'status' }, `✓ Added ${picked.length}. Your head is clear.`));
-      toast(`Added ${picked.length} ${picked.length === 1 ? 'thing' : 'things'}`, { actionLabel: 'Undo', duration: 7000, onAction: () => { undo(); input.value = before; results.replaceChildren(); toast('Taken back out'); } });
+      settle();
+      toast(`Added ${picked.length} ${picked.length === 1 ? 'thing' : 'things'}`, { actionLabel: 'Undo', duration: 10000, onAction: () => { undo(); input.value = before; results.replaceChildren(); toast('Taken back out'); } });
     });
-    cancel.addEventListener('click', () => { results.replaceChildren(); input.focus(); });
+    cancel.addEventListener('click', () => { results.replaceChildren(); settle(); input.focus(); });
     results.replaceChildren(h('p', { class: 'field-note' }, 'Here’s where each one goes. Untick anything that’s wrong.'), h('ul', { class: 'clear-list' }, ...rows.map(row => row.row)), h('div', { class: 'row clear-actions' }, add, cancel));
+    // One gold button: while the sorted list waits, "Add" is the next step, not "Sort it".
+    sort.classList.add('ghost');
     add.focus();
   });
 }

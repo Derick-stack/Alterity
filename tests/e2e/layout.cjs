@@ -34,7 +34,8 @@ const SIZES = [['a phone in Safari', 390, 664], ['a small phone in Safari', 375,
     await go(page, 'focus.html');
     const start = await inReach(page, '#start'); ok(start.ok, `“Start focus” is in reach on ${name}`, JSON.stringify(start));
     await go(page, 'habits.html');
-    const add = await inReach(page, '#habit-add > summary'); ok(add.ok, `so is “Add a habit”`, JSON.stringify(add));
+    const yes = await inReach(page, '#habit-list .habit-status-controls button'); if (height > 600) ok(yes.ok, 'so is checking off your first habit', JSON.stringify(yes));
+    const add = await inReach(page, '#habit-new'); ok(add.ok, 'and “+ Add” for a new one', JSON.stringify(add));
     await ctx.close();
   }
 
@@ -137,7 +138,7 @@ const SIZES = [['a phone in Safari', 390, 664], ['a small phone in Safari', 375,
     ok(fold.height <= 48, '“Add a habit” is one line, arrow included', `${Math.round(fold.height)}px tall`);
     await go(page, 'workouts.html');
     const week = await page.locator('.week-summary').innerText();
-    ok(/7 training days/.test(week) && !/min per session/.test(week), 'the week summary has no label without a number', week);
+    ok(/7 training days/i.test(week) && !/min per session/.test(week), 'the week summary has no label without a number', week);
     await go(page, 'calendar.html');
     const example = await page.evaluate(() => { const field = document.querySelector('#quick-add-input'); const canvas = document.createElement('canvas').getContext('2d'); const style = getComputedStyle(field); canvas.font = `${style.fontSize} ${style.fontFamily}`; return { text: canvas.measureText(field.placeholder).width, room: field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight), words: field.placeholder }; });
     ok(example.text <= example.room, 'the calendar’s example fits its field', JSON.stringify(example));

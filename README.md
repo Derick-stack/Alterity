@@ -6,6 +6,10 @@ The pages are Home, Start, Focus, Calendar, Workouts, Habits, Faith, Progress, G
 
 Guest mode uses no backend. Optional Supabase Auth and sync are enabled only after configuring `js/config.js` and applying `supabase/schema.sql`; guest data uploads only after the first-sign-in confirmation. Passwords are handled by Supabase Auth and are never stored in Alterity data. Revoke any credentials or webhook URLs that were previously exposed in the old site files or their Git history.
 
+## Design
+
+[docs/design-rules.md](docs/design-rules.md) lists the design rules every page keeps, where they come from (Apple, Google, Microsoft, GitHub, Duolingo and the laws of UX) and what to do when you add something. After adding or removing an `import`, run `node scripts/preloads.mjs`: it lists the files each page needs at the top of that page, so pages open quickly.
+
 ## Tests
 
 The site itself needs no build or packages; the dev packages below are only for tests.

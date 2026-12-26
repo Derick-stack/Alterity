@@ -4,6 +4,7 @@ import { showReminder } from './reminders.js';
 import { getDayKey, getState, personalHour, subscribe, update } from './store.js';
 import { dropProfile, swapPersonal } from './device-data.js';
 import { goTo, h, occupied, toast } from './ui.js';
+import { leadFirst } from './lead.js';
 
 /* ---------- Private mode: blur journals, prayers, notes and chats until tapped ---------- */
 // Elements on any page that hold personal writing. Blurred while Private mode is on; tap one to peek.
@@ -135,7 +136,8 @@ const LABELS = { faith: 'faith', fitness: 'fitness', focus: 'focus', habits: 'ha
 export function greetingLine(state = getState(), now = new Date()) {
   const today = getDayKey(now);
   const hour = personalHour(state, now);
-  const picks = [...new Set([...(state.dailyPicks || []), ...(state.profileGoals || [])])];
+  // The same thing the gold button on Today points at: what fits the time of day comes first.
+  const picks = [...new Set([...leadFirst(state.dailyPicks || [], hour), ...(state.profileGoals || [])])];
   const soonTest = Object.entries(state.studyExams || {}).filter(([, date]) => date >= today).sort((a, b) => a[1].localeCompare(b[1]))[0];
   const days = soonTest ? Math.round((new Date(`${soonTest[1]}T12:00`) - new Date(`${today}T12:00`)) / 864e5) : null;
   for (const pick of picks) {
@@ -240,12 +242,10 @@ export const WHATS_NEW = {
     'Clear your head: on Today, type everything on your mind, one thing per line, and Alterity puts each one on your calendar or your to-do list.',
     'Sleep: tell Today (or Meridian) how long you slept and see your week on Progress. “Day at a glance” puts all of today on one screen.',
     'One line a day in your Journal, and on Goals, a word for the year and a life wheel to see where life feels out of balance.',
-    'Nothing gets lost: two tabs or two devices keep each other’s changes, and each shows what you did on the other.',
-    'Light mode starts light, dark mode is dark all the way, and buttons, bars and hints stopped getting cut off or covered.',
-    'Flashcards: Again, Hard, Good and Easy sit in one row, right where your thumb is.',
-    'Meridian: say “yes” to confirm a card, “study chem 2 hours tomorrow” to find a free spot, or “Solve 3(x + 2) = 21” to see each step.',
-    'Not safe, or worried about a friend? Tell Meridian. It answers right away with people who can help, with the AI on or off.',
-    'Signing out of a shared computer can take your Journal, chats, reminders and any timer or workout off it.'
+    'Your next step is on top: today’s workout has a big Start, and your habits and goals come before the forms for new ones.',
+    'One gold button at a time, and it’s always what to do next. Everything on a phone is big enough to tap.',
+    'No account needed: your Journal, reminders and everything else work without one. Account now says what one adds.',
+    'Not safe, or worried about a friend? Tell Meridian. It answers right away with people who can help, with the AI on or off.'
   ]
 };
 function renderWhatsNew() {
@@ -255,10 +255,15 @@ function renderWhatsNew() {
   const newcomer = !state.onboarding?.startedAt || Date.now() - Number(state.onboarding.startedAt) < 864e5;
   if (seen === WHATS_NEW.version) return;
   if (newcomer) { localStorage.setItem('alterity-whats-new', WHATS_NEW.version); return; }
-  const close = h('button', { type: 'button', class: 'ghost', 'data-whats-new-close': '' }, 'Got it');
-  const card = h('section', { class: 'card whats-new', id: 'whats-new', 'aria-labelledby': 'whats-new-title' }, h('h2', { id: 'whats-new-title' }, '✦ What’s new'), h('ul', {}, ...WHATS_NEW.items.map(item => h('li', {}, item))), close);
+  // One line until you ask: the news shouldn't stand between you and your day.
+  const close = h('button', { type: 'button', class: 'ghost small-btn', 'data-whats-new-close': '' }, 'Got it');
+  const list = h('ul', { id: 'whats-new-list', hidden: '' }, ...WHATS_NEW.items.map(item => h('li', {}, item)));
+  const see = h('button', { type: 'button', class: 'ghost small-btn', 'aria-expanded': 'false', 'aria-controls': 'whats-new-list' }, 'See');
+  see.addEventListener('click', () => { list.hidden = !list.hidden; see.setAttribute('aria-expanded', String(!list.hidden)); see.textContent = list.hidden ? 'See' : 'Hide'; });
+  const card = h('section', { class: 'card whats-new', id: 'whats-new', 'aria-labelledby': 'whats-new-title' }, h('div', { class: 'whats-new-line' }, h('h2', { id: 'whats-new-title' }, '✦ What’s new'), see, close), list);
   close.addEventListener('click', () => { localStorage.setItem('alterity-whats-new', WHATS_NEW.version); card.remove(); });
-  (document.getElementById('memory-card') || document.getElementById('today'))?.after(card);
+  // After what you came for: your three and your habits.
+  (document.getElementById('memory-card') || document.querySelector('.home-habits') || document.getElementById('today'))?.after(card);
 }
 
 export function mountExtras() {

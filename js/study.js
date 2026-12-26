@@ -784,7 +784,7 @@ export function initStudy(onChange = () => {}) {
     const due = cards.filter(card => card.schedule?.reps && isDue(card)).length;
     const fresh = cards.filter(card => !card.schedule?.reps).length;
     const ready = due + Math.min(NEW_PER_SESSION, fresh);
-    const start = h('button', { type: 'button', class: 'start-btn', disabled: !ready }, ready ? `Study now · ${ready} card${ready === 1 ? '' : 's'}` : 'All caught up');
+    const start = h('button', { type: 'button', class: ready ? 'start-btn' : 'start-btn ghost', disabled: !ready }, ready ? `Study now · ${ready} card${ready === 1 ? '' : 's'}` : 'All caught up');
     start.addEventListener('click', () => startSession(null, false));
     const practice = h('button', { type: 'button', class: 'ghost', disabled: !cards.length }, 'Practice all (no scheduling)');
     practice.addEventListener('click', () => startSession(null, true));
@@ -811,7 +811,7 @@ export function initStudy(onChange = () => {}) {
       deckList.length ? h('div', { class: 'deck-grid' }, deckList.map(deck => {
         const cramming = deck.testIn !== null && deck.learned < deck.total;
         const ready = deck.due + deck.fresh || cramming;
-        const study = h('button', { type: 'button', class: ready ? '' : 'ghost', disabled: !deck.total }, cramming ? 'Study for test' : ready ? 'Study' : 'Practice');
+        const study = h('button', { type: 'button', class: 'ghost', disabled: !deck.total }, cramming ? 'Study for test' : ready ? 'Study' : 'Practice');
         study.addEventListener('click', () => startSession(deck.name, !ready));
         const quizButton = h('button', { type: 'button', class: 'ghost', disabled: deck.total < 4, title: deck.total < 4 ? 'Needs at least 4 cards' : '' }, 'Quiz me');
         quizButton.addEventListener('click', () => startQuiz(deck.name));

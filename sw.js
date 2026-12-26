@@ -52,6 +52,7 @@ const PRECACHE = [
   'js/build-planner.js',
   'js/report.js',
   'js/daily-three.js',
+  'js/lead.js',
   'js/charts.js',
   'js/auth-ui.js',
   'js/plain-errors.js',

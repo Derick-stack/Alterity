@@ -14,7 +14,9 @@ const seed = { onboarding: { completed: true, skipped: true, startedAt: 1 } };
 
   // Marquee
   const m = await page.evaluate(() => { const t = document.querySelector('.marquee-track'); return { n: t.children.length, anim: getComputedStyle(t).animationName, hidden: t.parentElement.getAttribute('aria-hidden') }; });
-  ok(m.n === 22 && m.anim === 'marquee' && m.hidden === 'true', 'marquee loops a doubled row and is hidden from screen readers', JSON.stringify(m));
+  ok(m.n === 22 && m.anim === 'marquee', 'marquee loops a doubled row', JSON.stringify(m));
+  const examples = await page.evaluate(() => { const all = [...document.querySelectorAll('.marquee-track > *')]; return { dead: all.filter(item => !item.matches('a[href]')).map(item => item.textContent), twice: all.slice(11).filter(item => item.getAttribute('aria-hidden') !== 'true' || item.tabIndex !== -1).length, first: all.slice(0, 11).filter(item => item.getAttribute('aria-hidden')).length }; });
+  ok(!examples.dead.length && !examples.twice && !examples.first, 'every example goes somewhere, and screen readers and keyboards meet each one once', JSON.stringify(examples));
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the marquee never widens the page');
 
   // Parallax

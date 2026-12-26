@@ -18,8 +18,10 @@ export function initStart() {
     $('#week-progress-wrap').setAttribute('aria-valuenow', String(percent));
     $('#week-percent').textContent = `${percent}%`;
     $('#week-count').textContent = `${count} of ${checklist.length} first-week steps complete`;
+    // Only one of them is next.
+    const next = checklist.find(([key]) => !completed[key])?.[0];
     $('#steps').replaceChildren(...checklist.map(([key, label, href]) => h('li', {},
-      h('span', { class: completed[key] ? 'step-done' : 'step-pending' }, completed[key] ? 'Complete' : 'Next'),
+      h('span', { class: completed[key] ? 'step-done' : key === next ? 'step-next' : 'step-pending' }, completed[key] ? 'Done' : key === next ? 'Next' : 'To do'),
       h('a', { href }, label))));
   };
   render();

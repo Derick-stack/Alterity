@@ -168,8 +168,10 @@ export function mountBuildPlanner({ container, getLibrary, equip }) {
   const result = h('div', { class: 'planner-result', 'data-plan-result': '' });
   const form = h('form', { class: 'build-planner' },
     h('fieldset', {}, h('legend', {}, 'What are you training for?'), build, sportField),
-    h('div', { class: 'planner-grid' }, field('plan-days', 'Days a week', days), field('plan-minutes', 'Per session', minutes), field('plan-age', 'Age', age), field('plan-height', 'Height (optional)', height), field('plan-weight', 'Weight (optional)', weight)),
-    h('p', { class: 'field-note' }, `Uses your fitness level (${state.workoutExperience}) and equipment (${state.workoutPrefs.equipment}) from Settings. Height and weight are optional; they stay on this device unless you’re signed in and the coach AI writes the plan (never sent to Google).`),
+    h('div', { class: 'planner-grid' }, field('plan-days', 'Days a week', days), field('plan-minutes', 'Per session', minutes), field('plan-age', 'Age', age)),
+    // Two more, only if you want: they'd make the form look longer than it is.
+    h('details', { class: 'planner-more', ...(saved.height || saved.weight ? { open: '' } : {}) }, h('summary', {}, 'Add height and weight'), h('div', { class: 'planner-grid' }, field('plan-height', 'Height (optional)', height), field('plan-weight', 'Weight (optional)', weight)),
+    h('p', { class: 'field-note' }, `Uses your fitness level (${state.workoutExperience}) and equipment (${state.workoutPrefs.equipment}) from Settings. Height and weight are optional; they stay on this device unless you’re signed in and the coach AI writes the plan (never sent to Google).`)),
     make, status);
   form.addEventListener('submit', async event => {
     event.preventDefault();

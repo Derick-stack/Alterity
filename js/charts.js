@@ -54,12 +54,14 @@ export function columnChart(container, rows, { title, unit = '', max = null, for
   const { plot, show, hide } = frame(container, { title, unit }, rows);
   const width = 340;
   const height = 170;
-  const pad = { top: 14, right: 6, bottom: 24, left: 30 };
+  const pad = { top: 14, right: 6, bottom: 24, left: 42 };
   const top = max ?? niceMax(Math.max(...rows.map(row => row.value), 0));
   const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, class: 'chart-svg', role: 'img', 'aria-label': `${title}. ${rows.map(row => row.detail || `${row.label} ${row.value}`).join('; ')}` });
   axis(svg, { width, height, pad, max: top, format, ticks });
   const band = (width - pad.left - pad.right) / rows.length;
   const barWidth = Math.min(24, band - 6);
+  // Dates that would run into each other: every second one, counted back from the latest.
+  const crowded = Math.max(...rows.map(row => String(row.short || row.label).length)) * 7 + 6 > band;
   const plotHeight = height - pad.top - pad.bottom;
   rows.forEach((row, index) => {
     const x = pad.left + band * index + (band - barWidth) / 2;
@@ -75,7 +77,8 @@ export function columnChart(container, rows, { title, unit = '', max = null, for
     }
     const label = svgEl('text', { x: pad.left + band * index + band / 2, y: height - 7, class: 'chart-axis', 'text-anchor': 'middle' });
     label.textContent = row.short || row.label;
-    svg.append(group, label);
+    svg.append(group);
+    if (!crowded || (rows.length - 1 - index) % 2 === 0) svg.append(label);
     ['mouseenter', 'focus'].forEach(type => group.addEventListener(type, () => { group.classList.add('is-hover'); show(group, row); }));
     ['mouseleave', 'blur'].forEach(type => group.addEventListener(type, () => { group.classList.remove('is-hover'); hide(); }));
   });
@@ -96,7 +99,7 @@ export function lineChart(container, rows, { title, unit = '' } = {}) {
   const { plot, show, hide } = frame(container, { title, unit }, rows);
   const width = 340;
   const height = 170;
-  const pad = { top: 14, right: 12, bottom: 24, left: 34 };
+  const pad = { top: 14, right: 12, bottom: 24, left: 38 };
   const top = niceMax(Math.max(...rows.map(row => row.value), 0) * 1.1);
   const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, class: 'chart-svg', role: 'img', 'aria-label': `${title}. ${rows.map(row => row.detail || `${row.label} ${row.value}`).join('; ')}` });
   axis(svg, { width, height, pad, max: top });

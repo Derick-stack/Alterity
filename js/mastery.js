@@ -72,10 +72,10 @@ export async function confirmAiStudy() {
 export function masterySection({ root, back, cards }) {
   const tests = getState().studyTests;
   const radar = mistakeRadar(tests);
-  const create = h('button', { type: 'button' }, 'New mastery test');
+  const create = h('button', { type: 'button', class: 'ghost' }, 'New mastery test');
   create.addEventListener('click', () => openCreate({ root, back, cards }));
   const list = tests.length ? h('ul', { class: 'mastery-list' }, ...tests.map(test => {
-    const start = h('button', { type: 'button', class: test.mastered ? 'ghost small' : 'small' }, test.mastered ? 'Retake' : test.attempts ? 'Keep going' : 'Start');
+    const start = h('button', { type: 'button', class: 'ghost small' }, test.mastered ? 'Retake' : test.attempts ? 'Keep going' : 'Start');
     start.addEventListener('click', () => runTest(test.id, { root, back }));
     const share = supabaseConfigured && test.source !== 'shared' ? h('button', { type: 'button', class: 'link-btn', 'data-share-test': test.id }, 'Share') : null;
     share?.addEventListener('click', () => showShareDialog(test));

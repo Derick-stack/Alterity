@@ -456,7 +456,7 @@ export function initFocus() {
     $('#sound-pills').replaceChildren(...SOUNDS.map(([id, label]) => {
       const input = h('input', { type: 'radio', name: 'ambient', value: id, id: `sound-${id}` });
       input.checked = id === 'off';
-      input.addEventListener('change', () => { if (id === 'off') stopSound(); else startSound(id); });
+      input.addEventListener('change', () => { $('#sound-now').textContent = label; if (id === 'off') stopSound(); else startSound(id); });
       return h('label', { class: 'sound-pill', for: `sound-${id}` }, input, label);
     }));
   }
@@ -519,6 +519,7 @@ export function initFocus() {
       $('#ambient-status').textContent = 'Could not start sound in this browser.';
       toast('Sound isn’t available in this browser.');
       $('#sound-off').checked = true;
+      $('#sound-now').textContent = 'Off';
     }
   }
   function startBirdNotes() {

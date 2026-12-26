@@ -54,7 +54,8 @@ export function renderSleepCard(box, now = new Date()) {
       h('div', { class: 'sleep-stats' },
         h('p', {}, h('strong', {}, last ? hoursText(last) : '—'), h('span', {}, 'last night')),
         h('p', {}, h('strong', {}, average ? hoursText(average) : '—'), h('span', {}, count ? `average, ${count} of 7 nights` : 'average this week'))),
-      columns, form,
+      // No empty charts: until a night is logged, a sentence says what will be here.
+      count ? columns : h('p', { class: 'empty sleep-empty' }, 'Log a night and your week of sleep shows here.'), form,
       h('p', { class: 'field-note', id: 'sleep-help' }, 'Most teens need 8 to 10 hours; adults 7 to 9. You can also tell Meridian “I slept 7 hours”.'));
   };
   draw();

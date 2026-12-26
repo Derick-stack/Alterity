@@ -1,5 +1,5 @@
 import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
-import { getState, update } from './store.js';
+import { getDayKey, getState, update } from './store.js';
 import { jointSafe } from './joints.js';
 import { $, confirmDialog, h, toast } from './ui.js';
 import { TODAY_ONLY, clearDraft, keepDraft } from './drafts.js';
@@ -42,7 +42,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
   const range = values => { const min = Math.min(...values); const max = Math.max(...values); return min === max ? `${min}` : `${min}–${max}`; };
 
   // ---------- Weekly plan ----------
-  function planTable(routines, { compact = false, interactive = true } = {}) {
+  function planTable(routines, { compact = false, interactive = true, startToday = true } = {}) {
     const plan = weeklyPlan(routines);
     const today = new Date().getDay();
     const shown = compact ? 3 : 4;
@@ -57,8 +57,9 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
       const exercises = sessions.flatMap(session => session.exercises);
       const rests = exercises.map(item => item.rest);
       const reps = [...new Set(exercises.map(item => item.repRange || `${item.reps}${item.unit === 'seconds' ? 's' : ''}`))];
-      const start = interactive ? h('button', { type: 'button', class: isToday ? 'small-btn' : 'ghost small-btn' }, isToday ? 'Start' : 'Preview') : null;
-      start?.addEventListener('click', () => (isToday ? startRoutine(sessions[0].id) : reply(dayCard(day))));
+      const starts = isToday && startToday;
+      const start = interactive ? h('button', { type: 'button', class: starts ? 'small-btn' : 'ghost small-btn' }, starts ? 'Start' : 'Preview') : null;
+      start?.addEventListener('click', () => (starts ? startRoutine(sessions[0].id) : reply(dayCard(day))));
       return h('tr', { class: `plan-train${isToday ? ' is-today' : ''}` }, label,
         h('td', {},
           h('strong', {}, sessions.map(session => session.title).join(' + ')),
@@ -80,18 +81,50 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     const routines = activeRoutines();
     const box = $('#week-plan');
     if (!routines.length) {
+      // Trained already today? Then the next step isn't another workout, it's a plan for the week.
+      if (getState().workoutSessions.some(item => item.date === getDayKey())) {
+        box.replaceChildren(h('div', { class: 'week-empty' },
+          h('p', { class: 'week-empty-title' }, '✓ Workout done today'),
+          h('p', {}, 'Want your week planned for you? Equip a ready-made program, or paste the routine you follow.'),
+          h('div', { class: 'coach-actions' }, actionButton('Equip a program', () => reply(programCard())), actionButton('Paste my plan', () => startPaste(), 'ghost'), actionButton('Start another workout', () => quickStart?.(), 'ghost'))));
+        return;
+      }
       box.replaceChildren(h('div', { class: 'week-empty' },
         h('p', { class: 'week-empty-title' }, 'No plan equipped yet'),
-        h('p', {}, `New here? Start a short full-body workout for ${EQUIPMENT[getState().workoutPrefs.equipment].toLowerCase()} right now. To plan your week, paste the routine you follow or equip a ready-made program.`),
+        h('p', {}, `Start a short full-body workout for ${EQUIPMENT[getState().workoutPrefs.equipment].toLowerCase()} right now. To plan your week, paste the routine you follow or equip a ready-made program.`),
         h('div', { class: 'coach-actions' }, actionButton('Start today’s workout', () => quickStart?.()), actionButton('Paste my plan', () => startPaste(), 'ghost'), actionButton('Equip a program', () => reply(programCard()), 'ghost'))));
       return;
     }
-    const summary = planSummary(routines);
-    box.replaceChildren(
-      h('div', { class: 'week-summary' },
-        h('span', {}, h('strong', {}, `${summary.days}`), ' training days'),
-        h('span', { class: 'week-schedule' }, summary.schedule)),
-      planTable(routines));
+    // What you came for is on top: today's workout with its Start button. The seven days fold away on a phone.
+    const days = planSummary(routines).days;
+    const week = h('details', { class: 'week-fold', ...(weekOpen ? { open: '' } : {}) }, h('summary', { class: 'week-summary' }, `Your whole week: ${days} training day${days === 1 ? '' : 's'}`), planTable(routines, { startToday: false }));
+    week.addEventListener('toggle', () => { weekOpen = week.open; });
+    box.replaceChildren(todayCard(routines), week);
+  }
+
+  let weekOpen = typeof matchMedia !== 'function' || matchMedia('(min-width:981px)').matches;
+  function todayCard(routines) {
+    const plan = weeklyPlan(routines);
+    const day = new Date().getDay();
+    const { type, sessions } = plan.find(item => item.day === day);
+    if (type === 'train') {
+      // Done already? Then it says so and stops asking. With two on one day, Start is for the one that's left.
+      const finished = new Set(getState().workoutSessions.filter(item => item.date === getDayKey()).map(item => item.routineId));
+      const left = sessions.filter(session => !finished.has(session.id));
+      const did = sessions.length - left.length;
+      const exercises = (left.length ? left : sessions).flatMap(session => session.exercises);
+      const start = h('button', { type: 'button', class: left.length ? 'plan-start' : 'ghost' }, left.length ? 'Start' : 'Do it again');
+      start.addEventListener('click', () => startRoutine((left[0] || sessions[0]).id));
+      return h('div', { class: 'plan-today' }, h('div', {},
+        h('p', { class: 'eyebrow' }, !left.length ? '✓ Done today' : did ? `Today · ${did} of ${sessions.length} done` : 'Today'), h('h3', {}, (left.length ? left : sessions).map(session => session.title).join(' + ')),
+        h('p', { class: 'plan-ex' }, `${exercises.length} exercise${exercises.length === 1 ? '' : 's'}: ${exercises.slice(0, 4).map(name).join(', ')}${exercises.length > 4 ? ` and ${exercises.length - 4} more` : ''}`)), start);
+    }
+    const next = [1, 2, 3, 4, 5, 6, 7].map(offset => plan.find(item => item.day === (day + offset) % 7)).find(item => item.type === 'train');
+    const look = next ? h('button', { type: 'button', class: 'ghost small-btn' }, `Preview ${WEEKDAYS[next.day]}`) : null;
+    look?.addEventListener('click', () => reply(dayCard(next.day)));
+    return h('div', { class: 'plan-today' }, h('div', {},
+      h('p', { class: 'eyebrow' }, 'Today'), h('h3', {}, type === 'recovery' ? 'Active recovery' : 'Rest day'),
+      h('p', { class: 'plan-ex' }, `${type === 'recovery' ? 'A light walk and stretching, 20 to 30 minutes.' : 'Sleep, water and recovery.'}${next ? ` Next: ${next.sessions[0].title} on ${WEEKDAYS[next.day]}.` : ''}`)), look);
   }
 
   // ---------- Coach replies ----------
@@ -264,13 +297,14 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     if (node) bubble.append(node);
     if (getState().appPrefs.chatTimestamps && item.at) bubble.append(h('time', { class: 'nadir-time' }, new Date(item.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
     log.append(bubble);
-    log.scrollTop = log.scrollHeight;
   }
+  const toEnd = () => { log.scrollTop = log.scrollHeight; };
   function say(role, text, node) {
     const item = { role, text, at: Date.now() };
     history.push(item);
     saveHistory(history);
     render(item, node);
+    toEnd();
   }
   function reply(result) { say('assistant', result.text, result.node); }
   function ask(text) {
@@ -327,7 +361,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
       ? { text: today.type === 'train' ? `Today is ${today.sessions[0].title}. Ask me anything about your plan.` : `Today is ${today.type === 'recovery' ? 'an active recovery day' : 'a rest day'}. Ask me about your week, or swap exercises for the equipment you have.` }
       : { text: 'Hi! I’m your workout coach. Paste the routine you already follow and I’ll organize it into your week, or equip one of the programs below.' });
   }
-  if (history.length) history.forEach(item => render(item)); else greet();
+  if (history.length) { history.forEach(item => render(item)); toEnd(); } else greet();
 
   function equipProgram(program) {
     const routines = program.parts.map(part => ({ title: part.title, days: part.days, programId: program.id, exercises: part.exercises.map(([id, sets, reps, unit = 'reps', rest = unit === 'seconds' ? 20 : 90, notes = '']) => ({ id, sets, reps, unit, rest, notes })) }));

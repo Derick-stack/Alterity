@@ -41,12 +41,12 @@ export function renderOneLine(box, now = new Date()) {
       const input = h('input', { type: 'text', id: 'one-line-input', maxlength: String(MAX), value: mine?.text || '', placeholder: 'The one thing worth remembering about today', autocomplete: 'off' });
       const left = h('small', { class: 'field-note', 'aria-live': 'polite' }, '');
       input.addEventListener('input', () => { const remaining = MAX - input.value.length; left.textContent = remaining < 40 ? `${remaining} left` : ''; });
-      const form = h('form', { class: 'row one-line-form' }, h('label', { for: 'one-line-input', class: 'sr' }, 'Today in one sentence'), input, h('button', {}, 'Save'));
+      const form = h('form', { class: 'row one-line-form lights-up' }, h('label', { for: 'one-line-input', class: 'sr' }, 'Today in one sentence'), input, h('button', {}, 'Save'));
       form.addEventListener('submit', event => {
         event.preventDefault();
         const undo = saveLine(input.value, now);
         if (!undo) { input.focus(); return; }
-        toast('Saved in your Journal', { actionLabel: 'Undo', onAction: () => { undo(); draw(); } });
+        toast('Saved in your Journal', { actionLabel: 'Undo', duration: 10000, onAction: () => { undo(); draw(); } });
         draw();
       });
       parts.push(form, left);

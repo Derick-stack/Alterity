@@ -3239,3 +3239,13 @@ test('without the AI, something serious it didn’t quite get still points to he
   for (const said of ['whats the capital of france', 'who hit the most home runs', 'who wrote hamlet']) assert.match(off(said), /can’t answer that one without the AI/, said);
   assert.match(off('my dad left us'), /That sounds hard/); assert.match(off('my parents are getting divorced'), /That sounds hard/);
 });
+
+test('opening a page: every file it starts with is named up front, so they all arrive in one trip', async () => {
+  const { filesFor, pages, withPreloads } = await import(new URL('scripts/preloads.mjs', root));
+  assert.ok(pages().length >= 17);
+  for (const [name, html] of pages()) assert.ok(withPreloads(html) === html, `${name} is missing a file (or names one it doesn’t use). Run: node scripts/preloads.mjs`);
+  // The first ones are the ones that matter most, and nothing is named twice.
+  const files = filesFor('<body data-page="home">');
+  assert.deepEqual(files.slice(0, 3), ['js/boot.js', 'js/pages/home.js', 'js/extras.js']);
+  assert.equal(new Set(files).size, files.length);
+});

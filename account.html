@@ -27,9 +27,55 @@
 <script src="js/gate.js"></script>
 <script src="js/vt.js"></script>
 <link rel="stylesheet" href="style-luxury.css">
-<link rel="modulepreload" href="js/boot.js">
 <script type="module" src="js/app.js"></script>
+<link rel="modulepreload" href="js/boot.js">
 <link rel="modulepreload" href="js/pages/account.js">
+<link rel="modulepreload" href="js/extras.js">
+<link rel="modulepreload" href="js/report.js">
+<link rel="modulepreload" href="js/app-lock.js">
+<link rel="modulepreload" href="js/ui.js">
+<link rel="modulepreload" href="js/pages/help.js">
+<link rel="modulepreload" href="js/pages/onboarding.js">
+<link rel="modulepreload" href="js/reminders.js">
+<link rel="modulepreload" href="js/auth-ui.js">
+<link rel="modulepreload" href="js/run-pill.js">
+<link rel="modulepreload" href="js/fresh.js">
+<link rel="modulepreload" href="js/store.js">
+<link rel="modulepreload" href="js/config.js">
+<link rel="modulepreload" href="js/interactions.js">
+<link rel="modulepreload" href="js/device-data.js">
+<link rel="modulepreload" href="js/plain-errors.js">
+<link rel="modulepreload" href="js/lead.js">
+<link rel="modulepreload" href="js/sounds.js">
+<link rel="modulepreload" href="js/mesh.js">
+<link rel="modulepreload" href="js/motion.js">
+<link rel="modulepreload" href="js/brand.js">
+<link rel="modulepreload" href="js/dock.js">
+<link rel="modulepreload" href="js/phone-calendar.js">
+<link rel="modulepreload" href="js/pick-three.js">
+<link rel="modulepreload" href="js/calendar-utils.js">
+<link rel="modulepreload" href="js/streak.js">
+<link rel="modulepreload" href="js/in-progress.js">
+<link rel="modulepreload" href="js/music-links.js">
+<link rel="modulepreload" href="js/goals.js">
+<link rel="modulepreload" href="js/haptics.js">
+<link rel="modulepreload" href="js/places.js">
+<link rel="modulepreload" href="js/daily-three.js">
+<link rel="modulepreload" href="js/study.js">
+<link rel="modulepreload" href="js/workout-plan.js">
+<link rel="modulepreload" href="js/bible-plans.js">
+<link rel="modulepreload" href="js/habit-utils.js">
+<link rel="modulepreload" href="js/skill-tree.js">
+<link rel="modulepreload" href="js/card-maker.js">
+<link rel="modulepreload" href="js/study-files.js">
+<link rel="modulepreload" href="js/study-tools.js">
+<link rel="modulepreload" href="js/mastery.js">
+<link rel="modulepreload" href="js/tutor.js">
+<link rel="modulepreload" href="js/study-plan.js">
+<link rel="modulepreload" href="js/tutor-context.js">
+<link rel="modulepreload" href="js/rich-text.js">
+<link rel="modulepreload" href="js/calc.js">
+<link rel="modulepreload" href="js/drafts.js">
 </head>
 <body data-page="accountPage">
 <header id="site-header"></header>
@@ -37,10 +83,11 @@
 <section class="hero"><h1>Account</h1><p>Your name, sync, email and password.</p></section>
 <p id="account-status" aria-live="polite"></p>
 <div class="grid">
-<section class="card"><h2>Signed-in account</h2><p id="account-email"></p><form id="account-profile-form"><label for="account-name">Display name</label><input id="account-name" type="text" maxlength="40" autocomplete="nickname"><button>Save profile</button></form><button id="sync-now" type="button" class="ghost">Sync now</button><p class="field-note sync-line" id="sync-line" aria-live="polite"></p><button id="account-signout" type="button" class="ghost" hidden>Sign out</button></section>
-<section class="card"><h2>Change email</h2><form id="email-form"><label for="new-email">New email</label><input id="new-email" type="email" autocomplete="username" required><button>Request email change</button></form></section>
-<section class="card"><h2>Change password</h2><form id="password-form"><label for="new-password">New password (10 characters minimum)</label><input id="new-password" type="password" minlength="10" autocomplete="new-password" required><button>Update password</button></form></section>
-<section class="card"><h2>Your data</h2><p>Download a copy of everything Alterity has saved in this browser.</p><button id="account-export" type="button" class="ghost">Export my data</button><p>Deleting your account also deletes everything saved in it, for good. You’ll be asked twice.</p><button id="delete-account" type="button" class="danger">Delete account and cloud data</button></section>
+<section class="card" id="account-guest" hidden><h2>You’re using Alterity without an account</h2><p>That’s fine: everything works, and it’s saved in this browser. A free account keeps it safe if you clear the browser or switch phones, and brings it to your other devices.</p><div class="card-actions"><a class="btn" href="login.html?mode=signup">Create a free account</a><a class="btn quiet" href="login.html">Sign in</a></div></section>
+<section class="card" data-account-only hidden><h2>Signed-in account</h2><p id="account-email"></p><form id="account-profile-form"><label for="account-name">Display name</label><input id="account-name" type="text" maxlength="40" autocomplete="nickname"><button>Save profile</button></form><button id="sync-now" type="button" class="ghost">Sync now</button><p class="field-note sync-line" id="sync-line" aria-live="polite"></p><button id="account-signout" type="button" class="ghost" hidden>Sign out</button></section>
+<section class="card" data-account-only hidden><h2>Change email</h2><form id="email-form"><label for="new-email">New email</label><input id="new-email" type="email" autocomplete="username" required><button class="ghost">Request email change</button></form></section>
+<section class="card" data-account-only hidden><h2>Change password</h2><form id="password-form"><label for="new-password">New password (10 characters minimum)</label><input id="new-password" type="password" minlength="10" autocomplete="new-password" required><button class="ghost">Update password</button></form></section>
+<section class="card"><h2>Your data</h2><p>Download a copy of everything Alterity has saved in this browser.</p><button id="account-export" type="button" class="ghost">Export my data</button><div data-account-only hidden><p>Deleting your account also deletes everything saved in it, for good. You’ll be asked twice.</p><button id="delete-account" type="button" class="danger">Delete account and cloud data</button></div></section>
 </div>
 </main>
 </body>
