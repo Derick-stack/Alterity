@@ -170,7 +170,7 @@ function stepsFold(goal, render) {
     remove.addEventListener('click', () => { changeGoal(goal.id, item => { item.steps = item.steps.filter(entry => entry.id !== step.id); }); keepOpen(); });
     return h('li', {}, box, h('label', { for: id, class: step.done ? 'done' : '' }, step.text), quarter, remove);
   });
-  const text = h('input', { type: 'text', maxlength: '120', placeholder: 'Next step, e.g. Get a library card', 'aria-label': `New step for ${goal.title}` });
+  const text = h('input', { type: 'text', maxlength: '120', placeholder: 'e.g. Get a library card', 'aria-label': `New step for ${goal.title}` });
   const quarter = h('select', { 'aria-label': 'Quarter for the new step' }, [h('option', { value: '0' }, 'Any time'), ...QUARTER_NAMES.map((name, at) => h('option', { value: String(at + 1) }, `Q${at + 1} ${name}`))]);
   const add = h('form', { class: 'goal-step-form' }, text, quarter, h('button', { class: 'ghost small-btn' }, 'Add step'));
   add.addEventListener('submit', event => {

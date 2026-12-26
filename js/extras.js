@@ -3,7 +3,7 @@
 import { showReminder } from './reminders.js';
 import { getDayKey, getState, personalHour, subscribe, update } from './store.js';
 import { dropProfile, swapPersonal } from './device-data.js';
-import { occupied, h, toast } from './ui.js';
+import { goTo, h, occupied, toast } from './ui.js';
 
 /* ---------- Private mode: blur journals, prayers, notes and chats until tapped ---------- */
 // Elements on any page that hold personal writing. Blurred while Private mode is on; tap one to peek.
@@ -77,7 +77,7 @@ function checkNudges() {
   if (!nudge || (!document.hidden && occupied())) return;
   markFired(nudge.id);
   if (document.hidden) { void showReminder({ title: nudge.title, body: nudge.body, url: nudge.url, tag: `alterity-${nudge.id}` }); return; }
-  toast(`${nudge.title}. ${nudge.body}`, { duration: 9000, actionLabel: 'Open', onAction: () => { location.href = nudge.url; } });
+  toast(`${nudge.title}. ${nudge.body}`, { duration: 9000, passing: true, actionLabel: 'Open', onAction: () => goTo(nudge.url) });
 }
 
 /* ---------- Profiles: separate spaces (school, personal…) on this device ---------- */

@@ -24,7 +24,7 @@ export function mountSharedPrayers() {
 
   const render = () => {
     if (!session) {
-      body.replaceChildren(h('p', {}, 'Share a request with your accountability partners or your group, and see who’s praying. Your private list below stays on this device.'), h('a', { class: 'btn small', href: 'login.html' }, 'Sign in to share'));
+      body.replaceChildren(h('p', {}, 'Share a request with your accountability partners or your group, and see who’s praying. Your own list, just above, stays on this device.'), h('a', { class: 'btn small', href: 'login.html' }, 'Sign in to share'));
       return;
     }
     const me = session.user.id;

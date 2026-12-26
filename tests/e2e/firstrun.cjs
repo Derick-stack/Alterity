@@ -126,7 +126,7 @@ const PHONE = { width: 390, height: 664 }; // iPhone 13 in Safari
     const { ctx, page } = await visitor(PHONE, { name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 } });
     await page.goto(BASE + 'index.html'); await page.waitForTimeout(900);
     await page.evaluate(() => { document.querySelector('#more-today')?.setAttribute('open', ''); });
-    const news = page.locator('#whats-new');
+    const news = page.locator('#whats-new'); await news.waitFor({ timeout: 8000 }).catch(() => {});
     ok(await news.count() === 1 && await news.locator('li').count() <= 6 && /timer|workout/i.test(await news.innerText()) && /Journal/.test(await news.innerText()) && /remind/i.test(await news.innerText()), 'people who already use it are told what changed, briefly', await news.count() ? await news.innerText() : 'missing');
     await ctx.close();
   }

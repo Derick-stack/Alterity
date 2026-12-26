@@ -175,7 +175,7 @@ export function mountVision() {
       state.firstWeek.habitAdded = true;
     });
     render();
-    saved('Habit added. Log it on Habits, and this card fills with colour as you go.', { actionLabel: 'Open Habits', duration: 6000, onAction: () => { location.href = 'habits.html'; } });
+    saved('Habit added. Log it on Habits, and this card fills with color as you go.', { actionLabel: 'Open Habits', duration: 6000, onAction: () => { location.href = 'habits.html'; } });
   }
 
   function achieve(id) {

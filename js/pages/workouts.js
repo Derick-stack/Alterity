@@ -37,11 +37,6 @@ function mountJumpRow() {
   let current = links[0];
   const pill = glide(row, { items: 'a[href^="#"]', active: () => current });
   links[0]?.setAttribute('aria-current', 'true');
-  // Sections scroll in clear of the header (style: scroll-margin uses --header-h).
-  const header = document.getElementById('site-header');
-  const sync = () => document.documentElement.style.setProperty('--header-h', `${header?.offsetHeight || 64}px`);
-  sync();
-  addEventListener('resize', sync);
   row.addEventListener('click', event => {
     const link = event.target.closest('a');
     if (!link) return;

@@ -64,7 +64,8 @@ export function initProgress() {
       const key = getDayKey(date);
       const dayLogs = state.habitLogs[key] || {};
       const count = activeHabits.filter(habit => dayLogs[habit.id]?.status === 'yes').length;
-      const total = Math.max(1, activeHabits.filter(habit => isScheduled(habit, date, state.habitLogs)).length);
+      // One you did counts even on a day it wasn't due (a “3 times a week” habit done a fourth time), so it's never 2 of 1.
+      const total = Math.max(1, activeHabits.filter(habit => isScheduled(habit, date, state.habitLogs) || dayLogs[habit.id]?.status === 'yes').length);
       chart.append(h('li', {},
         h('span', { class: 'chart-day' }, date.toLocaleDateString('en-US', { weekday: 'short' })),
         h('div', { class: 'meter', role: 'img', 'aria-label': `${count} of ${total} habits completed` }, h('div', { style: `width:${Math.min(100, count / total * 100)}%` })),

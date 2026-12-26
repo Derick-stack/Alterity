@@ -236,7 +236,9 @@ export function mountShell() {
   labelSaveShortcuts();
   initFolds();
   if (!$('#toast-region')) document.body.append(h('div', { id: 'toast-region', class: 'toast-region', 'aria-live': 'polite', 'aria-atomic': 'false' }));
-  applyTheme();
+  applyTheme(getState(), { instant: true });
+  // The top bar is taller on a computer and with bigger text: links to a spot on the page land below it.
+  if (header && typeof ResizeObserver === 'function') new ResizeObserver(() => rememberLook()).observe(header);
   initMesh();
   initPageTransitions();
   requestAnimationFrame(initReveal);
@@ -285,7 +287,8 @@ function reportButton() {
 export const occupied = () => Boolean(document.activeElement?.matches?.('input:not([type="checkbox"]):not([type="radio"]):not([type="button"]), textarea, select, [contenteditable="true"]') || document.querySelector('dialog[open]')
   || [...document.querySelectorAll('[data-proposal="pending"]')].some(card => { const box = card.getBoundingClientRect(); return box.height && box.bottom > 0 && box.top < innerHeight; }));
 
-export function toast(message, { actionLabel, onAction, duration = 4000, success = false, detail = '' } = {}) {
+/** A short message at the bottom. `passing`: a nudge, not an answer to something you did, so it leaves as soon as you start typing. */
+export function toast(message, { actionLabel, onAction, duration = 4000, success = false, detail = '', passing = false } = {}) {
   const region = $('#toast-region');
   if (!region) return;
   const text = h('span', { class: 'toast-text' }, message, detail ? h('small', { class: 'toast-detail' }, detail) : null);
@@ -297,6 +300,20 @@ export function toast(message, { actionLabel, onAction, duration = 4000, success
   // In the way? A tap on the message itself puts it away.
   text.addEventListener('click', () => item.remove());
   window.setTimeout(() => item.remove(), duration);
+  if (passing) {
+    const typing = event => { if (event.target.matches?.('input, textarea, select, [contenteditable="true"]')) { item.remove(); document.removeEventListener('focusin', typing); } };
+    document.addEventListener('focusin', typing);
+    window.setTimeout(() => document.removeEventListener('focusin', typing), duration);
+  }
+}
+
+/** Goes to a page of the app; if you're already on it, to the spot itself, without loading everything again. */
+export function goTo(url) {
+  const to = new URL(url, location.href);
+  const page = path => path.replace(/\/$/, '/index.html');
+  if (page(to.pathname) !== page(location.pathname)) { location.href = url; return; }
+  const spot = document.getElementById(decodeURIComponent(to.hash.slice(1))) || $('main');
+  spot?.scrollIntoView({ behavior: document.documentElement.dataset.motion === 'reduce' || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth', block: 'start' });
 }
 
 // A save confirmation that also says where the data went.
@@ -349,6 +366,20 @@ export function confirmDialog({ title, message, confirmLabel = 'Continue', dange
 const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)');
 let followingSystem = false;
 
+/** A small note of your look for js/vt.js, which puts it on before the page is drawn. Also colours the phone's own bar. */
+function rememberLook(state = getState()) {
+  const root = document.documentElement;
+  const tall = document.getElementById('site-header')?.offsetHeight || 0;
+  if (tall) root.style.setProperty('--header-h', `${tall}px`);
+  const bar = getComputedStyle(root).getPropertyValue('--bg1').trim();
+  const meta = document.querySelector('meta[name=theme-color]');
+  if (meta && bar) meta.content = bar;
+  try {
+    const look = JSON.stringify({ mode: state.appPrefs.mode, theme: state.theme, text: state.appPrefs.textSize, still: state.appPrefs.reduceMotion === 'on', bar, shown: root.dataset.mode, ...(tall ? { tall, wide: innerWidth } : {}) });
+    if (localStorage.getItem('alterity-look') !== look) localStorage.setItem('alterity-look', look);
+  } catch { /* storage blocked or full: the look arrives with the app's code */ }
+}
+
 export function applyTheme(state = getState(), { instant = false } = {}) {
   const root = document.documentElement;
   const prefs = state.appPrefs;
@@ -365,6 +396,7 @@ export function applyTheme(state = getState(), { instant = false } = {}) {
   if (prefs.reduceMotion === 'on') root.dataset.motion = 'reduce'; else delete root.dataset.motion;
   if (prefs.grace) root.dataset.grace = 'on'; else delete root.dataset.grace;
   if (prefs.hideXP) root.dataset.noxp = ''; else delete root.dataset.noxp;
+  rememberLook(state);
   if (!followingSystem && systemDark) {
     followingSystem = true;
     systemDark.addEventListener('change', () => { if (getState().appPrefs.mode === 'system') applyTheme(); });

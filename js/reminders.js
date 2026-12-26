@@ -5,7 +5,7 @@
 import { dateKey, fromKey, occursOn } from './calendar-utils.js';
 import { getDayKey, getState, update, updateCalendarEvent } from './store.js';
 import { doneCount, isDone } from './streak.js';
-import { toast } from './ui.js';
+import { goTo, occupied, toast } from './ui.js';
 
 const CATCH_UP = 12 * 3600_000; // older than this it's no longer a reminder, just clutter
 const LATE = 2 * 60_000;
@@ -46,8 +46,8 @@ export function dailyReminder(state = getState(), now = new Date()) {
   return { title: 'Your Daily Three', done: !left.length, body: left.length === 3 ? `One small thing each for ${listOf(left)}.` : `Still open today: ${listOf(left)}. A small version counts.` };
 }
 
-/** Shows a reminder the best way this browser allows (`quiet`: only in the app). Resolves false when there was nowhere to show it yet. */
-export async function showReminder({ title, body, url, tag, quiet = false }) {
+/** Shows a reminder the best way this browser allows (`quiet`: only in the app; `patient`: not while you're typing or answering a card). Resolves false when there was nowhere to show it yet. */
+export async function showReminder({ title, body, url, tag, quiet = false, patient = false }) {
   if (!quiet && 'Notification' in window && Notification.permission === 'granted') {
     const options = { body, tag, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: { url } };
     try {
@@ -60,8 +60,8 @@ export async function showReminder({ title, body, url, tag, quiet = false }) {
       return true;
     } catch { /* Android: only the service worker may, so fall through to a message */ }
   }
-  if (document.hidden) return false;
-  toast(`${title}. ${body}`, { duration: 12000, actionLabel: 'Open', onAction: () => { location.href = url; } });
+  if (document.hidden || (patient && occupied())) return false;
+  toast(`${title}. ${body}`, { duration: 12000, passing: patient, actionLabel: 'Open', onAction: () => goTo(url) });
   return true;
 }
 
@@ -85,7 +85,7 @@ async function check() {
     // The setting syncs, but push belongs to one device: another one signed in to the account still reminds you itself.
     const server = reminders.push && push && (sinceDaily < SERVER_HAS || await arrived(`daily-${getDayKey(now)}`));
     const daily = dailyReminder(server ? getState() : { ...getState(), reminders: { ...reminders, push: false } }, now);
-    if (daily && (daily.done || await showReminder({ ...daily, url: 'index.html', tag: 'daily-reminder' }))) update(state => { state.reminders.lastSent = getDayKey(now); });
+    if (daily && (daily.done || await showReminder({ ...daily, url: 'index.html#today', tag: 'daily-reminder', patient: true }))) update(state => { state.reminders.lastSent = getDayKey(now); });
   } finally { checking = false; }
 }
 

@@ -388,7 +388,7 @@ function gradesFold(state) {
     };
     const rows = GRADE_PARTS.map(([part, label]) => {
       const weight = h('input', { type: 'number', min: '0', max: '100', step: '1', value: String(entry.weights[part]), id: `grade-w-${part}`, 'aria-label': `${label} weight (percent)`, inputmode: 'numeric' });
-      const scores = h('input', { type: 'text', value: entry.scores[part].join(', '), id: `grade-s-${part}`, placeholder: 'e.g. 92, 85, 78', inputmode: 'decimal', autocomplete: 'off', 'aria-label': `${label} scores` });
+      const scores = h('input', { type: 'text', value: entry.scores[part].join(', '), id: `grade-s-${part}`, placeholder: '92, 85, 78', inputmode: 'decimal', autocomplete: 'off', 'aria-label': `${label} scores` });
       const onInput = () => {
         const next = structuredClone(getState().studyGrades[name] || blankGrades());
         next.weights[part] = Math.max(0, Math.min(100, Number(weight.value) || 0));
@@ -398,11 +398,11 @@ function gradesFold(state) {
       };
       weight.addEventListener('input', onInput);
       scores.addEventListener('input', onInput);
-      return h('div', { class: 'grade-row' }, h('label', { for: `grade-s-${part}` }, label), h('span', { class: 'grade-weight' }, weight, '%'), scores);
+      return h('div', { class: 'calc-row' }, h('label', { for: `grade-s-${part}` }, label), h('span', { class: 'grade-weight' }, weight, '%'), scores);
     });
     const target = h('select', { id: 'grade-target', 'aria-label': 'Goal' }, ...[[90, 'A (90)'], [80, 'B (80)'], [70, 'C (70)']].map(([value, label]) => h('option', { value: String(value), ...(entry.target === value ? { selected: '' } : {}) }, label)));
     target.addEventListener('change', () => { const next = structuredClone(getState().studyGrades[name] || blankGrades()); next.target = Number(target.value); save(next); show(next); });
-    box.replaceChildren(...rows, h('div', { class: 'grade-row' }, h('label', { for: 'grade-target' }, 'Goal'), target), result);
+    box.replaceChildren(...rows, h('div', { class: 'calc-row' }, h('label', { for: 'grade-target' }, 'Goal'), target), result);
     show(entry);
   };
   pick.addEventListener('change', draw);

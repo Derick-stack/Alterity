@@ -169,6 +169,8 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   const pop = item => { const svg = item.querySelector('svg'); if (!svg || reduced()) return; svg.classList.remove('pop'); void svg.getBoundingClientRect(); svg.classList.add('pop'); };
   requestAnimationFrame(() => placeIndicator());
   addEventListener('resize', () => placeIndicator());
+  // The bar gets smaller as you scroll: the highlight stays on its icon the whole way, with or without animations.
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => placeIndicator()).observe(tabbar);
   addEventListener('hashchange', () => requestAnimationFrame(() => placeIndicator()));
   tabbar.addEventListener('transitionend', () => placeIndicator());
   new MutationObserver(() => placeIndicator()).observe(more, { attributes: true, attributeFilter: ['aria-expanded'] });

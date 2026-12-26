@@ -2914,3 +2914,15 @@ test('Meridian brings up a school test, not “Act 2”, the volleyball finals o
   for (const title of ['Act 2 rehearsal', 'Volleyball finals', 'State finals', 'Blood test', 'Covid test', 'Driving test', 'Drug test', 'Eye exam', 'Dental exam', 'Physical exam', 'Final game', 'Sat brunch', 'Test drive', 'Screen test', 'Quiz night at church', 'Tennis final', 'Final soccer practice', 'Sound test']) assert.equal(said(title), '', title);
   for (const title of ['Chem test', 'SAT', 'ACT', 'AP Bio exam', 'History final', 'Math quiz', 'Unit 4 test', 'Spanish midterm', 'Finals', 'PSAT']) assert.match(said(title), /Study today\?/, title);
 });
+
+// The grade calculator once shared a style name with the flashcard buttons, and squeezed “Easy” under the bottom bar.
+test('no style name is laid out two different ways', () => {
+  const css = readFileSync(new URL('style-luxury.css', root), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); const layouts = new Map();
+  const walk = block => { for (let at = 0, open = block.indexOf('{'); open >= 0; open = block.indexOf('{', at)) {
+    const selector = block.slice(at, open).trim(); let end = open + 1; for (let depth = 1; end < block.length && depth; end += 1) depth += block[end] === '{' ? 1 : block[end] === '}' ? -1 : 0;
+    if (!selector.startsWith('@')) { const display = /(?:^|;)\s*display\s*:\s*([a-z-]+)/.exec(block.slice(open + 1, end - 1))?.[1]; if (display) selector.split(/,(?![^(]*\))/).map(one => one.trim()).filter(one => /^\.[a-z][\w-]*$/.test(one)).forEach(one => layouts.set(one, (layouts.get(one) || new Set()).add(display))); }
+    at = end;
+  } };
+  walk(css);
+  assert.ok(layouts.size > 200, 'the stylesheet was read'); assert.deepEqual([...layouts].filter(([, kinds]) => kinds.size > 1).map(([name, kinds]) => `${name}: ${[...kinds].join(' and ')}`), []);
+});

@@ -105,7 +105,7 @@ function renderMoment(card) {
   const parts = [h('p', { class: 'eyebrow' }, 'This evening')];
   if (reflected) parts.push(h('p', { class: 'field-note' }, '✓ Today’s reflection saved.'));
   else {
-    const input = h('input', { type: 'text', id: 'evening-reflection', maxlength: '300', placeholder: 'One good thing, or one thing to do better' });
+    const input = h('input', { type: 'text', id: 'evening-reflection', maxlength: '300', placeholder: 'One good thing' });
     const form = h('form', { class: 'row today-moment-form' }, h('label', { for: 'evening-reflection' }, 'How did today go?'), input, h('button', { class: 'ghost small' }, 'Save'));
     form.addEventListener('submit', event => {
       event.preventDefault();
@@ -119,7 +119,7 @@ function renderMoment(card) {
   }
   if (planned) parts.push(h('p', { class: 'field-note' }, `✓ Tomorrow starts with: ${plan.text}`));
   else {
-    const input = h('input', { type: 'text', id: 'tomorrow-plan', maxlength: '120', placeholder: 'e.g. Pray, then finish the essay intro' });
+    const input = h('input', { type: 'text', id: 'tomorrow-plan', maxlength: '120', placeholder: 'e.g. Finish essay' });
     const form = h('form', { class: 'row today-moment-form' }, h('label', { for: 'tomorrow-plan' }, 'First thing tomorrow'), input, h('button', { class: 'ghost small' }, 'Plan it'));
     form.addEventListener('submit', event => {
       event.preventDefault();
