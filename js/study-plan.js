@@ -3,7 +3,7 @@
 // - Blocks go in free slots, never on top of an event and never in the 90 minutes after practice or a workout.
 // - A packed day pushes the block to an earlier free day. Only study blocks move; your events never do.
 // - At most two study blocks a day, so there's always room to breathe.
-import { addDays, dateKey, fromKey } from './calendar-utils.js';
+import { addDays, dateKey, fromKey, occursOn } from './calendar-utils.js';
 
 export const WEIGHTS = {
   quiz: { label: 'Quiz', offsets: [3, 1], minutes: 25 },
@@ -82,6 +82,12 @@ export function planStudy({ exams = {}, weights = {}, busyOn = () => [], today =
   return { blocks, byDate, summary };
 }
 
+/** The sessions planned around someone's tests and their own events: what the Calendar, Study and Meridian all show. */
+export function sessionsFor(state, now = new Date()) {
+  const busyOn = key => state.calendarEvents.filter(event => occursOn(event, fromKey(key))).map(event => ({ time: event.time, type: event.type, minutes: event.minutes }));
+  return planStudy({ exams: state.studyExams || {}, weights: state.studyWeights || {}, busyOn, preferred: state.studyPrefs?.time || '16:00', today: now });
+}
+
 // ---------- Quick add: "Bio test Friday 3pm", "Practice Tue and Thu 4-6pm every week" ----------
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
@@ -92,13 +98,16 @@ const easter = year => { const a = year % 19; const b = Math.floor(year / 100); 
 const around = days => year => { const day = easter(year); return new Date(day.getFullYear(), day.getMonth(), day.getDate() + days); };
 const nth = (month, weekday, count) => year => { const first = new Date(year, month, 1); return new Date(year, month, 1 + ((weekday - first.getDay() + 7) % 7) + 7 * (count - 1)); };
 const on = (month, day) => year => new Date(year, month, day);
+/** The day a season starts (the equinox or solstice, in this place's time), good for this century. */
+const season = (start, perThousand, bend) => year => { const at = (year - 2000) / 1000; const moment = new Date((start + perThousand * at + bend * at * at - 2440587.5) * 864e5); return new Date(moment.getFullYear(), moment.getMonth(), moment.getDate()); };
 const HOLIDAYS = [
+  [/summer/, 'The first day of summer', season(2451716.56767, 365241.62603, 0.00325)], [/spring/, 'The first day of spring', season(2451623.80984, 365242.37404, 0.05169)], [/fall|autumn/, 'The first day of fall', season(2451810.21715, 365242.01767, -0.11575)], [/winter/, 'The first day of winter', season(2451900.05952, 365242.74049, -0.06223)],
   [/christmas eve/, 'Christmas Eve', on(11, 24)], [/christmas|xmas/, 'Christmas', on(11, 25)], [/new year.* eve/, 'New Year’s Eve', on(11, 31)], [/new year/, 'New Year’s Day', on(0, 1)],
   [/halloween/, 'Halloween', on(9, 31)], [/valentine/, 'Valentine’s Day', on(1, 14)], [/st\.? patrick|saint patrick/, 'St. Patrick’s Day', on(2, 17)], [/(?:4th|fourth) of july|independence day/, 'the Fourth of July', on(6, 4)],
   [/ash wednesday/, 'Ash Wednesday', around(-46)], [/palm sunday/, 'Palm Sunday', around(-7)], [/good friday/, 'Good Friday', around(-2)], [/easter/, 'Easter', around(0)],
   [/thanksgiving/, 'Thanksgiving (US)', nth(10, 4, 4)], [/mother.?s day/, 'Mother’s Day (US)', nth(4, 0, 2)], [/father.?s day/, 'Father’s Day (US)', nth(5, 0, 3)], [/labor day/, 'Labor Day (US)', nth(8, 1, 1)]
 ];
-const holidayWords = 'christmas eve|christmas|xmas|new year(?:[\'’]?s)? eve|new year(?:[\'’]?s)?(?: day)?|halloween|valentine(?:[\'’]?s)?(?: day)?|st\\.? patrick(?:[\'’]?s)?(?: day)?|(?:the )?(?:4th|fourth) of july|ash wednesday|palm sunday|good friday|easter(?: sunday)?|thanksgiving|mother(?:[\'’]?s)? day|father(?:[\'’]?s)? day|labor day';
+const holidayWords = '(?:first day of )?(?:summer|spring|fall|autumn|winter)|christmas eve|christmas|xmas|new year(?:[\'’]?s)? eve|new year(?:[\'’]?s)?(?: day)?|halloween|valentine(?:[\'’]?s)?(?: day)?|st\\.? patrick(?:[\'’]?s)?(?: day)?|(?:the )?(?:4th|fourth) of july|ash wednesday|palm sunday|good friday|easter(?: sunday)?|thanksgiving|mother(?:[\'’]?s)? day|father(?:[\'’]?s)? day|labor day';
 /** { name, date } of the next Christmas, Easter, Thanksgiving…, when that's what `text` is, or null. */
 export function holiday(text, now = new Date()) {
   const said = String(text || '').toLowerCase().trim();
@@ -110,7 +119,7 @@ export function holiday(text, now = new Date()) {
 }
 const dayPattern = '(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|sday|urday|rsday)?';
 const dayName = dayPattern.replace('(sun', '(?:sun'); // the same, without keeping what matched
-const hourRange = new RegExp(`\\b(${dayName}|today|tomorrow|tonight|work|shift|practice|class|school|camp|rehearsal|open|party|game)\\s+(?:is\\s+(?:from\\s+)?)?(\\d{1,2})(?::(\\d{2}))?\\s*(?:-|–|to|until|till)\\s*(\\d{1,2})(?::(\\d{2}))?(?=\\s*(?:$|[,.!]|on\\b|today\\b|tomorrow\\b|tonight\\b|every\\b|${dayName}\\b))`, 'i');
+const hourRange = new RegExp(`\\b(${dayName}s?|today|tomorrow|tonight|work|shift|practice|class|school|camp|rehearsal|open|party|game)\\s+(?:is\\s+(?:from\\s+)?)?(\\d{1,2})(?::(\\d{2}))?\\s*(?:-|–|to|until|till)\\s*(\\d{1,2})(?::(\\d{2}))?(?=\\s*(?:$|[,.!]|on\\b|today\\b|tomorrow\\b|tonight\\b|every\\b|until\\b|till?\\b|through\\b|starting\\b|with\\b|for\\b|this\\b|next\\b|${dayName}\\b))`, 'i');
 const monthName = monthPattern.replace(/\((?!\?)/g, '(?:');
 const daySaid = `(?:${monthName}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}\\/\\d{1,2}|${dayName})`;
 // "June 14 to June 18", "March 13-21", "Friday through Sunday": something that lasts several days.
@@ -463,13 +472,14 @@ export function readWhen(text, now = new Date()) {
 export function parseQuickAdd(text, now = new Date()) {
   if (!String(text || '').trim()) return null;
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const when = readWhen(text, now);
+  const when = readWhen(String(text).replace(/\s+instead\s+of\s+(?:at\s+)?\d{1,2}(?::\d{2})?(?:\s*(?:am|pm))?\b/i, ''), now);
   const { time, endTime, repeat, until, interval, rest, once, nth, vague } = when;
   let { date, days } = when;
   if (repeat === 'weekly' && !days.length) days = [CODES[(date || today).getDay()]];
   date ||= today;
 
-  const title = rest.replace(/\s+(?:it'?s|on|at|from|by|for)\s*$/i, ' ').replace(/^\s*(on|at)\s+/i, ' ').replace(/\s{2,}/g, ' ').trim();
+  // "Every other Friday I have youth group": the thing you have, not you. "At 5 instead of 4": the new time only.
+  const title = rest.replace(/^\s*(?:i|we)\s+(?:(?:need|have|got)\s+to|gotta|must|should)\s+(?=\w)/i, ' ').replace(/\s+to\s+(?:my\s+)?(?:chores?|chore list|to-?\s?do list|routine)\b/i, ' ').replace(/^\s*(?:i|we)(?:'ve| have)?(?:\s+(?:have|got))?\s+(?:an?\s+|my\s+)?(?=\w)/i, had => (/(?:have|got|'ve)/i.test(had) ? ' ' : had)).replace(/\s+(?:it'?s|on|at|from|by|for)\s*$/i, ' ').replace(/^\s*(on|at)\s+/i, ' ').replace(/\s{2,}/g, ' ').trim();
   if (!title) return null;
   const lower = text.toLowerCase();
   const exam = /\b(test|exam|quiz|final|midterm|mid-term)s?\b/.test(lower);

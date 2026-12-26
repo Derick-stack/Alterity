@@ -235,14 +235,14 @@ export function liteGlass(nav = navigator) {
 
 /* ---------- What's new: a short note after an update, once ---------- */
 export const WHATS_NEW = {
-  version: '2026-12-25',
+  version: '2026-12-26',
   items: [
-    'Meridian understands plain sentences: “Chem test Friday at 8”, “I ran 3 miles in 28 minutes”, “I got a 92 on my chem test”. Say “undo” to take one back.',
-    'Leave whenever you like: a timer, workout, practice test or lesson you started is still there when you come back.',
-    'One streak to watch: full days of your Daily Three.',
-    'Reminders show on every page, and can go in your phone’s calendar.',
-    'One Journal for reflections, gratitude, prayers and workout notes.',
-    'Search finds every page and setting, typos included. Workout plans start with strength or your sport.'
+    'Nothing gets lost: two tabs or two devices keep each other’s changes, and each shows what you did on the other.',
+    'Light mode starts light, dark mode is dark all the way, and buttons, bars and hints stopped getting cut off or covered.',
+    'Flashcards: Again, Hard, Good and Easy sit in one row, right where your thumb is.',
+    'Meridian: say “yes” to confirm a card, “study chem 2 hours tomorrow” to find a free spot, or “I studied for 45 minutes” to log it.',
+    'Not safe, or worried about a friend? Tell Meridian. It answers right away with people who can help, with the AI on or off.',
+    'Signing out of a shared computer can take your Journal, chats, reminders and any timer or workout off it.'
   ]
 };
 function renderWhatsNew() {

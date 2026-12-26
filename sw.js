@@ -1,7 +1,7 @@
 // Offline support. Network first, so a fresh deploy is picked up on the next
 // load; the cache is used when the network fails or takes over 3.5s, and serves images first. Bump VERSION when the
 // file list below changes.
-const VERSION = 'lassitude-v49';
+const VERSION = 'lassitude-v50';
 const PUSHED = 'alterity-pushed'; // see notePushed
 const PRECACHE = [
   './',
@@ -35,7 +35,7 @@ const PRECACHE = [
   'js/push.js',
   'js/crisis.js',
   'js/quick-event.js',
-  'js/meridian-answers.js', 'js/meridian-logs.js', 'js/meridian-plan.js', 'js/languages.js', 'js/meridian-talk.js', 'js/meridian-lifts.js', 'js/meridian-change.js', 'js/calendar-feed.js', 'js/weather.js', 'js/chats.js', 'js/device-data.js', 'js/safety.js', 'js/fresh.js', 'js/speak.js', 'js/meridian-first.js', 'js/verses.js',
+  'js/meridian-answers.js', 'js/meridian-logs.js', 'js/meridian-plan.js', 'js/languages.js', 'js/meridian-talk.js', 'js/meridian-everyday.js', 'js/meridian-lifts.js', 'js/meridian-change.js', 'js/calendar-feed.js', 'js/weather.js', 'js/chats.js', 'js/device-data.js', 'js/safety.js', 'js/fresh.js', 'js/speak.js', 'js/meridian-first.js', 'js/verses.js',
   'js/reminders.js',
   'js/today.js',
   'js/partners.js',

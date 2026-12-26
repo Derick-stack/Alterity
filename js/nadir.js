@@ -83,6 +83,15 @@ export function quickMath(text) {
   if (!/\d/.test(expression) || !/[-+*/×÷^%x]|sqrt|\(/.test(expression) || /[a-wyz]{3,}/i.test(expression.replace(/sqrt|sin|cos|tan|log|pi/gi, ''))) return null;
   const value = evaluate(expression);
   if (value === null || !Number.isFinite(value)) return null;
+  // Two fractions: the answer as a fraction, the way homework wants it.
+  const parts = /^(\d{1,6})\s*\/\s*(\d{1,6})\s*([-+*x×÷])\s*(\d{1,6})\s*\/\s*(\d{1,6})$/i.exec(expression);
+  if (parts) {
+    const [a, b, c, d] = [parts[1], parts[2], parts[4], parts[5]].map(Number);
+    let [top, bottom] = parts[3] === '+' ? [a * d + c * b, b * d] : parts[3] === '-' ? [a * d - c * b, b * d] : parts[3] === '÷' ? [a * d, b * c] : [a * c, b * d];
+    const share = (x, y) => (y ? share(y, x % y) : Math.abs(x)); const by = share(top, bottom) || 1; [top, bottom] = [top / by, bottom / by];
+    const whole = Math.trunc(top / bottom); const left = Math.abs(top % bottom);
+    return `${expression} = ${bottom === 1 ? top : `${top}/${bottom}${whole ? ` (or ${whole} ${left}/${bottom})` : ''}, about ${Number(value.toPrecision(3))}`}`;
+  }
   const shown = Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(10)));
   return `${expression} = ${shown}`;
 }
@@ -478,7 +487,9 @@ async function aiReply(history, context, tutor = false, onText = null, signal = 
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return null;
-    const messages = history.filter(item => item.role === 'user' || item.role === 'assistant').slice(-SEND_TURNS).map(({ role, text: said }) => ({ role, content: said }));
+    const messages = history.filter(item => item.role === 'user' || item.role === 'assistant').slice(-SEND_TURNS).map((item, at, all) => ({ role: item.role,
+      // What someone said about not being safe stays on this device: the AI only hears that it came up, so it can be gentle.
+      content: item.safety ? 'I gave them phone numbers that can help and asked them to tell an adult they trust. (Be gentle, and point back to that if it comes up.)' : item.role === 'user' && all[at + 1]?.safety ? '(I told you something hard about not being safe.)' : item.text }));
     while (messages.length && messages[0].role !== 'user') messages.shift();
     // Tutor chats: study info and the best-matching note passages (found on this device) go along.
     const asked = messages.filter(item => item.role === 'user').slice(-2).map(item => item.content).join('\n');
@@ -777,7 +788,7 @@ export function mountNadir(root) {
     if (mayNeedHelp(text)) { add('assistant', CRISIS_TEXT, CRISIS_ACTIONS); setBusy(false); return; }
     // Hurt, threatened, in an emergency, or with nowhere to go: the same calm answer with real help (js/safety.js).
     const help = safetyReply(text);
-    if (help) { add('assistant', help.text, help.actions, { care: true }); setBusy(false); return; }
+    if (help) { add('assistant', help.text, help.actions, { care: true, safety: true }); setBusy(false); return; }
     const plain = toEnglish(text);
     if (lastEvent) lastEvent.age = (lastEvent.age ?? -1) + 1; // how many messages ago it was
     // "Yes" right after a card presses its button, so nobody thinks something was saved when it wasn't.

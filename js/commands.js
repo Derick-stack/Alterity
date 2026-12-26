@@ -78,7 +78,7 @@ export function nextDay(event, now = new Date()) {
 const whenOf = (event, now) => { const often = howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval, event.recurrence?.nth); return often ? `${often}${event.time ? ` at ${clock(event.time)}` : ''}` : `on ${nice(event.date, event.time)}`; };
 /** "on Friday, Mar 12 at 8:00 AM", "every Tuesday at 5:00 PM, starting…, until…", "every day from Monday, Jun 14 to Friday, Jun 18" */
 /** " for 1 hour 30 minutes", when a length was given. */
-const longFor = ({ minutes, time }) => { const h = Math.floor(minutes / 60); const m = minutes % 60; return time && minutes > 0 ? ` for ${[h && `${h} hour${h === 1 ? '' : 's'}`, m && `${m} minute${m === 1 ? '' : 's'}`].filter(Boolean).join(' ')}` : ''; };
+export const longFor = ({ minutes, time }) => { const h = Math.floor(minutes / 60); const m = minutes % 60; return time && minutes > 0 ? ` for ${[h && `${h} hour${h === 1 ? '' : 's'}`, m && `${m} minute${m === 1 ? '' : 's'}`].filter(Boolean).join(' ')}` : ''; };
 function whenAll({ repeat, days, date, time, until, interval, nth, minutes = 0 }) {
   const long = longFor({ minutes, time });
   const often = howOften(repeat, days, date, interval, nth); const at = time ? ` at ${clock(time)}${long}` : '';
@@ -501,7 +501,9 @@ export function parseCommand(input, now = new Date()) {
 
   // Add a goal.
   const goal = /^(?:please\s+)?(?:add|put|set|make)\s+(.+?)\s+(?:to|as|on)\s+(?:my\s+)?(?:goals?|goal list|projects?)\b(.*)$/i.exec(text)
-    || /^(?:new goal|add (?:a )?goal|goal|add to (?:my )?goals?)\s*[:\-–]?\s+(.+?)(\s+by\s+.+)?$/i.exec(text);
+    || /^(?:new goal|add (?:a )?goal|goal|add to (?:my )?goals?)\s*[:\-–]?\s+(.+?)(\s+by\s+.+)?$/i.exec(text)
+    // "Set a goal to run a 5k by April", "my goal is to read more", "make it my goal to sleep earlier"
+    || /^(?:please\s+)?(?:i\s+(?:want\s+to\s+|wanna\s+)?)?(?:(?:set|make|create|add|have|start)\s+(?:it\s+)?(?:a|my|myself a)\s+(?:new\s+)?|my\s+(?:new\s+)?|a\s+)goal\s+(?:is\s+|for myself\s+)?(?:to|of)\s+(.+?)(\s+by\s+.+)?[.!]?$/i.exec(text);
   if (goal) {
     const title = capital(tidy(goal[1]));
     // "…to my goals for next month", "…by March": next month is until it ends.
@@ -627,7 +629,9 @@ export function parseCommand(input, now = new Date()) {
   }
 
   // Any event with a day: "schedule chem for friday", "put dentist on the 12th at 3pm", "add youth group to my calendar tuesday 7pm".
-  const event = /^(?:please\s+)?(?:schedule|plan|put|add|block(?:\s+out)?|set)\s+(.+)$/i.exec(text);
+  // "Block 2 hours for studying tomorrow" has no time yet: js/meridian-plan.js finds one.
+  const event = /^(?:please\s+)?(?:block|schedule)\b(?:\s+(?:off|out))?\s+(?:(?:\d{1,3}(?:\.\d)?|an?|half an?|one|two|three)\s*(?:h|hrs?|hours?|min(?:ute)?s?))\s+(?:for|to|of)\b(?!.*\b(?:at\s+\d|\d\s*(?:am|pm)|noon))/i.test(text) ? null
+    : /^(?:please\s+)?(?:schedule|plan|put|add|block(?:\s+out)?|set)\s+(.+)$/i.exec(text);
   const both = event ? severalEvents(event[1].replace(/\s+(?:to|on|in)\s+(?:my\s+)?calendar\b/i, ''), now, { ring }) : null;
   if (both) return both;
   // No day yet: ask for it, rather than guessing today.
@@ -639,7 +643,7 @@ export function parseCommand(input, now = new Date()) {
   }
   // "Plan my day tomorrow" is asking for help planning: leave it to Meridian.
   if (event && !WHOLE_DAY.test(event[1]) && (parseDay(event[1], now) || /\b(?:to|on|in)\s+(?:my\s+)?calendar\b/i.test(event[1]))) {
-    const raw = event[1].replace(/\b(?:to|on|in)\s+(?:my\s+)?calendar\b\s*[:\-–]?/i, ' ');
+    const raw = event[1].replace(/\b(?:to|on|in)\s+(?:my\s+)?calendar\b\s*[:\-–]?/i, ' ').replace(/\s+to\s+(?:my\s+)?(?:chores?|chore list|routine)\b/i, ' ');
     const read = parseQuickAdd(raw, now);
     let title = capital(stripWhen(raw));
     if (!read || !title) return null;

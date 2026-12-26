@@ -255,6 +255,22 @@ const events = page => page.evaluate(() => JSON.parse(localStorage.getItem('lass
     await ctx.close();
   }
 
+  // Signed in with the AI on: what someone says about not being safe is answered here, and its words never go to the AI, not even later.
+  {
+    const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
+    const me = { id: '00000000-0000-4000-8000-000000000001', email: 'me@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: { provider: 'email' } };
+    await ctx.addInitScript(user => { if (!location.host || localStorage.getItem('lassitude')) return; localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, accountSync: { migratedUserId: user.id } })); localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user })); }, me);
+    await ctx.route('**/auth/v1/user**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(me) })); await ctx.route('**/rest/v1/**', route => route.fulfill({ status: 201, contentType: 'application/json', body: '[]' }));
+    const sent = []; await ctx.route('**/functions/v1/nadir-coach', route => { sent.push(route.request().postData() || ''); return route.fulfill({ status: 200, contentType: 'text/plain; charset=utf-8', body: 'Mitosis makes two matching cells.' }); });
+    const page = await ctx.newPage(); await page.goto(BASE + 'index.html#nadir', { waitUntil: 'networkidle' }); await page.waitForSelector('[data-nadir-mode][data-mode="ai"]');
+    const ask = async text => { const count = await page.locator('.nadir-bot').count(); await page.fill('#chatInput', text); await page.click('[data-nadir-form] button[type="submit"]'); await page.waitForFunction(before => document.querySelectorAll('.nadir-bot').length > before && document.querySelector('[data-nadir-form] button[type="submit"]').textContent === 'Send', count); await page.waitForTimeout(250); };
+    await ask('my stepdad hits me when he drinks');
+    ok(sent.length === 0 && /Childhelp/.test(await page.locator('.nadir-bot').last().innerText()), 'with the AI on, it’s still answered on the device', `${sent.length} sent`);
+    await ask('explain the difference between mitosis and meiosis');
+    ok(sent.length === 1 && !/stepdad|drinks|Childhelp/.test(sent[0]) && /hard about not being safe/.test(sent[0]) && /mitosis/.test(sent[0]), 'and the next question to the AI leaves those words out', (sent[0] || 'nothing sent').slice(0, 300));
+    await ctx.close();
+  }
+
   ok(!errors.length, 'no errors on any page', errors.join(' | '));
   await browser.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASS');

@@ -78,12 +78,12 @@ export async function syncOnSignIn(user, confirmDialog, toast) {
     const merged = withAccountSettings(mine, existing.data);
     const result = await uploadState(client, user.id, merged, false);
     if (!result.ok) { toast(`Could not sync guest data: ${result.message}`); setStatus('error', result.message); return result; }
-    markSent(user.id, mine, merged);
+    markSent(user.id, mine, merged, true);
   } else if (sync.migratedUserId !== user.id) {
     // A fresh device: nothing here is worth sending yet, so only what's added from now on counts as new. (Saved once
     // first, so the starter habits read the same as they will later and aren't taken for changes.)
     update(() => {});
-    markSent(user.id, getState(), null);
+    markSent(user.id, getState(), null, true);
   }
   const start = getState();
   const result = await exchange(client, user.id);
@@ -102,10 +102,10 @@ function sameRows(a, b) {
   });
 }
 
-/** Remembers what the account has from this device: `snapshot` is the state that was sent. */
-function markSent(userId, snapshot, sent = snapshot) {
+/** Remembers what the account has from this device: `snapshot` is the state that was sent. `halfway`: the account's own copy is still to come, so this isn't "last synced" yet. */
+function markSent(userId, snapshot, sent = snapshot, halfway = false) {
   lastSyncSignature = syncSignature(snapshot);
-  update(state => { state.accountSync = { ...state.accountSync, migratedUserId: userId, lastSyncedAt: new Date().toISOString(), snapshotHash: lastSyncSignature, syncedKeys: sent ? rowKeys(userId, sent) : {} }; });
+  update(state => { state.accountSync = { ...state.accountSync, migratedUserId: userId, ...(halfway ? {} : { lastSyncedAt: new Date().toISOString() }), snapshotHash: lastSyncSignature, syncedKeys: sent ? rowKeys(userId, sent) : {} }; });
 }
 
 /**
@@ -121,13 +121,14 @@ async function exchange(client, userId) {
     if (known.migratedUserId === userId && known.snapshotHash !== syncSignature(snapshot)) {
       const sent = await uploadState(client, userId, snapshot, true);
       if (!sent.ok) return { ...sent, sending: true };
-      markSent(userId, snapshot);
+      markSent(userId, snapshot, snapshot, true);
       if (syncSignature(getState()) !== lastSyncSignature) continue;
     }
     const before = syncSignature(getState());
     const downloaded = await downloadState(client);
     if (!downloaded.ok) return downloaded;
-    if (!downloaded.data) return { ok: true };
+    // Nothing in the account yet: that's as synced as it gets.
+    if (!downloaded.data) { update(state => { state.accountSync = { ...state.accountSync, lastSyncedAt: new Date().toISOString() }; }); return { ok: true }; }
     if (syncSignature(getState()) !== before) continue;
     mergeCloudState(downloaded.data, userId);
     lastSyncSignature = syncSignature(getState());

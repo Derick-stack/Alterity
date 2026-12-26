@@ -15,12 +15,13 @@ import { clearFocusRun, focusUnderway, readFocusRun, saveFocusRun } from './in-p
 import { LOG_READERS, reading } from './meridian-logs.js';
 import { PLACES } from './places.js';
 import { freeTime } from './meridian-plan.js';
+import { EVERYDAY_READERS } from './meridian-everyday.js';
 import { TALK_READERS } from './meridian-talk.js';
 import { setsProposal } from './meridian-lifts.js';
 import { CHANGE_READERS } from './meridian-change.js';
 import { clearHabitLog, getDayKey, getState, logHabit, update, updateCalendarEvent } from './store.js';
 import { dueCount } from './study.js';
-import { holiday, parseQuickAdd, planStudy, readWhen } from './study-plan.js';
+import { holiday, parseQuickAdd, readWhen, sessionsFor } from './study-plan.js';
 import { letter, neededOnNextTest, weightedGrade } from './study-tools.js';
 
 const show = (text, links = []) => ({ kind: 'show', text, links });
@@ -43,10 +44,14 @@ function closest(items, said, title = item => item.title) {
 
 // ---------- Your calendar ----------
 /** What's on one day: events (repeating ones too), a test with no event of its own, and the workout planned for it. */
-function dayPlan(state, date) {
+function dayPlan(state, date, now = new Date(), part = null) {
   const key = dateKey(date);
-  const events = state.calendarEvents.filter(event => occursOn(event, date)).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
-  const lines = events.map(event => `${event.time ? `${clock(event.time)} ` : ''}${event.title}${event.time ? '' : ' (all day)'}`);
+  const events = state.calendarEvents.filter(event => occursOn(event, date));
+  // Study sessions are planned around your tests, and the Calendar shows them too.
+  const sessions = (sessionsFor(state, now).byDate[key] || []).map(block => ({ time: block.time, title: `${block.kind}: ${block.name}` }));
+  // Asked about the evening, only what's on in the evening counts (and anything all day).
+  const inPart = event => !part || !event.time || (event.time >= part[0] && event.time < part[1]);
+  const lines = [...events, ...sessions].filter(inPart).sort((a, b) => (a.time || '').localeCompare(b.time || '')).map(event => `${event.time ? `${clock(event.time)} ` : ''}${event.title}${event.time ? '' : ' (all day)'}`);
   Object.entries(state.studyExams).filter(([name, day]) => day === key && !events.some(event => event.title.toLowerCase().includes(name.toLowerCase()))).forEach(([name]) => lines.push(/\b(test|quiz|exam|final|midterm)\b/i.test(name) ? name : `${name} test`));
   const workouts = routinesForDate(state.workoutRoutines, date).map(routine => `Workout: ${routine.title}`);
   return { events: lines, workouts };
@@ -63,8 +68,10 @@ function agenda(said, now, state) {
   const week = /\bweek(?:end)?\b/i.test(said);
   if ((asked && !week) || /\btoday|tonight\b/i.test(said)) {
     const date = asked || today;
-    const { events, workouts } = dayPlan(state, date);
-    const on = name(date);
+    const part = /\b(?:tonight|night|evening)\b/i.test(said) ? ['17:00', '24:00', 'in the evening'] : /\bmorning\b/i.test(said) ? ['00:00', '12:00', 'in the morning'] : /\bafternoon\b/i.test(said) ? ['12:00', '18:00', 'in the afternoon'] : null;
+    const { events, workouts: planned } = dayPlan(state, date, now, part);
+    const workouts = part ? [] : planned;
+    const on = `${name(date)}${part ? ` ${part[2]}` : ''}`;
     if (!events.length) return show(`${free ? `You’re free ${on}` : `Nothing on your calendar ${on}`}${workouts.length ? `, apart from your workout (${workouts.map(line => line.replace('Workout: ', '')).join(', ')})` : ''}.`, CALENDAR);
     return show(`${free && !/^(?:so )?when\b/i.test(said) ? 'Not completely. ' : ''}${on.charAt(0).toUpperCase()}${on.slice(1)}:\n${[...events, ...workouts].map(line => `• ${line}`).join('\n')}${free ? '\nThe rest of the day is free.' : ''}`, CALENDAR);
   }
@@ -75,7 +82,7 @@ function agenda(said, now, state) {
   const weekend = /weekend/i.test(said); const nextWeekend = /\bnext weekend\b/i.test(said); const sunday = today.getDay() === 0;
   const from = weekAfter ? addDays(startOfWeek(today), 14) : nextWeek ? addDays(startOfWeek(today), 7) : weekend ? addDays(today, sunday ? (nextWeekend ? 6 : 0) : 6 - today.getDay() + (nextWeekend ? 7 : 0)) : today;
   const span = weekend ? (sunday && !nextWeekend ? 1 : 2) : 7;
-  const days = Array.from({ length: span }, (_, ahead) => addDays(from, ahead)).map(date => ({ date, lines: dayPlan(state, date).events })).filter(day => day.lines.length);
+  const days = Array.from({ length: span }, (_, ahead) => addDays(from, ahead)).map(date => ({ date, lines: dayPlan(state, date, now).events })).filter(day => day.lines.length);
   if (days.length) return show(`${weekAfter ? 'The week after next:\n' : nextWeek ? 'Next week:\n' : week ? '' : 'Coming up:\n'}${days.flatMap(({ date, lines }) => lines.map(line => `• ${date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: ${line}`)).join('\n')}`, CALENDAR);
   const later = state.calendarEvents.map(event => ({ ...event, date: nextDay(event, now) })).filter(event => event.date > dateKey(addDays(from, span - 1))).sort((a, b) => a.date.localeCompare(b.date))[0];
   return show(`Nothing on your calendar ${weekend ? `${nextWeekend ? 'next' : 'this'} weekend` : `${weekAfter ? 'the week after next' : nextWeek ? 'next week' : 'in the next 7 days'}`}.${later ? ` Next up: ${later.title}, ${nice(later.date, later.time)}.` : ' Try “Chem test Friday at 8”.'}`, CALENDAR);
@@ -112,8 +119,9 @@ function daysUntil(said, now, state, { ai }) {
   const exam = Object.entries(state.studyExams).filter(([, day]) => day >= dateKey(now)).find(([name]) => wanted.toLowerCase().includes(name.toLowerCase()));
   if (exam) return show(`Your ${exam[0]} test is ${inWeeks(exam[1])}: ${nice(exam[1])}.`, CALENDAR);
   const special = holiday(wanted, now);
-  if (special) return show(`${special.name.replace(/^the /, 'The ')} is ${inWeeks(dateKey(special.date))}: ${nice(dateKey(special.date))}.`);
-  const when = readWhen(/^\w+$/.test(wanted) ? wanted : `on ${wanted}`, now);
+  if (special) return show(`${special.name.replace(/^the /, 'The ')} is ${inWeeks(dateKey(special.date))}: ${nice(dateKey(special.date))}.${/^summer$/i.test(wanted.trim()) ? ' Counting to the last day of school? Add it, like “Last day of school June 4”, and ask me again.' : ''}`);
+  // "March": the first of the month.
+  const when = readWhen(/^(?:january|february|march|april|may|june|july|august|september|october|november|december)$/i.test(wanted.trim()) ? `${wanted.trim()} 1` : /^\w+$/.test(wanted) ? wanted : `on ${wanted}`, now);
   if (when.date && !/[a-z]{3}/i.test(when.rest.replace(/\bon\b/i, ''))) return show(`${nice(dateKey(when.date))} is ${inWeeks(dateKey(when.date))}.`);
   if (ai || wanted.split(' ').length > 5) return null;
   return show(`I don’t see “${wanted}” on your calendar. Add it with its date, like “${wanted.charAt(0).toUpperCase()}${wanted.slice(1)} June 4”, and I can count the days.`, CALENDAR);
@@ -201,13 +209,13 @@ function whenIs(said, now, state) {
 }
 
 // ---------- Said plainly: "Chem test Friday at 8" ----------
-const HAPPENS = /\b(?:test|quiz|exam|final|midterm|practice|rehearsal|game|match|meet|meeting|tournament|appointment|appt|dentist|doctor|orthodontist|class|lesson|church|youth group|service|party|birthday|bday|wedding|recital|concert|show|trip|flight|interview|shift|work|due|deadline|project|essay|homework|presentation|lab|date|dinner|lunch|breakfast|sleepover|camp|haircut|checkup|tryouts?|competition|conference|club|study|gym|rent|bill|movie|sleep ?over|hangout|bible study|small group|mass|prom|dance|field trip|graduation|break|vacation|holiday|half day|day off|no school|early release|early dismissal|finals|tournament|festival|retreat|scrimmage|tutoring|therapy|physical|audition|trash|recycling|laundry|plants|allowance|payday|picture day|spirit (?:day|week)|senior night|opening (?:day|night)|moving day|open house|potluck|fundraiser|report cards?|(?:first|last) day)\b/i;
+const HAPPENS = /\b(?:funeral|memorial|visitation|graduation|reunion|test|quiz|exam|final|midterm|practice|rehearsal|game|match|meet|meeting|tournament|appointment|appt|dentist|doctor|orthodontist|class|lesson|church|youth group|service|party|birthday|bday|wedding|recital|concert|show|trip|flight|interview|shift|work|due|deadline|project|essay|homework|presentation|lab|date|dinner|lunch|breakfast|sleepover|camp|haircut|checkup|tryouts?|competition|conference|club|study|gym|rent|bill|movie|sleep ?over|hangout|bible study|small group|mass|prom|dance|field trip|graduation|break|vacation|holiday|half day|day off|no school|early release|early dismissal|finals|tournament|festival|retreat|scrimmage|tutoring|therapy|physical|audition|trash|recycling|laundry|plants|allowance|payday|picture day|spirit (?:day|week)|senior night|opening (?:day|night)|moving day|open house|potluck|fundraiser|report cards?|(?:first|last) day)\b/i;
 const TO_DO = /^(?:turn in|hand in|pay(?! attention)|sign up|submit|return|bring|buy|finish|print|pack|pick up|drop off|memorize|read|clean|wash|fill out|apply|register|order|mail|renew|feed|mow|vacuum|take out)\b/i;
 // Words of someone talking, not scheduling.
 const TALKING = /\b(?:yesterday|last (?:week|weekend|night|month|year|time|summer|winter|spring|fall|semester|quarter|(?:sun|mon|tues|wednes|thurs|fri|satur)day)(?! (?:of|in)\b)|was|were|went|did|didn'?t|don'?t|can'?t|won'?t|not|feel|feeling|felt|sad|mad|angry|stress\w*|worr\w*|nervous|scared|afraid|anxious|excited|hate|love|like|hope|wish|think|because|but|if|should|would|could|help|hurt|tired|bad|awful|failed?|sick|died|miss(?:ed)?|friend|about|i'?m|freak\w*|panick\w*|cry\w*|dread\w*|surgery|funeral|hospital|moving out)\b/i;
 const REMIND_TOO = /[,\s]+(?:and|&|then|also)\s+(?:also\s+)?remind me(?:\s+(?:about it|of it|too|then|when it starts))?[.!]?$/i;
 function plainEvent(said, now) {
-  if (/\?$/.test(said) || said.length > 120 || said.split(/\s+/).length > 14 || TALKING.test(said)) return null;
+  if (/\?$/.test(said) || said.length > 120 || said.split(/\s+/).length > 14 || TALKING.test(said.replace(/\bfuneral\b(?=.*(?:\bat\s+\d|\d\s*(?:am|pm)\b|\bnoon\b))/i, '')) || /^(?:who|whos|wheres|whens|hows|whys)\b/i.test(said)) return null;
   const ring = REMIND_TOO.test(said);
   const have = /^(?:(?:i|we)(?:'ve| have)?(?: got)?|i've got|there(?:'s| is)|got(?=\s+(?:an?|my)\s))\s+/i;
   let text = said.replace(REMIND_TOO, '').replace(/^i\s+(?=work\b)/i, '');
@@ -239,7 +247,9 @@ function plainEvent(said, now) {
   // With no day named ("gym at 6") or after "I have…", it has to be the kind of thing people schedule.
   if ((!when.date && when.repeat === 'none') || mine ? !thing || title.split(' ').length > 5 : !read.time && !thing) return null;
   // "Friday", said on a Friday, is next week's (the Calendar's box keeps today, where you can see it).
-  return eventProposal({ ...read, title, ...(read.repeat === 'none' ? { date: parseDay(text, now) || read.date } : {}) }, { ring });
+  const card = eventProposal({ ...read, title, ...(read.repeat === 'none' ? { date: parseDay(text, now) || read.date } : {}) }, { ring });
+  if (card && /\b(?:funeral|memorial|visitation)\b/i.test(title)) card.summary = `I’m so sorry. ${card.summary}`;
+  return card;
 }
 
 // ---------- Changing what's there ----------
@@ -397,13 +407,16 @@ function cardio(said, now, state) {
   const verb = /^(?=(?:ran|jogged|walked|biked|cycled|swam|rowed|hiked)\b)(ran|jogged|walked|biked|cycled|swam|rowed|hiked)\b/i.exec(said) || /^(?:please\s+)?(?:log|record|add|i(?:'ve| have)?(?: just)?|just|went for|did)\b.*?\b(run|ran|jog|jogged|walk|walked|bike|biked|cycle|cycled|swim|swam|row|rowed|hike|hiked)\b/i.exec(said);
   if (!verb || /\?$|\b(?:want|goal|habit|every|tomorrow|calendar|will|going to)\b/i.test(said) || said.split(/\s+/).length > 14) return null;
   const type = CARDIO[verb[1].toLowerCase()];
-  const time = /(\d+(?:\.\d+)?)[- ]?(hours?|hrs?|h|minutes?|mins?|min|m)\b/i.exec(said.replace(/\d+(?:\.\d+)?\s*(?:meters|metres|km|k|miles?|mi)\b/gi, ''));
-  const far = /(\d+(?:\.\d+)?)[- ]?(miles?|mi|kilometers?|kilometres?|km|k|meters|metres)\b/i.exec(said.replace(/\b(half an?|an?|one|two|three)\s+(?=(?:miles?|mi|k|km|kilomet(?:er|re)s?)\b)/i, word => `${/^half/i.test(word) ? 0.5 : COUNT[word.trim().toLowerCase()]} `));
+  const stop = /\b(?:in|time(?: of)?|at)\s+(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\b(?!\s*(?:am|pm))/i.exec(said); // a finishing time: 7:30, 24:48, 1:52:10
+  const time = stop ? null : /(\d+(?:\.\d+)?)[- ]?(hours?|hrs?|h|minutes?|mins?|min|m)\b/i.exec(said.replace(/\d+(?:\.\d+)?\s*(?:meters|metres|km|k|miles?|mi)\b/gi, ''));
+  const far = /(\d+(?:\.\d+)?)[- ]?(miles?|mi|kilometers?|kilometres?|km|k|meters|metres)\b/i.exec(said.replace(/\b(?:a\s+)?half[- ]marathon\b/i, '13.1 miles').replace(/\b(?:a\s+)?marathon\b/i, '26.2 miles').replace(/\b(half an?|an?|one|two|three)\s+(?=(?:miles?|mi|k|km|kilomet(?:er|re)s?)\b)/i, word => `${/^half/i.test(word) ? 0.5 : COUNT[word.trim().toLowerCase()]} `));
   if (!time && !far && /\blaps?\b/i.test(said)) return show('Nice! How long did it take? Type “I swam for 30 minutes” and I’ll log it.', [to('Open the cardio log', 'workouts.html#cardio')]);
   if (!time && !far) return null;
+  if (stop && !far) return null;
   const metric = far && /^k/i.test(far[2]); const meters = far && /^met/i.test(far[2]);
-  if (!time) return show(`Nice! How long did it take? Type “I ${{ Run: 'ran', Walk: 'walked', Bike: 'biked', Swim: 'swam', Row: 'rowed', Hike: 'hiked' }[type]} ${far[1]} ${far[2]} in 30 minutes” and I’ll log it.`, [to('Open the cardio log', 'workouts.html#cardio')]);
-  const minutes = Math.round(Number(time[1]) * (/^h/i.test(time[2]) ? 60 : 1));
+  if (!time && !stop) return show(`Nice! How long did it take? Type “I ${{ Run: 'ran', Walk: 'walked', Bike: 'biked', Swim: 'swam', Row: 'rowed', Hike: 'hiked' }[type]} ${far[1]} ${far[2]} in 30 minutes” and I’ll log it.`, [to('Open the cardio log', 'workouts.html#cardio')]);
+  const minutes = stop ? Math.round((Number(stop[1] || 0) * 60 + Number(stop[2]) + Number(stop[3]) / 60) * 100) / 100 : Math.round(Number(time[1]) * (/^h/i.test(time[2]) ? 60 : 1));
+  const lasted = stop ? stop[0].replace(/^\D+/, '') : `${minutes} minutes`;
   if (!(minutes > 0) || minutes > 1440) return null;
   const distanceKm = far ? Math.round(Number(far[1]) * (meters ? 0.001 : metric ? 1 : 1.609344) * 1000) / 1000 : 0;
   const entry = { type, distanceKm, minutes, date: getDayKey(now) };
@@ -411,11 +424,11 @@ function cardio(said, now, state) {
   const pace = distanceKm ? describeDistance(entry, state.workoutPrefs.unit === 'lb' ? 'mi' : 'km').pace : '';
   return {
     kind: 'cardio', confirm: 'Log it', href: 'workouts.html#cardio',
-    summary: `Log today’s ${type.toLowerCase()}: ${[distance, `${minutes} minutes`, pace].filter(Boolean).join(', ')}. It counts as your workout.`,
+    summary: `Log today’s ${type.toLowerCase()}: ${[distance, lasted, pace].filter(Boolean).join(', ')}. It counts as your workout.`,
     apply() {
       const id = `cardio-${crypto.randomUUID()}`; const log = `workout-${Date.now()}`;
-      update(draft => { draft.cardioLogs = [{ id, ...entry }, ...draft.cardioLogs].slice(0, 500); draft.workoutLogs.unshift({ id: log, title: `${type}${distance ? ` ${distance}` : ''}`, minutes, date: entry.date }); draft.firstWeek.workoutLogged = true; });
-      return { text: `${type} logged: ${plural(minutes, 'minute')}.`, undo: () => update(draft => { draft.cardioLogs = draft.cardioLogs.filter(item => item.id !== id); draft.workoutLogs = draft.workoutLogs.filter(item => item.id !== log); }) };
+      update(draft => { draft.cardioLogs = [{ id, ...entry }, ...draft.cardioLogs].slice(0, 500); draft.workoutLogs.unshift({ id: log, title: `${type}${distance ? ` ${distance}` : ''}`, minutes: Math.max(1, Math.round(minutes)), date: entry.date }); draft.firstWeek.workoutLogged = true; });
+      return { text: `${type} logged: ${stop ? lasted : plural(minutes, 'minute')}.`, undo: () => update(draft => { draft.cardioLogs = draft.cardioLogs.filter(item => item.id !== id); draft.workoutLogs = draft.workoutLogs.filter(item => item.id !== log); }) };
     }
   };
 }
@@ -433,7 +446,7 @@ function lastLift(said, now, state) {
     const exercise = session.exercises.find(item => item.sets.length && stems(item.name).some(word => wanted.includes(word)));
     if (exercise) return show(`${exercise.name}, ${dayText(session.date)}: ${exercise.sets.map(formatSet).join(', ')}.`, [to('Training history', 'workouts.html#history')]);
   }
-  return null;
+  return /\b(?:bench|squat|deadlift|press|curl|row|lift)\w*\b.*\blast\b/i.test(said) ? show('I don’t see that one in your workouts yet. Tell me your sets, like “I did 3 sets of 8 on bench at 135”, and I’ll remember.', [to('Open Workouts', 'workouts.html#plan')]) : null;
 }
 function focusTimer(said, now) {
   if (/^(?:please\s+)?(?:stop|end|cancel|turn off|quit)\s+(?:my |the )?(?:focus |study )?(?:timer|pomodoro|session|focus)[.!]?$/i.test(said)) {
@@ -444,7 +457,7 @@ function focusTimer(said, now) {
   const match = /^(?:please\s+)?(?:start|set|run)\s+(?:a |the )?timer\s+(?:for\s+)?()(\d{1,3})\s*(?:m|min(?:ute)?s?)?[.!]?$/i.exec(said)
     || /^(?:please\s+)?(?:start|begin|set|run)\s+(?:a |an |my |the )?(?:(\d{1,3})[- ]?(?:min(?:ute)?s?)?\s+)?(?:focus|pomodoro|study|homework|timer)\b(?:\s+(?:timer|session|for\s+(\d{1,3})\s*min(?:ute)?s?))?[.!]?$/i.exec(said)
     || /^(?:pomodoro|focus (?:time|mode|session)|let'?s focus|time to (?:focus|study)|(?:start|begin) (?:studying|working|focusing)|study time)[.!]?$/i.exec(said)
-    || /^(\d{1,3})[- ]?min(?:ute)?s?\s+(?:of\s+)?(?:focus|timer|pomodoro|study)(?:\s+(?:timer|session))?[.!]?$|^timer for (\d{1,3})[- ]?min(?:ute)?s?[.!]?$/i.exec(said);
+    || /^(\d{1,3})[- ]?min(?:ute)?s?\s+(?:of\s+)?(?:focus|timer|pomodoro|study)(?:\s+(?:timer|session))?[.!]?$|^timer(?: for)? (\d{1,3})[- ]?(?:m|min(?:ute)?s?)?[.!]?$/i.exec(said);
   if (!match) return null;
   const minutes = Math.max(5, Math.min(120, Number(match[1] || match[2]) || getState().focusPrefs.focusMinutes));
   const running = readFocusRun();
@@ -491,8 +504,7 @@ function study(said, now, state, { ai }) {
     return show(`About ${gpa.toFixed(1)}, from the scores you’ve entered for ${listOf(graded.map(([name]) => name))}. That’s the usual 4.0 scale without extra points for honors, and schools count it differently.`, calculator);
   }
   if (/^(?:when should i study|when(?:'s| is) my next study|(?:what|which)\b.*\bshould i (?:study|work on|review)|what should i be studying)\b/i.test(said) || (!ai && /^(?:please\s+)?(?:make|create|build|give|plan)\b.*\bstudy (?:plan|schedule)\b/i.test(said))) {
-    const busyOn = key => state.calendarEvents.filter(event => occursOn(event, fromKey(key))).map(event => ({ time: event.time, type: event.type, minutes: event.minutes }));
-    const { blocks } = planStudy({ exams: state.studyExams, weights: state.studyWeights, busyOn, preferred: state.studyPrefs.time, today: now });
+    const { blocks } = sessionsFor(state, now);
     const words = stems(said);
     const named = blocks.filter(block => stems(block.name).some(word => words.some(one => word.startsWith(one) || one.startsWith(word))));
     // A test that isn't on the calendar yet: put it there, and its sessions come with it.
@@ -607,18 +619,34 @@ function findPlace(said) {
   return show(`Here it is: ${where}.`, [to(`Open ${first.label.split(':')[0]}`, first.url), ...(second && second.kind === first.kind ? [to(second.label.split(':')[0], second.url)] : [])]);
 }
 
-const READERS = [clearAll, cantDo, clockNow, freeTime, ...TALK_READERS, ...CHANGE_READERS, setsProposal, reminders, whatsDue, agenda, daysUntil, whenIs, isItOn, shift, nothingToMove, rename, remove, reading, goals, today, ...LOG_READERS, cardio, habitDone, lastLift, focusTimer, study, math, identity, findPlace];
+const READERS = [clearAll, cantDo, clockNow, freeTime, ...EVERYDAY_READERS, ...TALK_READERS, ...CHANGE_READERS, setsProposal, reminders, whatsDue, agenda, daysUntil, whenIs, isItOn, shift, nothingToMove, rename, remove, reading, goals, today, ...LOG_READERS, cardio, habitDone, lastLift, focusTimer, study, math, identity, findPlace];
 // How people start a sentence before getting to it.
 const LEAD_IN = /^(?:(?:yo|hey|hi|hello|ok|okay|so|um+|uh+|well|also|alright|bro|dude|please|pls|plz|meridian|(?:can|could|would|will) (?:you|u|ya)(?: please| pls| plz)?|go ahead and|i need you to)\b[,!.\s]*)+/i;
 /**
  * Reads a message this device can answer by itself. Returns what parseCommand does: { kind: 'show', text, links }, or a
  * change to confirm, or null for everything else. `ai`: the AI will answer if this doesn't, so leave teaching to it.
  */
+/** A few ways of saying things, put the way the readers below know them. */
+function sayAnotherWay(said, state, now) {
+  // "Whos playing", "whens my mom's birthday"
+  let text = said.replace(/^(who|when|where|how|why)s\b/i, "$1's");
+  // "Practice got cancelled tomorrow": take it off, don't add "Practice cancelled".
+  const off = /^(?:my |our |the |today'?s )?([\w' ]+?)\s+(?:(?:is|was|gets?|got|has been|just got|been)\s+)?cancell?ed(?:\s+(?:for\s+)?(.+?))?[.!]?$/i.exec(text);
+  if (off && !/^(?:i|we|they|he|she|you)\b|\b(?:not|isn't|wasn't)\b/i.test(off[1])) return `cancel ${off[1]}${off[2] ? ` ${off[2]}` : ''}`;
+  // "I did 20 minutes of yoga"
+  text = text.replace(/^(?:i\s+)?(?:just\s+)?(?:did|had|got in)\s+(?:about\s+)?(\d{1,3}|an?|half an?)[- ]?(min(?:ute)?s?|hours?|hrs?)\s+(?:of\s+)?(yoga|pilates|stretching|dance|basketball|soccer|football|volleyball|tennis|baseball|softball|hockey|lacrosse|pickleball)[.!]?$/i, 'log $1 $2 of $3');
+  // "My game is at 3, not 2": a new time for something that's already there, or else just the time.
+  const time = '\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)?';
+  text = text.replace(new RegExp(`\\b(at\\s+${time})\\s*,?\\s+not\\s+(?:at\\s+)?${time}\\b`, 'i'), '$1 instead');
+  const changed = new RegExp(`^(?:my |our |the )?(.+?)\\s+(?:is|starts)\\s+(?:now\\s+)?(?:at\\s+)(${time})\\s+(?:now|instead)(?:\\s+of\\s+(?:at\\s+)?${time})?(?:\\s+(today|tonight|tomorrow|on \\w+day|\\w+day))?[.!]?$`, 'i').exec(text);
+  if (changed) return findEvent(changed[1], state, now) ? `move ${changed[1]} to ${changed[2].trim()}` : `${changed[1]} at ${changed[2].trim()}${changed[3] ? ` ${changed[3]}` : ''}`;
+  return text;
+}
 export function understand(input, now = new Date(), { ai = false, talking = false, state = getState() } = {}) {
   const said = String(input).trim().replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\s+/g, ' ');
   if (said.length < 3 || said.length > 160 || mayNeedHelp(said) || safetyReply(said)) return null;
   const read = text => { for (const reader of READERS) { const answer = reader(text, now, state, { ai, talking }); if (answer) return answer; } return null; };
-  const plain = said.replace(LEAD_IN, '');
+  const plain = sayAnotherWay(said.replace(LEAD_IN, ''), state, now);
   const fixed = fixTypos(plain);
   if (plain.length < 3) return null;
   for (const words of new Set([said, plain, fixed])) { const answer = (words === said ? null : parseCommand(words, now)) || read(words); if (answer) return answer; }

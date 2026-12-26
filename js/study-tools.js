@@ -2,8 +2,8 @@
 //   Today's plan (from test dates) · units and cheat sheets · weak topics ·
 //   grade calculator · speaking practice · shared quizzes.
 import { supabaseConfigured } from './config.js';
-import { fromKey, occursOn } from './calendar-utils.js';
-import { planStudy } from './study-plan.js';
+import { fromKey } from './calendar-utils.js';
+import { sessionsFor } from './study-plan.js';
 import { getDayKey, getState, update } from './store.js';
 import { confirmDialog, h, toast } from './ui.js';
 import { copyWithFeedback } from './interactions.js';
@@ -26,8 +26,7 @@ export function studiedThisWeek(days = getState().studyDays, today = new Date())
 // ---------- Today's plan ----------
 /** What to study today: planned blocks from test dates, due flashcards and missed questions due. */
 export function todayPlan(state = getState(), { dueCards = 0, now = new Date() } = {}) {
-  const busyOn = key => state.calendarEvents.filter(event => occursOn(event, fromKey(key))).map(event => ({ time: event.time, type: event.type, minutes: event.minutes }));
-  const { byDate, summary } = planStudy({ exams: state.studyExams, weights: state.studyWeights, busyOn, preferred: state.studyPrefs.time, today: now });
+  const { byDate, summary } = sessionsFor(state, now);
   const blocks = (byDate[getDayKey(now)] || []).sort((a, b) => a.time.localeCompare(b.time));
   const missedDue = state.studyMissed.filter(item => isDueNow(item, now.getTime())).length;
   const nextTest = summary[0] || null;
