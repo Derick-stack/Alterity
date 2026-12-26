@@ -9,7 +9,10 @@
 [data-mode=light]{--bg1:#f7f4ed;--bg2:#e7e1d3;--card:rgba(255,255,255,.85);--line:#d6cfbe;--text:#1d2230;--muted:#4d5468;--gold:#8a6417;--gold2:#6e4f10;--ink:#fff;--glow:rgba(138,100,23,.12);--shadow:0 14px 34px rgba(60,50,20,.14)}
 *{box-sizing:border-box;margin:0}
 html{scroll-behavior:smooth}
-body{min-height:100vh;color:var(--text);font:clamp(1rem,.96rem + .2vw,1.0625rem)/1.65 var(--font-text);background:radial-gradient(900px 500px at 85% -10%,var(--glow),transparent 60%),radial-gradient(700px 400px at -10% 30%,var(--glow),transparent 60%),linear-gradient(160deg,var(--bg1),var(--bg2)) fixed}
+/* Tells the browser which it is, so its own date pickers, round buttons and scroll bars match. */
+:root{color-scheme:dark}:root[data-mode=light]{color-scheme:light}
+input[type=radio]{accent-color:var(--gold)}
+body{min-height:100vh;color:var(--text);font:clamp(1rem,.96rem + .2vw,1.0625rem)/1.65 var(--font-text);background:radial-gradient(900px 500px at 85% -10%,var(--glow),transparent 60%),radial-gradient(700px 400px at -10% 30%,var(--glow),transparent 60%),linear-gradient(160deg,var(--bg1),var(--bg2)) fixed var(--bg1)}
 h1,h2,h3,.brand{font-family:var(--font-display);font-weight:700;letter-spacing:-.022em}
 a{color:var(--gold2)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -93,6 +96,7 @@ nav a svg,.nav-toggle svg{width:1.1rem;height:1.1rem;flex:none}
 .calendar-days-picker legend{padding:0 .35rem;color:var(--muted)}
 .first-week-ring{width:132px;margin:.75rem auto 1rem}
 .chart-day{width:3.5rem;flex:none}
+#chart .meter{flex:1;min-width:0;margin:0}#chart li>span:last-child{min-width:2.4rem;text-align:right;font-variant-numeric:tabular-nums}
 .badge-earned,.badge-locked,.step-done,.step-pending{min-width:5rem;text-align:center;border:1px solid var(--line);border-radius:999px;padding:.25rem .55rem;font-size:.78rem}
 .badge-earned,.step-done{color:var(--gold2);border-color:var(--gold)}
 .badge-locked,.step-pending{color:var(--muted)}
@@ -153,7 +157,7 @@ fieldset.wizard-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr
 	.row>label{flex-basis:100%}
 	fieldset.wizard-options{grid-template-columns:minmax(0,1fr)}
 }
-.workout-section{margin:2.5rem 0;padding-bottom:2rem;border-bottom:1px solid var(--line);scroll-margin-top:7rem}
+.workout-section{margin:2.5rem 0;padding-bottom:2rem;border-bottom:1px solid var(--line)}
 .section-heading{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:1rem}
 .section-heading h2{color:var(--gold);font-size:1.45rem}
 .program-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:.8rem}
@@ -219,7 +223,8 @@ fieldset.wizard-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr
 	.routine-actions button{flex:1}
 	.exercise-item{grid-template-columns:minmax(0,1fr)}
 	.exercise-add{justify-self:start}
-	.set-log-form{grid-template-columns:minmax(0,1fr)}
+	.set-log-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+	.set-log-form button{grid-column:1/-1;width:100%;min-height:54px;margin:.2rem 0 .9rem;font-size:1.05rem}
 	.history-layout{grid-template-columns:minmax(0,1fr)}
 	.post-fields{grid-template-columns:minmax(0,1fr)}
 }
@@ -372,6 +377,7 @@ fieldset.wizard-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr
 .nadir-actions{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.6rem}
 .nadir-action{display:inline-flex;align-items:center;min-height:36px!important;margin:0;padding:.3rem .8rem;font-size:.88rem;font-weight:600;border-radius:999px;border:1px solid var(--gold);background:transparent;color:var(--gold2);text-decoration:none;box-shadow:none}
 .nadir-action:hover{background:var(--glow);transform:none;box-shadow:none}
+@media(max-width:700px),(pointer:coarse){.nadir-action{min-height:44px!important;padding:.3rem .95rem}}
 .nadir-typing{display:flex;gap:.3rem;padding:.8rem 1rem}
 .nadir-typing span{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:nadir-dot 1s infinite ease-in-out}
 .nadir-typing span:nth-child(2){animation-delay:.15s}
@@ -749,6 +755,7 @@ code{font:.9em ui-monospace,Menlo,monospace;padding:.1rem .35rem;border-radius:6
 .add-card{display:grid;gap:.4rem;margin-top:.6rem}
 .add-card button{justify-self:start;margin-top:.4rem}
 .study-session{display:grid;gap:1rem;max-width:680px;width:100%;margin:0 auto}
+.study-session{scroll-margin-top:calc(var(--header-h) + .6rem)}
 .session-top{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-variant-numeric:tabular-nums}
 .session-top button{margin:0}
 .flashcard{display:grid;align-content:center;gap:1rem;min-height:300px;padding:2rem 1.5rem;border-radius:22px;border:1px solid var(--glass-line);background:var(--glass);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 20px 50px rgba(0,0,0,.35);text-align:center;animation:card-in .25s ease-out}
@@ -789,7 +796,8 @@ code{font:.9em ui-monospace,Menlo,monospace;padding:.1rem .35rem;border-radius:6
 	.notes-layout:not([data-view=editor]) .note-editor{display:none}
 	.note-back{display:inline-flex}
 	.note-editor{min-height:0;padding:1rem}
-	.grades{grid-template-columns:repeat(2,minmax(0,1fr))}
+	.grades{gap:.4rem}
+	.flashcard{min-height:min(300px,34vh)}
 	.timer-card{padding:1rem;gap:.75rem}
 	.ring-wrap{width:min(220px,58vw)}
 	.ring-center .time{font-size:clamp(2.2rem,10vw,2.8rem)}
@@ -1216,7 +1224,10 @@ input[type=checkbox]:not(.switch):focus-visible{outline:2px solid var(--gold2);o
 .page-jump a{white-space:nowrap;padding:.35rem .8rem;border:1px solid var(--line);border-radius:999px;text-decoration:none;color:var(--text);font-size:.88rem}
 .page-jump a:hover,.page-jump a:focus-visible{border-color:var(--gold);color:var(--gold2)}
 .exercise-more{list-style:none;display:flex;justify-content:center;padding:.6rem 0}
-[id]{scroll-margin-top:5rem}
+/* Room for the top bar: js/ui.js measures it (--header-h), js/vt.js keeps its place until it's there. */
+:root{--header-h:4.2rem}@media(min-width:701px){:root{--header-h:8.6rem}}
+#site-header:empty{min-height:var(--header-h)}
+[id]{scroll-margin-top:calc(var(--header-h) + .8rem)}
 .exercise-library .exercise-more{grid-column:1/-1}
 /* Secondary link-buttons: one gold action per screen, the rest outlined. */
 .btn.quiet{background:transparent;color:var(--text);border:1px solid var(--line);box-shadow:none}
@@ -1264,6 +1275,7 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem}
 
 /* Fold-away sections */
 .fold-btn{margin-left:auto}
+.section-heading :is(button,.btn){flex:none;white-space:nowrap}
 section[data-folded]>:not(.section-heading){display:none!important}
 section[data-folded]{padding-bottom:.4rem}
 
@@ -1323,7 +1335,8 @@ section[data-folded]{padding-bottom:.4rem}
 .resend-row{margin:.6rem 0 0;color:var(--muted);font-size:.92rem;display:flex;flex-wrap:wrap;align-items:center;gap:.3rem}
 
 /* Accountability partners */
-.partners-card{margin:0 0 1.2rem}
+.partners-card,.groups-card{margin:0 0 1.2rem}
+:is(.partners-card,.groups-card) button+:is(p,small,label,form,.field-note){margin-top:.7rem}
 .partners-card .section-heading h2{margin:.1rem 0 0}
 .partner-list{list-style:none;margin:.6rem 0;padding:0;display:grid;gap:.6rem}
 .partner{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:.7rem;padding:.7rem .8rem;border:1px solid var(--line);border-radius:14px;background:var(--card)}
@@ -1538,7 +1551,7 @@ main:focus{outline:none}
 .tutor-analogy{padding:.6rem .8rem;border-radius:10px;background:color-mix(in srgb,var(--gold2) 10%,transparent)}
 .tutor-mywork{white-space:pre-wrap;font:inherit}
 .tutor-loading{color:var(--muted)}
-.tutor-session{scroll-margin-top:6rem}
+.tutor-session{scroll-margin-top:calc(var(--header-h) + 1.8rem)}
 .tutor-fields{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:.5rem}
 .tutor-fields>div{display:grid;gap:.25rem;min-width:0}
 .tutor-fields select,.tutor-fields input{width:100%;min-width:0}
@@ -1573,8 +1586,11 @@ main:focus{outline:none}
 .mastery-bars b{text-align:right}
 .grade-pick{display:grid;gap:.25rem;margin-bottom:.5rem}
 .grade-calc{display:grid;gap:.45rem}
-.grade-row{display:grid;grid-template-columns:6.5rem 5.2rem minmax(0,1fr);align-items:center;gap:.5rem}
-.grade-row select{grid-column:2/-1}
+.calc-row{display:grid;grid-template-columns:6.5rem 5.2rem minmax(0,1fr);align-items:center;gap:.5rem}
+.calc-row select{grid-column:2/-1}
+/* On a small phone or with bigger text the scores get a line of their own, so you can see them all. */
+@media(max-width:360px){.calc-row{grid-template-columns:1fr auto}.calc-row>input,.calc-row select{grid-column:1/-1}}
+@media(max-width:480px){[data-text=larger] .calc-row{grid-template-columns:1fr auto}[data-text=larger] :is(.calc-row>input,.calc-row select){grid-column:1/-1}}
 .grade-weight{display:flex;align-items:center;gap:.2rem;color:var(--muted)}
 .grade-weight input{width:3.8rem;padding-inline:.4rem}
 .grade-result{padding:.6rem .8rem;border:1px solid var(--line);border-radius:12px}
@@ -1602,7 +1618,7 @@ main:focus{outline:none}
 .tutor-checker>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}
 .tutor-check{display:grid;gap:.35rem}
 .photo-work{display:inline-flex}
-@media (max-width:420px){.grade-row{grid-template-columns:5.5rem 4.8rem minmax(0,1fr)}.unit-row,.weak-list li{flex-wrap:wrap}}
+@media (min-width:361px) and (max-width:420px){.calc-row{grid-template-columns:5.5rem 4.8rem minmax(0,1fr)}}@media (max-width:420px){.unit-row,.weak-list li{flex-wrap:wrap}}
 /* Tutor upgrades: chat tools, math, memory, teach-back, confidence, labels, videos */
 .nadir-tools{display:flex;justify-content:flex-end;margin-top:.3rem}
 .nadir-bad{background:none;border:0;padding:.2rem .45rem;min-height:32px;min-width:36px;font-size:.85rem;color:var(--muted);border-radius:999px;cursor:pointer;opacity:.75}
@@ -1964,11 +1980,11 @@ html.theme-reveal::view-transition-new(root){animation:theme-reveal .55s cubic-b
 @keyframes fill-line{from{--fill:0%}to{--fill:100%}}
 .stepper li.just-done:not(:last-child)::after{animation:fill-line .5s .1s cubic-bezier(.2,.8,.2,1) both}
 /* ---- The guide (start.html) ---- */
-.guide{scroll-margin-top:5rem}
+.guide{scroll-margin-top:calc(var(--header-h) + .8rem)}
 .guide-toc{display:flex;flex-wrap:wrap;gap:.4rem;margin:.75rem 0 1.25rem}
 .guide-toc a{display:inline-flex;align-items:center;min-height:40px;padding:.35rem .8rem;border:1px solid var(--line);border-radius:999px;color:var(--text);font-size:.9rem;font-weight:600;text-decoration:none}
 .guide-toc a:hover{border-color:var(--gold);color:var(--gold2)}
-.guide-part{padding-top:1.25rem;margin-top:1.25rem;border-top:1px solid var(--line);scroll-margin-top:5rem}
+.guide-part{padding-top:1.25rem;margin-top:1.25rem;border-top:1px solid var(--line);scroll-margin-top:calc(var(--header-h) + .8rem)}
 .guide-part h3{margin-top:0}
 .guide-steps{margin:0;padding:0;list-style:none;counter-reset:g}
 .guide-steps li{position:relative;padding:0 0 .9rem 2.6rem;counter-increment:g}
@@ -1987,6 +2003,10 @@ html.theme-reveal::view-transition-new(root){animation:theme-reveal .55s cubic-b
 /* The + menu's box never blocks taps; only the + itself and the open options take them. */
 .plus-menu{pointer-events:none}
 .plus-fab,.plus-menu[data-open=true] .plus-options{pointer-events:auto}
+/* While a message shows, the + steps aside so it never covers the message's button; and the page ends above it. */
+.plus-fab{transition:opacity .2s,scale .2s}
+body:has(.toast) .plus-menu:not([data-open=true]) .plus-fab{opacity:0;scale:.6;pointer-events:none}
+@media(max-width:700px){body:has(.plus-fab)>footer{padding-bottom:4.75rem}}
 /* ---- First visit: choose how to start before the app opens ---- */
 .first-visit :is(.dock,.nav-links,.nav-toggle,.header-search,.plus-menu,.drawer-btn,.auth-link){display:none!important}
 .first-choice{max-width:30rem;margin:0 auto 1.5rem;text-align:center;animation:rise-in .35s cubic-bezier(.2,.8,.2,1) both}
@@ -2071,8 +2091,7 @@ html.touring .dock,html.touring .plus-menu{visibility:hidden}
 [data-motion=reduce] :is(.side-drawer a,.drawer-search,.glide-pill,.ring-tree,.tour-spot,.search-sheet[open]){transition:none!important;animation:none!important}
 [data-motion=reduce] :is(.side-drawer a,.drawer-search){opacity:1;translate:none}
 /* Reduce transparency / more contrast: glass becomes solid. */
-@media(prefers-reduced-transparency:reduce){:is(.tabbar,.dock-search,.plus-fab,.header-search,.select-toolbar,.bulk-bar,.page-jump.glide,.tab-shortcuts){backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:var(--bg1)!important}}
-.workout-section{scroll-margin-top:calc(var(--header-h,4rem) + 3.6rem)}
+@media(prefers-reduced-transparency:reduce){:root{--glass:var(--bg1)}:is(.tabbar,.dock-search,.plus-fab,.header-search,.select-toolbar,.bulk-bar,.page-jump.glide,.tab-shortcuts){backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:var(--bg1)!important}}
 .tour-card [hidden]{display:none}
 .page-jump.glide{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity}
 .page-jump.glide>span:not(.glide-pill){display:none}
@@ -2190,13 +2209,15 @@ html.private-mode #site-header::after{content:'◐ Private';position:absolute;ri
 .study-jump{display:flex;gap:.4rem;overflow-x:auto;scrollbar-width:none;padding:.15rem 0 .1rem;margin:0 0 .9rem}
 .study-jump::-webkit-scrollbar{display:none}
 .study-jump .chip{flex:none}
-#levels,#glossary,#tutor,#study-tools{scroll-margin-top:calc(var(--header-h,4rem) + .75rem)}
 .search-hints p{margin:.15rem 0}.search-scope{font-size:.78rem}
 [data-text=larger]{font-size:125%}
 /* "Hide XP and levels" for people who'd rather not see points. */
 [data-noxp] :is(span:has(>[data-stat=xp]),span:has(>[data-stat=level]),[data-xp]){display:none!important}
 /* Older or low-memory phones: no glass blur, which can stutter there. */
 html.lite-glass *,html.lite-glass *::before,html.lite-glass *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html.lite-glass{--glass:color-mix(in srgb,var(--bg1) 94%,var(--text) 6%)}
+html.lite-glass :is(.page-jump.glide,.pin-stage){background:var(--glass)}
+html.lite-glass :is(.header-search,.select-toolbar,.bulk-bar){background-color:var(--glass)}
 html.lite-glass :is(.card,.hero,.tabbar,.dock-search,.plus-fab,#site-header,.side-drawer,.search-sheet,dialog){background-color:color-mix(in srgb,var(--bg1) 92%,var(--text) 8%)}
 html.lite-glass[data-mode=light] :is(.card,.hero,.tabbar,.dock-search,.plus-fab,#site-header,.side-drawer,.search-sheet,dialog){background-color:color-mix(in srgb,var(--bg1) 98%,var(--text) 2%)}
 .whats-new ul{margin:.3rem 0 .7rem;padding-left:1.1rem}.whats-new li{margin:.25rem 0}
@@ -2238,7 +2259,7 @@ html.app-locked body>*:not(.lock-screen){visibility:hidden}
 .agenda-send[open]>span{position:static;display:inline-flex;gap:.3rem;padding:0;border:0;box-shadow:none;background:none}
 .agenda-send[open]>summary{color:var(--text)}
 /* Workouts: a section heading isn't hidden under the sticky tab row after a jump. */
-.workout-section,#cardio,#strength-tools{scroll-margin-top:5.5rem}
+.workout-section,#cardio,#strength-tools{scroll-margin-top:calc(var(--header-h) + 1.25rem)}
 /* Cardio: the distance box keeps room next to the unit menu. */
 .cardio-form .input-unit select{flex:0 0 auto;width:auto;min-width:4.2rem}
 .cardio-form .input-unit input{flex:1 1 5rem;min-width:4rem}
@@ -2382,7 +2403,8 @@ body.focus-mode-on .run-pills,html.touring .run-pills,html.drawer-open .run-pill
 .wizard-heading h2:focus{outline:none}
 fieldset.wizard-three{border:0;padding:0;margin:.4rem 0 0}
 .wizard-three legend{padding:0;margin-bottom:.45rem;color:var(--text);font-weight:600}
-@media(max-width:560px){.wizard-actions{flex-wrap:nowrap}.wizard-actions>span:empty{display:none}.wizard-actions button{margin:0;padding:.55rem .85rem;white-space:nowrap}}
+/* One row when it fits; on a narrow phone, or with bigger text, the main button gets a row of its own. */
+@media(max-width:560px){.wizard-actions>span:empty{display:none}.wizard-actions button{margin:0;padding:.55rem .85rem;white-space:nowrap}.wizard-actions [type=submit]{flex:1 0 auto}}
 /* ---- First visit: a small picture of a day ---- */
 .peek{margin:.85rem auto 0;max-width:19rem}
 .peek-card{display:grid;gap:.3rem;padding:.7rem .85rem;border:1px solid var(--line);border-radius:16px;background:color-mix(in srgb,var(--bg1) 70%,transparent);text-align:left}
@@ -2473,3 +2495,41 @@ fieldset.wizard-three{border:0;padding:0;margin:.4rem 0 0}
 .feed-copy .feed-link{flex:1;min-width:0;font-size:.8rem}
 .nadir-chat-tools{display:inline-flex;align-items:center;gap:.9rem;flex-wrap:wrap}
 .nadir-chats{width:auto;max-width:14rem;min-height:36px;padding:.3rem .5rem;margin:0;font-size:.85rem}
+/* ---- Nothing squeezed: headings with extra buttons, goals, events and forms on a phone ---- */
+@media(max-width:700px){
+	/* Title and Show/Hide share a row; anything else in the heading goes under them. */
+	.section-heading:has(>.fold-btn):has(>:nth-child(3)){flex-wrap:wrap;gap:.5rem .75rem}
+	.section-heading:has(>.fold-btn):has(>:nth-child(3))>:first-child{flex:1 1 calc(100% - 7rem)}
+	.section-heading:has(>.fold-btn)>.fold-btn{order:1}
+	.section-heading:has(>.fold-btn)>:not(:first-child):not(.fold-btn){order:2;margin:0}
+	/* A goal's × sits at the end of its name, with the date and pace under it. */
+	.goal-head label{flex:1 1 calc(100% - 7rem)}
+	.goal-head .x{order:1}
+	.goal-due,.goal-pace{order:2}
+	.agenda-item{row-gap:.15rem}
+	.agenda-item:has(>.agenda-actions>:only-child)>.agenda-actions{grid-column:3;grid-row:1;justify-self:end}
+	.routine-actions{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+}
+.goal-form+.goal-list,.goal-list{margin-top:1rem}
+.year-review+.grid,.grid+.card,main>.card+.guide{margin-top:1.4rem}
+.card-actions .ghost-btn{width:auto}.card-actions .btn{flex:0 1 auto}
+.auth-tabs [role=tab]{padding-inline:.5rem;white-space:nowrap}
+.letter-form button,#account-profile-form>button,#email-form>button,#password-form>button{margin-top:.7rem}
+.letter-form button+*{margin-top:.6rem}
+@media(max-width:360px){.goal-form-row>:has([type=date]){grid-column:1/-1}}
+#shared-audience+button{margin-top:.7rem}
+.planner-grid+.field-note,.shared-open .field-note,.shared-open+.field-note,#habit-floor-note,.sound-preview-row small{display:block;margin-top:.5rem}
+#calendar-status{margin-top:.9rem}
+.vision-section .field-note+form{margin-top:.8rem}
+/* Folds that lay out their own title still show which way they open. */
+:is(.timer-settings,.goal-steps)>summary::after{content:'›';margin-left:auto;padding:0 .4rem;font-size:1.25rem;line-height:1;transition:transform var(--t-med,.25s)}
+:is(.timer-settings,.goal-steps)[open]>summary::after{transform:rotate(90deg)}
+/* Number keys and "press Space" are for keyboards. */
+@media(hover:none) and (pointer:coarse){.grade kbd,.kbd-hint{display:none}}
+/* A hint too long for its box ends in "…" instead of mid-letter. */
+input:placeholder-shown{text-overflow:ellipsis}
+textarea[rows="1"]::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.set-now{margin:.1rem 0 .5rem;font-weight:600}
+.set-log-form{margin-top:.9rem}#session-stage .set-log-form~p{margin-top:.6rem}
+/* The + stays with the page when the side menu slides it away. */
+html.drawer-open .plus-menu{opacity:0;pointer-events:none}

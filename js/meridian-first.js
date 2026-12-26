@@ -1,9 +1,10 @@
 // Meridian speaking first: when you open the chat and a test is close with no study time on today's calendar,
 // it asks ("Chem test in 3 days. Study today?"). At most once a day per test, on this device. No AI, nothing sent.
 import { dateKey, occursOn } from './calendar-utils.js';
+import { NOT_SCHOOL } from './study-plan.js';
 
 const SEEN_KEY = 'alterity-meridian-first';
-const TEST = /\b(?:tests?|quiz(?:zes)?|exams?|finals?|midterms?|sat|act|ap exam)\b/i;
+const TEST = { test: title => (/\b(?:tests?|quiz(?:zes)?|exams?|finals?|midterms?)\b/i.test(title) || /\b(?:P?SAT|ACT)\b/.test(title) || /^(?:p?sat|act)(?: prep)?$/i.test(title)) && !NOT_SCHOOL.test(title) };
 const STUDY = /\b(?:study|studying|review|homework|practice test|flashcards?)\b/i;
 const daysBetween = (from, to) => Math.round((new Date(`${to}T12:00`) - new Date(`${from}T12:00`)) / 864e5);
 const nameOf = name => name.replace(/\s+(?:tests?|quiz(?:zes)?|exams?|finals?|midterms?)$/i, '').trim();

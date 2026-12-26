@@ -943,6 +943,9 @@ export function initStudy(onChange = () => {}) {
       h('div', { class: 'meter', role: 'progressbar', 'aria-label': 'Session progress', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(progress) }, h('div', { style: `width:${progress}%` })),
       face, actions));
     $('.study-session button.start-btn, .study-session .grade-good')?.focus({ preventScroll: true });
+    // On a small phone the buttons under the card would sit behind the bottom bar: bring the card up to the top.
+    const bar = document.querySelector('.dock')?.getBoundingClientRect();
+    if ($('.study-session .grade-row').getBoundingClientRect().bottom > (bar?.height ? bar.top : innerHeight) - 4) $('.study-session').scrollIntoView({ behavior: 'instant', block: 'start' });
   }
   function reveal() { session.revealed = true; renderCard(); }
   function grade(id) {

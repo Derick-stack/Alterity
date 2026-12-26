@@ -2,8 +2,8 @@
 //   Today's plan (from test dates) · units and cheat sheets · weak topics ·
 //   grade calculator · speaking practice · shared quizzes.
 import { supabaseConfigured } from './config.js';
-import { fromKey, occursOn } from './calendar-utils.js';
-import { planStudy } from './study-plan.js';
+import { fromKey } from './calendar-utils.js';
+import { sessionsFor } from './study-plan.js';
 import { getDayKey, getState, update } from './store.js';
 import { confirmDialog, h, toast } from './ui.js';
 import { copyWithFeedback } from './interactions.js';
@@ -26,8 +26,7 @@ export function studiedThisWeek(days = getState().studyDays, today = new Date())
 // ---------- Today's plan ----------
 /** What to study today: planned blocks from test dates, due flashcards and missed questions due. */
 export function todayPlan(state = getState(), { dueCards = 0, now = new Date() } = {}) {
-  const busyOn = key => state.calendarEvents.filter(event => occursOn(event, fromKey(key))).map(event => ({ time: event.time, type: event.type, minutes: event.minutes }));
-  const { byDate, summary } = planStudy({ exams: state.studyExams, weights: state.studyWeights, busyOn, preferred: state.studyPrefs.time, today: now });
+  const { byDate, summary } = sessionsFor(state, now);
   const blocks = (byDate[getDayKey(now)] || []).sort((a, b) => a.time.localeCompare(b.time));
   const missedDue = state.studyMissed.filter(item => isDueNow(item, now.getTime())).length;
   const nextTest = summary[0] || null;
@@ -388,7 +387,7 @@ function gradesFold(state) {
     };
     const rows = GRADE_PARTS.map(([part, label]) => {
       const weight = h('input', { type: 'number', min: '0', max: '100', step: '1', value: String(entry.weights[part]), id: `grade-w-${part}`, 'aria-label': `${label} weight (percent)`, inputmode: 'numeric' });
-      const scores = h('input', { type: 'text', value: entry.scores[part].join(', '), id: `grade-s-${part}`, placeholder: 'e.g. 92, 85, 78', inputmode: 'decimal', autocomplete: 'off', 'aria-label': `${label} scores` });
+      const scores = h('input', { type: 'text', value: entry.scores[part].join(', '), id: `grade-s-${part}`, placeholder: '92, 85, 78', inputmode: 'decimal', autocomplete: 'off', 'aria-label': `${label} scores` });
       const onInput = () => {
         const next = structuredClone(getState().studyGrades[name] || blankGrades());
         next.weights[part] = Math.max(0, Math.min(100, Number(weight.value) || 0));
@@ -398,11 +397,11 @@ function gradesFold(state) {
       };
       weight.addEventListener('input', onInput);
       scores.addEventListener('input', onInput);
-      return h('div', { class: 'grade-row' }, h('label', { for: `grade-s-${part}` }, label), h('span', { class: 'grade-weight' }, weight, '%'), scores);
+      return h('div', { class: 'calc-row' }, h('label', { for: `grade-s-${part}` }, label), h('span', { class: 'grade-weight' }, weight, '%'), scores);
     });
     const target = h('select', { id: 'grade-target', 'aria-label': 'Goal' }, ...[[90, 'A (90)'], [80, 'B (80)'], [70, 'C (70)']].map(([value, label]) => h('option', { value: String(value), ...(entry.target === value ? { selected: '' } : {}) }, label)));
     target.addEventListener('change', () => { const next = structuredClone(getState().studyGrades[name] || blankGrades()); next.target = Number(target.value); save(next); show(next); });
-    box.replaceChildren(...rows, h('div', { class: 'grade-row' }, h('label', { for: 'grade-target' }, 'Goal'), target), result);
+    box.replaceChildren(...rows, h('div', { class: 'calc-row' }, h('label', { for: 'grade-target' }, 'Goal'), target), result);
     show(entry);
   };
   pick.addEventListener('change', draw);

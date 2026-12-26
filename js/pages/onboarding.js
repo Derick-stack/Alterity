@@ -1,4 +1,6 @@
-import { finishOnboarding, getState } from '../store.js';
+import { mayHaveSession } from '../config.js';
+import { showFresh } from '../fresh.js';
+import { finishOnboarding, getState, subscribe } from '../store.js';
 import { askToNotify } from '../reminders.js';
 import { addToPhoneCalendar, dailyEvent } from '../phone-calendar.js';
 import { $, $$, applyTheme, h, toast } from '../ui.js';
@@ -21,8 +23,19 @@ const suggestHabits = picks => {
 };
 const STEPS = 3;
 
-export function showOnboardingIfNeeded() {
+/** Resolves once the account's own copy has arrived (or there turned out to be no account, or no connection). */
+const accountChecked = () => new Promise(resolve => {
+  const done = event => { if (event.type === 'signed-out' || ['ok', 'error', 'off'].includes(event.detail?.state)) finish(); };
+  const finish = () => { clearTimeout(late); document.removeEventListener('sync-status', done); document.removeEventListener('signed-out', done); resolve(); };
+  const late = setTimeout(finish, 15000);
+  document.addEventListener('sync-status', done);
+  document.addEventListener('signed-out', done);
+});
+
+export async function showOnboardingIfNeeded() {
   if (getState().onboarding.completed) return;
+  // Signed in on a new phone or laptop: this person may have set everything up long ago. Their account is asked first.
+  if (mayHaveSession()) { await accountChecked(); if (getState().onboarding.completed) return; }
   const values = {
     name: getState().name,
     dailyPicks: [],
@@ -36,7 +49,12 @@ export function showOnboardingIfNeeded() {
   let dialog;
   let three;
 
+  // Their account turned out to be set up after all (a very slow connection): it wins, and this closes.
+  let mine = false;
+  const stop = subscribe(state => { if (mine || !state.onboarding.completed || !dialog?.open) return; stop(); dialog.close(); setTimeout(() => showFresh(), 0); });
+
   const close = (skipped = false) => {
+    mine = true;
     if (!getState().onboarding.completed) finishOnboarding({}, true);
     if (dialog.open) dialog.close();
     if (skipped) toast('No problem. We added four starter habits; change them anytime on the Habits page.', { duration: 6000 });
@@ -63,6 +81,7 @@ export function showOnboardingIfNeeded() {
   };
 
   const finish = async () => {
+    mine = true;
     if (values.reminders.enabled) await askToNotify();
     // Meridian leans toward the same areas (Settings › Meridian › Focus areas).
     finishOnboarding({ ...values, goals: values.dailyPicks.filter(area => area !== 'study') });
@@ -122,14 +141,14 @@ export function showOnboardingIfNeeded() {
     const form = h('form', { class: 'wizard-form' }, ...content, error,
       h('div', { class: 'wizard-actions' },
         back,
-        h('button', { type: 'button', class: 'ghost wizard-skip' }, step === 0 ? 'Just look around' : 'Skip for now'),
+        h('button', { type: 'button', class: 'ghost wizard-skip' }, step === 0 ? 'Just look around' : 'Skip'),
         h('button', { type: 'submit' }, step === STEPS - 1 ? 'Start my day' : step === 0 ? 'Get started' : 'Continue')));
     form.querySelector('.wizard-skip').addEventListener('click', () => close(true));
     form.addEventListener('submit', async event => {
       event.preventDefault();
       capture();
       if (step === 0 && values.dailyPicks.length !== 3) { complain('Pick three to go on, or tap “Just look around”.'); three.first.focus({ preventScroll: true }); return; }
-      if (step === 1 && (values.starterHabits.length < 1 || values.starterHabits.length > 3)) { complain('Choose at least one habit, or tap Skip for now.'); return; }
+      if (step === 1 && (values.starterHabits.length < 1 || values.starterHabits.length > 3)) { complain('Choose at least one habit, or tap Skip.'); return; }
       if (step < STEPS - 1) { step += 1; render(); return; }
       await finish();
     });

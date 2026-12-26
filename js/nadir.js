@@ -6,12 +6,13 @@ import { $, h, toast } from './ui.js';
 import { richText } from './rich-text.js';
 import { evaluate, resolveCalc } from './calc.js';
 import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
-import { eventProposal, followUp, mayNeedHelp, nextDay, parseCommand } from './commands.js';
-import { SAID, restoreTitle, toEnglish, translate } from './languages.js';
+import { eventProposal, followUp, mayNeedHelp, nextDay, parseCommand, withEarly } from './commands.js';
+import { SAID, languageOf, restoreTitle, smallTalk, toEnglish, translate, withoutAi } from './languages.js';
 import { weatherAsk, weatherReply } from './weather.js';
+import { safetyReply } from './safety.js';
 import { canSpeak, stopSpeaking, toggleSpeak } from './speak.js';
 import { firstWord, markSaid } from './meridian-first.js';
-import { allChatKeys, deleteOpenChat, listChats, newChat, switchChat } from './chats.js';
+import { allChatKeys, deleteOpenChat, everyChat, listChats, newChat, switchChat } from './chats.js';
 import { fixTypos, understand } from './meridian-answers.js';
 import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
 import { workoutForDay } from './workout-plan.js';
@@ -58,15 +59,15 @@ export const isHelp = text => /^\s*(help|\?|commands|what (else )?can you (do|he
 const HELP = [
   ['Calendar', '“Chem test Friday at 8”, “Practice every Tuesday at 5”, “Move practice to 6 this week only”, “No practice this week”, “What’s due this week?”'],
   ['Reminders', '“Remind me to call mom tonight at 8”, “Remind me an hour before practice”'],
-  ['Goals and habits', '“Add learning guitar to my goals”, “Add a habit: read 10 pages”, “I read 2 books”, “Show my goals”'],
-  ['Your day', '“Plan my day”, “What’s left today?”, “I drank 2 glasses of water”, “What did I do yesterday?”'],
+  ['Goals and habits', '“Set a goal to run a 5k by April”, “Add a habit: read 10 pages”, “I read 2 books”, “Show my goals”'],
+  ['Your day', '“Plan my day”, “Plan my Saturday”, “What’s left today?”, “I drank 2 glasses of water”, “What did I do yesterday?”'],
   ['Workouts', '“What’s my workout today?”, “I ran 3 miles in 28 minutes”, “Skip my workout today”, “How much did I squat last time?”'],
-  ['School', '“I got a 92 on my chem test”, “What should I study?”, “Make a note: ask about the lab”, “Start a 25 minute timer”. For lessons and essay feedback, turn on Tutor mode or paste it in'],
+  ['School', '“I got a 92 on my chem test”, “Study chem 2 hours tomorrow” (I find a free spot), “I studied for 45 minutes”, “Make a note: ask about the lab”, “Start a 25 minute timer”. For lessons and essay feedback, turn on Tutor mode or paste it in'],
   ['Faith', '“Verse about strength”, “What should I read today?”'],
-  ['Math', '“18% of 240”, “Solve 2x + 3 = 11”, “5 miles to km”'],
+  ['Math', '“Solve 3(x + 2) = 21”, “3/4 + 2/3”, “45 is what percent of 60”, “5 miles to km”, “Days between March 1 and April 15”'],
   ['Finding things', '“How do I turn on dark mode?”, “Where are my notes?”']
 ];
-export const helpText = (state = getState()) => `Here’s what I can do. Type it the way you’d say it:\n\n${HELP.filter(([name]) => name !== 'Faith' || !(state.hiddenSections || []).includes('faith')).map(([name, examples]) => `- **${name}:** ${examples}`).join('\n')}\n\nI always show you a change first, and nothing happens until you tap to confirm. Changed your mind? Say “undo”.`;
+export const helpText = (state = getState()) => `Here’s what I can do. Type it the way you’d say it:\n\n${HELP.filter(([name]) => name !== 'Faith' || !(state.hiddenSections || []).includes('faith')).map(([name, examples]) => `- **${name}:** ${examples}`).join('\n')}\n\nI always show you a change first, and nothing happens until you tap to confirm or say “yes”. Changed your mind? Say “undo”.\n\nNot safe, or worried about someone? Tell me. I’ll answer right away with people who can help.`;
 const TUTOR_KEY = 'alterity-tutor-chat';
 const TUTOR_SUGGESTIONS = ['Teach me a topic', 'Teach-back', 'Quiz me', 'Check my work', 'I still don’t get it'].map(label => ({ label, send: label }));
 const FEEDBACK_KEY = 'alterity-ai-feedback';
@@ -82,6 +83,15 @@ export function quickMath(text) {
   if (!/\d/.test(expression) || !/[-+*/×÷^%x]|sqrt|\(/.test(expression) || /[a-wyz]{3,}/i.test(expression.replace(/sqrt|sin|cos|tan|log|pi/gi, ''))) return null;
   const value = evaluate(expression);
   if (value === null || !Number.isFinite(value)) return null;
+  // Two fractions: the answer as a fraction, the way homework wants it.
+  const parts = /^(\d{1,6})\s*\/\s*(\d{1,6})\s*([-+*x×÷])\s*(\d{1,6})\s*\/\s*(\d{1,6})$/i.exec(expression);
+  if (parts) {
+    const [a, b, c, d] = [parts[1], parts[2], parts[4], parts[5]].map(Number);
+    let [top, bottom] = parts[3] === '+' ? [a * d + c * b, b * d] : parts[3] === '-' ? [a * d - c * b, b * d] : parts[3] === '÷' ? [a * d, b * c] : [a * c, b * d];
+    const share = (x, y) => (y ? share(y, x % y) : Math.abs(x)); const by = share(top, bottom) || 1; [top, bottom] = [top / by, bottom / by];
+    const whole = Math.trunc(top / bottom); const left = Math.abs(top % bottom);
+    return `${expression} = ${bottom === 1 ? top : `${top}/${bottom}${whole ? ` (or ${whole} ${left}/${bottom})` : ''}, about ${Number(value.toPrecision(3))}`}`;
+  }
   const shown = Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(10)));
   return `${expression} = ${shown}`;
 }
@@ -259,13 +269,31 @@ const CIRCUITS = [
   [/\b(?:arms?|chest|shoulders?|biceps|triceps|push|upper[- ]body)\b/, 'upper-body', ['8 push-ups (knees are fine)', '10 chair dips', '20 shoulder taps', '10 backpack rows on each side', '20-second plank']]
 ];
 
+// Someone, or a pet, who matters: "my dog died", "we had to put my cat down", "i lost my grandma". Not a phone or a laptop.
+const LOVED = '(?:mom|mum|mother|dad|father|step ?(?:mom|dad)|parents?|brother|sister|sibling|twin|son|daughter|baby|husband|wife|girlfriend|boyfriend|partner|grandma|grandmother|granny|nana|abuela|grandpa|grandfather|papa|abuelo|great[- ]grand\\w+|aunt|uncle|cousin|niece|nephew|friend|best friend|bestie|roommate|teammate|teacher|coach|pastor|neighbou?r|dog|puppy|cat|kitten|hamster|rabbit|bunny|horse|bird|parrot|fish|turtle|lizard|guinea pig|pet)';
+function lossOf(text) {
+  const who = new RegExp(`\\b(?:my|our) ((?:best |old |family |little |big |older |younger |great[- ])?${LOVED})(?: \\w+)? (?:just |recently |suddenly )?(?:died|passed(?: away| on)?|is dead|was killed|got (?:killed|hit by a car)|is gone(?! to| for| on| out| home| until))\\b`).exec(text)
+    || new RegExp(`\\b(?:put|putting) (?:my|our) ((?:old )?${LOVED}) (?:down|to sleep)\\b`).exec(text) || new RegExp(`\\b(?:i|we)(?:'ve| have)?(?: just)? lost (?:my|our) ((?:best |old |family |great[- ])?${LOVED})\\b(?!'?s)`).exec(text);
+  return who?.[1].trim() || '';
+}
+
 // Whole words only: "weather" isn't about eating, and "universe" isn't a Bible verse.
 const intents = [
   { id: 'reset', test: /\breset\b|\brecharge|\breboot\b/ },
   { id: 'week', test: /\b(?:set ?up|plan|organi[sz]e|map out|prep(?:are)?|start|ready for|help me with) (?:for )?(?:my|the|this|next) week\b|^my week[?.!]*$/ },
   { id: 'setback', test: /\b(?:failed|flunked|bombed|failing)\b.*\b(?:tests?|quiz|exam|class|course|final|midterm|math|school|grade)\b|\b(?:bad|terrible|awful) (?:grade|test score)\b|\bgot an? [df] (?:on|in)\b/ },
+  { id: 'loss', test: { test: text => Boolean(lossOf(text)) } },
+  { id: 'illness', test: new RegExp(`\\bmy (?:\\w+ )?${LOVED}\\b.*\\b(?:hospital|surgery|cancer|stroke|heart attack|icu|emergency room|coma|chemo|really sick|very sick|dying|in an accident|car accident)\\b`) },
+  { id: 'wronged', test: /^(?:ugh,? )?i (?:really |totally |just )?(?:messed|screwed) up(?: (?:big time|bad(?:ly)?|today|so bad))?[.!]*$|\bi (?:lied|was (?:so |really )?(?:mean|rude)) to (?:my (?!doctor)|her|him|them|a friend)|\bi (?:said|did) something (?:really |so )?(?:mean|rude|hurtful|wrong|bad|dumb|stupid)(?: to (?:my|her|him|them|a) ?.*)?[.!]*$|\bfeel(?:ing)? (?:so |really )?(?:bad|guilty|terrible|awful) (?:about|for) (?:what i (?:said|did)|lying|yelling|being (?:so )?(?:mean|rude))\b/ },
+  { id: 'guilt', test: /\bfeel(?:ing)? (?:so |really |just |kinda )*(?:guilty|ashamed|bad about myself)\b|\bi'?m (?:so |really )?ashamed\b/ },
+  { id: 'cut', test: /\b(?:did ?n'?t|did not|never) (?:make|get) (?:on |onto |into )?(?:the |my )?(?:\w+ )?(?:team|varsity|jv|play|musical|squad|band|choir|cast|part|role|lead|solo|cut)\b|\b(?:got|was|been) cut from\b/ },
+  { id: 'rejected', test: /\b(?:got|was|been) rejected\b|\b(?:did ?n'?t|did not) get (?:in|into|accepted|the job)\b/ },
+  { id: 'body', test: /\bhate my (?:body|stomach|legs|weight)\b|\b(?:i feel|i'?m|i look) (?:so |too |really |just |kinda |way too )*(?:fat|disgusting|skinny)\b(?! (?:after|from) )|\b(?:be|get|look|become) (?:\w+ )?(?:skinn(?:y|ier)|thin(?:ner)?)\b|\blose (?:some )?(?:weight|belly fat) (?:really |super |so )?(?:fast|quick(?:ly)?|asap|by \w+|before \w+|in (?:a|one|two|\d+) (?:day|week)s?)\b|\bstop eating so much\b|\beat (?:way |a lot |much )?less[.!]*$/ },
+  { id: 'heartbreak', test: /\b(?:dumped me|got dumped|broke up|break ?up|breaking up|cheated on me|ghosted me|left me for)\b/ },
+  { id: 'unwell', test: /\b(?:don'?t|dont) feel (?:good|well|great|right)\b(?! about)|\bnot feeling (?:good|well|great)\b(?! about)|\bfeel(?:ing)? (?:sick|nauseous|dizzy|unwell|feverish|under the weather)\b|\bunder the weather\b|\bi'?m (?:so |really )?sick\b(?! of)|\b(?:i have|i got|got|have) (?:a |the )?(?:(?:bad|really bad|huge) )?(?:head ?ache|migraine|fever|cold|flu|covid|sore throat|stomach ?ache|stomach bug)\b|\bthr(?:ew|owing) up\b|\bmy (?:head|stomach|throat|tummy) (?:hurts|is killing me)\b/ },
+  { id: 'down', test: /\b(?:i'?m|i am|feel(?:ing)?(?: like)?) (?:just |such |so |a |an |the |total |complete |really )*(?:failure|loser|idiot|disappointment|burden|worthless|useless|hopeless|stupid|dumb|ugly|not (?:good|smart|pretty|strong) enough)\b|\b(?:nobody|no ?one) (?:likes|loves|cares about|wants) me\b|\beveryone hates me\b|\bi (?:hate how i look|can'?t do anything right|ruin everything|let everyone down)\b|\bi (?:messed|screwed) (?:up (?:my (?:whole )?life|everything)|everything up)\b|\bi ruined (?:my life|everything)\b/ },
   { id: 'alone', test: /\b(?:feel|feeling|felt|so|all|really|always|completely) (?:\w+ ){0,2}?alone\b|\blonely\b|\bno ?(?:one|body) to (?:talk to|sit with|hang (?:out )?with)\b|\b(?:don'?t have any|have no|got no) friends\b/ },
-  { id: 'stress', test: /\bstress\w*|\b(?:mad|annoyed|furious)\b|\bfrustrat\w*|\bhurt my feelings\b|\bhates? me\b|\b(?:everything|nothing)(?:'?s| is| goes| ever goes)? (?:\w+ )?(?:wrong|right|falling apart)\b|\bfeel(?:ing)? (?:so |really |kinda |pretty )?(?:bad|awful|terrible|horrible|empty|numb|worthless|useless|stupid|dumb|ugly|like crying)\b|\b(?:today|day|week|month|year|morning|night) (?:was|is|has been|is going to be) (?:so |such |really |pretty |just |kinda |a )*(?:rough|hard|long|bad|awful|terrible|horrible|crazy|exhausting|the worst)\b|\b(?:rough|hard|long|bad|awful|terrible|horrible) (?:day|week|month|year|night|morning)\b|\banxi\w*|\bworr(?:y|ied|ies|ying)\b|\boverwhelm\w*|\bsad\b|\b(?:feel|feeling|i'?m|so|been) (?:\w+ )?down\b|\bdepress\w*|\blonely\b|\bangry\b|\bupset\b|\bheartbroken\b|\bcrying\b|\bgiv(?:e|ing) up\b|\bfight with\b|\bnobody (?:likes|cares|loves|gets)\b|\bno friends\b|\bleft out\b|\bbull(?:y|ied|ying)\b|\bmad at me\b|\bhate (?:my|school|this)\b|\bmiss (?:my|him|her|them)\b|\bnervous\b|\bscared\b|\b(?:parents?|mom|dad|family|brother|sister)\b.*\b(?:fight\w*|divorc\w*|yell\w*|arguing)\b/ },
+  { id: 'stress', test: /\bstress\w*|\b(?:tired|sick) of (?:everything|it all|trying)\b|\b(?:done with|over) everything\b|\b(?:dad|mom|father|mother) (?:just )?left (?:us|me|the family)\b|\bparents?\b.*\b(?:divorc\w*|separat(?:ed|ing)|splitting up)\b|\b(?:mad|annoyed|furious)\b|\bfrustrat\w*|\bhurt my feelings\b|\bhates? me\b|\b(?:everything|nothing)(?:'?s| is| goes| ever goes)? (?:\w+ )?(?:wrong|right|falling apart)\b|\bfeel(?:ing)? (?:so |really |kinda |pretty )?(?:bad|awful|terrible|horrible|empty|numb|worthless|useless|stupid|dumb|ugly|like crying)\b|\b(?:today|day|week|month|year|morning|night) (?:was|is|has been|is going to be) (?:so |such |really |pretty |just |kinda |a )*(?:rough|hard|long|bad|awful|terrible|horrible|crazy|exhausting|the worst)\b|\b(?:rough|hard|long|bad|awful|terrible|horrible) (?:day|week|month|year|night|morning)\b|\banxi\w*|\bworr(?:y|ied|ies|ying)\b|\boverwhelm\w*|\bsad\b|\b(?:feel|feeling|i'?m|so|been) (?:\w+ )?down\b|\bdepress\w*|\blonely\b|\bangry\b|\bupset\b|\bheartbroken\b|\bcrying\b|\bgiv(?:e|ing) up\b|\bfight with\b|\bnobody (?:likes|cares|loves|gets)\b|\bno friends\b|\bleft out\b|\bbull(?:y|ied|ying)\b|\bmad at me\b|\bhate (?:my|school|this)\b|\bmiss (?:my|him|her|them)\b|\bnervous\b|\bscared\b|\b(?:parents?|mom|dad|family|brother|sister)\b.*\b(?:fight\w*|divorc\w*|yell\w*|arguing)\b/ },
   { id: 'missed', test: /\b(?:missed|skipped|forgot|broke)\b.*\b(?:work ?out|habits?|devotional|gym|yesterday|day|streak|water|reading)\b/ },
   { id: 'good', test: /\b(?:great|good|awesome|amazing|best) (?:day|news|week)\b|\bproud of\b|\bi'?m (?:so |really |very )?(?:happy|excited|thankful|grateful|blessed)\b|\bi did it\b|\b(?:i|we) (?:passed|won|made it|made (?:the )?(?:team|varsity|jv|honor roll|playoffs|finals|cut))\b|\bi got (?:the (?:part|lead|role|job|spot|solo)|accepted|into|picked|chosen)\b/ },
   { id: 'sore', test: /\bsore\b|\binjur\w*|\bsprain\w*|\b(?:knees?|ankles?|back|shoulders?|legs?|arms?|foot|feet|wrists?|hips?|neck|hamstrings?|shins?|calf|calves|elbows?|muscles?)\b.*\b(?:hurts?|hurting|pain|aches?|aching|killing me)\b|\b(?:pulled|twisted|tweaked)\b.*\b(?:knee|ankle|back|shoulder|leg|arm|foot|wrist|hip|neck|hamstring|calf|muscle)\b/ },
@@ -291,26 +319,40 @@ const asksFact = text => /\s/.test(text) && /^(?:so )?(?:how (?:many|much|old|ta
 // Nothing logged yet: no habits, workouts, focus, faith or water. A checklist would feel like homework.
 export const isFreshStart = context => !context.xp && !context.workoutsThisWeek && !context.focusSessionsThisWeek && !context.habitsDone.length && !context.devotionalToday && !context.waterToday && !context.focusMinutesToday;
 
-export function offlineReply(message, context = buildContext(), { welcome = false, guest = false } = {}) {
+const SERIOUS = /\b(?:(?:hurt|hurting|hits?|hitting|beats?|beating|touch(?:ed|es|ing)|scar(?:es|ing)|threaten\w*) me|unsafe|in danger|guns?|kni(?:fe|ves)|weapons?|blood|bleeding|bruis\w*|stalk\w*|abus\w*|rap(?:e|ed|ist)|molest\w*|violent|violence|dying|emergency|overdos\w*|kidnap\w*)\b/;
+export function offlineReply(message, context = buildContext(), { welcome = false, guest = false, care = false } = {}) {
   const text = message.toLowerCase().replace(/[\u2018\u2019]/g, "'").trim();
+  // "What should I do?", right after telling Meridian about something hard: that, not today's list.
+  if (care && /^(?:so\s+|and\s+)?what (?:should|do|can) i (?:even )?do(?: now)?[?.!]*$|^(?:idk|i don'?t know)(?: what to do)?[?.!]*$|^now what[?.!]*$/.test(text)) return { text: 'You don’t have to figure it all out today. One small thing is enough: text one person, drink some water, or get some rest. Which one feels doable right now?\n\nIf it gets too heavy, call or text 988 any time (US).', actions: [link('Write in my Journal', 'journal.html')], care: true };
   let matched = guest && asksFact(text) && !intents.at(-1).test.test(text) ? [] : intents.filter(intent => intent.test.test(text)).map(intent => intent.id);
   // "Plan my week" is about setting things up, not a progress report or today's checklist.
   if (matched.includes('week')) matched = matched.filter(id => id !== 'progress' && id !== 'plan');
   // Some messages need one answer, not a second topic on top: a failed test, a hard moment, good news.
-  const only = ['again', 'chatter', 'night', 'setback', 'alone', 'stress', 'good', 'missed', 'sore'].find(id => matched.includes(id));
+  const only = ['again', 'chatter', 'night', 'loss', 'illness', 'heartbreak', 'body', 'wronged', 'guilt', 'cut', 'rejected', 'setback', 'alone', 'down', 'unwell', 'stress', 'good', 'missed', 'sore'].find(id => matched.includes(id));
   if (only) matched = [only];
   if (isCrisis(message) || mayNeedHelp(message)) return { text: CRISIS_TEXT, actions: CRISIS_ACTIONS };
+  const help = safetyReply(message);
+  if (help) return { text: help.text, actions: help.actions, care: true };
+  // In Spanish, French or Portuguese: small talk and a hard day are answered in that language; the rest needs the AI.
+  const lang = languageOf(message);
+  if (lang) {
+    const talk = smallTalk(message, lang);
+    if (talk) return { text: talk.text, actions: [] };
+    if (guest) { const { text: said, signIn } = withoutAi(lang); return { text: said, actions: [link(signIn, 'login.html')] }; }
+  }
   // Two words that can mean anything from "which button" to something serious.
-  if (/^(?:please )?help me[.!]*$/.test(text)) return { text: 'I’m here. Tell me what’s going on, or say “what can you do” to see what I can help with.\n\nIf you’re in danger or thinking about hurting yourself, call or text 988 now (US), or your local emergency number.', actions: [ask('What can you do?', 'help')] };
+  if (/^(?:please )?help me(?: please)?[.!]*$/.test(text)) return { text: 'I’m here. Tell me what’s going on, or say “what can you do” to see what I can help with.\n\nIf you’re in danger or thinking about hurting yourself, call or text 988 now (US), or your local emergency number.', actions: [ask('What can you do?', 'help')] };
   const topics = matched.filter(id => !['greeting', 'thanks'].includes(id)).slice(0, 2);
   if (!topics.length) {
     if (matched.includes('thanks')) return { text: 'Anytime. Keep stacking small wins today.', actions: [] };
     if (matched.includes('greeting')) return welcome || isFreshStart(context) ? reply.welcome(context) : reply.plan(context, true);
+    // Not understood, but it could be serious: help first, never just "sign in".
+    if (SERIOUS.test(text) && /\b(?:i|i'?m|me|my|he|she|they|someone|somebody|we|us)\b/.test(text)) return { text: 'I’m not sure I understood that, and it could be serious.\n\nIf you or someone else is in danger, call 911 now. If someone is hurting or scaring you, Childhelp answers calls and texts day and night: 1-800-422-4453 (US). You can also tell me in a few words, like “I’m not safe at home”.', actions: [{ label: 'Call 911', href: 'tel:911' }, { label: 'Call Childhelp', href: 'tel:18004224453' }, { label: 'Text Childhelp', href: 'sms:18004224453' }], care: true };
     if (guest) return { text: 'I can’t answer that one without the AI. Sign in (it’s free) and you can ask me anything.\n\nWithout it I can still add events, reminders, goals and habits, tell you what’s on your calendar or what’s left today, and find anything in the app.', actions: [link('Sign in free', 'login.html'), { label: 'What can you do?', ask: 'help' }] };
     return { text: 'I can help you plan your day, pick a workout, focus, pray, eat well, or review your progress. Try one of the suggestions below, or tell me what you’re working on.', actions: [] };
   }
   const parts = topics.map(topic => reply[topic]({ ...context, said: text }));
-  return { text: parts.map(part => part.text).join('\n\n'), actions: parts.flatMap(part => part.actions).slice(0, 3) };
+  return { text: parts.map(part => part.text).join('\n\n'), actions: parts.flatMap(part => part.actions).slice(0, 3), ...(parts.some(part => part.care) ? { care: true } : {}) };
 }
 
 const reply = {
@@ -389,13 +431,46 @@ const reply = {
     return { text: `You’re at ${plural(context.waterToday, 'glass')} today${context.waterToday >= 8 ? ', target hit' : ` of 8`}. Keep a bottle in sight and drink a glass with every meal.`, actions: [actions.water] };
   },
   alone() {
-    return { text: 'I’m really sorry. Feeling alone is hard, and I’m glad you said it. You don’t have to carry it by yourself: is there one person you could text right now, even just “hey”? A parent, a friend, a teacher, or someone from church.\n\nIf it ever gets too heavy, call or text 988 any time, day or night (US).', actions: [ask('A verse about being alone')] };
+    return { text: 'I’m really sorry. Feeling alone is hard, and I’m glad you said it. You don’t have to carry it by yourself: is there one person you could text right now, even just “hey”? A parent, a friend, a teacher, or someone from church.\n\nIf it ever gets too heavy, call or text 988 any time, day or night (US).', actions: [ask('A verse about being alone')], care: true };
+  },
+  loss(context) {
+    return { text: `I’m so sorry about your ${lossOf(context.said) || 'loss'}. Losing someone you love really hurts, and there’s no right way to feel about it. Nothing on your list has to happen today.\n\nIs there someone you can be with, or call, right now? If you’d like, write down a memory of them. And if it ever gets too heavy, call or text 988 any time, day or night (US).`, actions: [link('Write in my Journal', 'journal.html')], care: true };
+  },
+  illness(context) {
+    const who = new RegExp(`\\bmy ((?:best |step ?)?${LOVED})\\b`).exec(context.said)?.[1];
+    return { text: `I’m sorry about your ${who || 'family'}. That’s scary, and it makes sense if it’s hard to think about anything else. Let one person know what’s going on, like a friend, a teacher or your coach, so you’re not carrying it by yourself.${context.faithHidden ? '' : ' You can write a prayer for them here too.'}`, actions: context.faithHidden ? [link('Write in my Journal', 'journal.html')] : [link('Write a prayer', 'journal.html#prayer')], care: true };
+  },
+  heartbreak() {
+    return { text: 'I’m sorry. That really hurts, and it’s okay for it to hurt for a while. Tonight, keep it simple: talk to someone who’s on your side, eat something, and stay off their page.\n\nIf it doesn’t get lighter after a couple of weeks, talk to a counselor or an adult you trust. If it ever gets too heavy, call or text 988 (US).', actions: [link('Write in my Journal', 'journal.html')], care: true };
+  },
+  unwell() {
+    return { text: 'Sorry you’re feeling rough. Rest, drink water, and skip the workout: your habits can wait. Let a parent or someone you live with know.\n\nGet medical help soon if it’s severe or getting worse, or right away for chest pain, trouble breathing, a stiff neck with a fever, or fainting. This is general guidance, not medical advice.', actions: [actions.water], care: true };
+  },
+  // Never assumes you did wrong: guilt is also what people feel after someone hurt them.
+  guilt() {
+    return { text: 'That’s a heavy thing to carry. Feeling guilty or ashamed doesn’t always mean you did something wrong, and if someone did something to you, it isn’t your fault.\n\nYou don’t have to sort it out alone: tell one person you trust, like a parent, a counselor or a pastor. If you ever think about hurting yourself, call or text 988 any time (US).', actions: [link('Write in my Journal', 'journal.html')], care: true };
+  },
+  wronged() {
+    return { text: 'Everyone gets it wrong sometimes, and wanting to fix it says a lot about you. Say what happened, say sorry without a “but”, and ask how to make it right. It’s usually less scary than the waiting.', actions: [link('Write it down first', 'journal.html')], care: true };
+  },
+  cut() {
+    return { text: 'I’m sorry. That one hurts, especially after you put the work in. It says something about one tryout, not about you. Be sad today. Tomorrow, ask the coach or director what to work on: most will tell you.', actions: [ask('Set a goal for next time', 'Set a goal to make it next time')], care: true };
+  },
+  rejected() {
+    return { text: 'I’m sorry. That stings. It’s one answer from one place, not the whole story about you. Be sad today, and tell someone who’s on your side. When you’re ready, tell me what you’d like to try next.', actions: [link('Write in my Journal', 'journal.html')], care: true };
+  },
+  // No numbers, meals or workouts here: they can make it worse.
+  body() {
+    return { text: 'I’m sorry it feels that way. Your body isn’t a problem to fix by a date, and you deserve kindness, most of all from yourself.\n\nFor anything about your weight, a doctor or school nurse is the right person to ask. If food or how you look is on your mind a lot, please tell someone you trust, or call the National Alliance for Eating Disorders: 1-866-662-1235 (weekdays, US).', actions: [{ label: 'Call the helpline', href: 'tel:18666621235' }, link('Write in my Journal', 'journal.html')], care: true };
+  },
+  down() {
+    return { text: 'I’m sorry it feels like that right now. A bad day, a bad grade or someone being unkind isn’t who you are.\n\nTell one person how you’re feeling, even just “rough day, can you talk?”. If you find yourself thinking about hurting yourself, call or text 988 any time (US). You matter more than anything on this app’s list.', actions: [link('Write in my Journal', 'journal.html')], care: true };
   },
   sore() {
     return { text: 'Being sore a day or two after training is normal. Light movement helps: a 20-minute walk and gentle stretching, or train something that isn’t sore.\n\nIf it’s a sharp pain, swelling, or it gets worse, rest it and tell a parent, your coach or a doctor. This is general guidance, not medical advice.', actions: [actions.workouts] };
   },
   stress() {
-    return { text: 'That sounds hard, and I’m sorry. Pause for 60 seconds: breathe in for 4, hold for 4, out for 6. Then pray Philippians 4:6–7 in your own words and name the one thing you can control next. A short walk helps too. If this feeling sticks around, talk to someone you trust or a counselor.', actions: [actions.faith] };
+    return { text: 'That sounds hard, and I’m sorry. Pause for 60 seconds: breathe in for 4, hold for 4, out for 6. Then pray Philippians 4:6–7 in your own words and name the one thing you can control next. A short walk helps too. If this feeling sticks around, talk to someone you trust or a counselor.', actions: [actions.faith], care: true };
   },
   progress(context) {
     const habits = context.habitsDone.length + context.habitsLeft.length;
@@ -437,7 +512,9 @@ async function aiReply(history, context, tutor = false, onText = null, signal = 
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return null;
-    const messages = history.filter(item => item.role === 'user' || item.role === 'assistant').slice(-SEND_TURNS).map(({ role, text: said }) => ({ role, content: said }));
+    const messages = history.filter(item => item.role === 'user' || item.role === 'assistant').slice(-SEND_TURNS).map((item, at, all) => ({ role: item.role,
+      // What someone said about not being safe stays on this device: the AI only hears that it came up, so it can be gentle.
+      content: item.safety ? 'I gave them phone numbers that can help and asked them to tell an adult they trust. (Be gentle, and point back to that if it comes up.)' : item.role === 'user' && all[at + 1]?.safety ? '(I told you something hard about not being safe.)' : item.text }));
     while (messages.length && messages[0].role !== 'user') messages.shift();
     // Tutor chats: study info and the best-matching note passages (found on this device) go along.
     const asked = messages.filter(item => item.role === 'user').slice(-2).map(item => item.content).join('\n');
@@ -512,15 +589,23 @@ function saveHistory(history) {
   try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-MAX_HISTORY))); } catch { /* History is a convenience; the chat still works without it. */ }
 }
 
-export const chatMessageCount = () => loadHistory().length;
+/** Messages in all of your chats, not just the open one. */
+export const chatMessageCount = () => everyChat().reduce((sum, chat) => sum + chat.messages.length, 0);
+// Answers to a card ("Add “Dentist”…?"), in words instead of a tap.
+const YES = /^(?:(?:yes|yeah|yea|yep|yup|ya|sure(?: thing)?|ok(?:ay)?|k|kk|cool|great|perfect|awesome|nice|good|correct|right|exactly|absolutely|definitely|of course|confirm(?:ed)?|(?:please )?(?:do|add|save|set|log) (?:it|that|them)|go (?:ahead|for it)|(?:that )?(?:sounds|looks) (?:good|great|right)|that works|works for me|that'?s (?:right|correct|good|fine)|please(?: do)?|s[ií]|claro|dale|vale|oui|d'accord|sim|pode ser)[,.!\s]*)+(?:meridian)?[.!]*$/i;
+const NO = /^(?:no+|nah|nope|cancel(?: (?:it|that|this))?|never ?mind|nvm|(?:no )?(?:don'?t|do not)(?: (?:add|set|do|save) (?:it|that))?|forget (?:it|that)|scratch that|stop|no (?:thanks?|thank you)|non|não)[.!]*$/i;
+const THANKS = /^(?:(?:ok(?:ay)?|great|cool|perfect|awesome)[,.!\s]+)?(?:thanks?(?: you)?(?: so much| a lot)?|thank u|thx|ty|tysm|merci|gracias|obrigad[oa]|appreciate it)(?: meridian)?[.!]*$/i;
+
 /** Deletes every chat on this device. */
 export function clearChatHistory() { try { allChatKeys().forEach(key => localStorage.removeItem(key)); } catch { /* nothing saved */ } saveHistory([]); }
 
 export function chatTranscript() {
-  return loadHistory().map(item => {
+  const written = messages => messages.map(item => {
     const when = item.at ? new Date(item.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
     return `[${when}] ${item.role === 'user' ? 'You' : 'Meridian'}: ${item.text}`;
   }).join('\n\n');
+  const chats = everyChat().filter(chat => chat.messages.length);
+  return chats.length > 1 ? chats.map(chat => `===== ${chat.title} =====\n\n${written(chat.messages)}`).join('\n\n\n') : written(chats[0]?.messages || []);
 }
 
 const formatTime = at => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -601,7 +686,7 @@ export function mountNadir(root) {
             if (message && typeof message === 'object') {
               const { text: said, undo } = message;
               // Saved: "make it 7 instead" now changes this event.
-              if (message.eventId && lastEvent?.proposalId === item.proposal.id) lastEvent = { ...lastEvent, proposalId: null, eventId: message.eventId };
+              if (message.eventId && lastEvent?.proposalId === item.proposal.id) lastEvent = { ...lastEvent, proposalId: null, eventId: message.eventId, age: undefined };
               const change = undo ? { summary: pending.summary, undo } : null;
               lastChange = change;
               toast(said, change ? { actionLabel: 'Undo', duration: 7000, onAction: () => { if (lastChange === change) lastChange = null; undo(); toast('Undone.'); } } : {});
@@ -678,7 +763,14 @@ export function mountNadir(root) {
     log.append(bubble);
     scrollToEnd();
   };
-  const scrollToEnd = (force = false) => { if (force || getState().appPrefs.chatAutoScroll) log.scrollTop = log.scrollHeight; };
+  // To the newest message. An answer taller than the chat opens at its first line, so it's read from the start; a card
+  // opens at its end, where its buttons are.
+  const scrollToEnd = (force = false) => {
+    if (!force && !getState().appPrefs.chatAutoScroll) return;
+    const last = log.lastElementChild;
+    const tall = last?.matches('.nadir-bot') && !last.querySelector('[data-confirm]') && last.offsetHeight > log.clientHeight - 24;
+    log.scrollTop = tall ? log.scrollTop + last.getBoundingClientRect().top - log.getBoundingClientRect().top - 10 : log.scrollHeight;
+  };
   // Actions are stored by id so the buttons keep working after a reload.
   const actionsById = Object.fromEntries(Object.entries(actions).filter(([, action]) => action.run).map(([id, action]) => [id, action]));
   const serialize = list => list.map(action => action.href ? { label: action.label, href: action.href } : action.fill ? { label: action.label, fill: action.fill } : action.ask ? { label: action.label, ask: action.ask } : { label: action.label, id: action.id || Object.keys(actionsById).find(id => actionsById[id] === action) });
@@ -712,7 +804,7 @@ export function mountNadir(root) {
     const id = `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     proposals.set(id, command);
     logAction(command.tool || command.kind, command.summary, 'proposed');
-    if (command.followable) lastEvent = { ...command.followable, proposalId: id };
+    lastEvent = command.followable ? { ...command.followable, proposalId: id } : null; // "make it 7" is about the newest card
     return { ...extra, proposal: { id, summary: command.summary, confirm: command.confirm, tool: command.tool || command.kind, ...(command.sessions ? { sessions: command.sessions } : {}) }, intro };
   };
 
@@ -726,12 +818,28 @@ export function mountNadir(root) {
     if (isCrisis(text)) { add('assistant', CRISIS_TEXT, CRISIS_ACTIONS); setBusy(false); return; }
     // The same for roundabout words that check doesn't know (js/commands.js).
     if (mayNeedHelp(text)) { add('assistant', CRISIS_TEXT, CRISIS_ACTIONS); setBusy(false); return; }
-    if (isHelp(text) || isHelp(toEnglish(text))) { add('assistant', helpText(), STARTERS.filter(item => item.fill).map(item => ({ label: item.label, fill: item.fill }))); setBusy(false); return; }
+    // Hurt, threatened, in an emergency, or with nowhere to go: the same calm answer with real help (js/safety.js).
+    const help = safetyReply(text);
+    if (help) { add('assistant', help.text, help.actions, { care: true, safety: true }); setBusy(false); return; }
+    const plain = toEnglish(text);
+    if (lastEvent) lastEvent.age = (lastEvent.age ?? -1) + 1; // how many messages ago it was
+    // "Yes" right after a card presses its button, so nobody thinks something was saved when it wasn't.
+    const card = history.at(-2)?.about ? history.find(entry => entry.proposal?.id === history.at(-2).about)?.proposal : history.at(-2)?.proposal;
+    const waiting = card && !card.status && proposals.has(card.id) ? log.querySelector(`[data-pid="${CSS.escape(card.id)}"]`) : null;
+    if (waiting && YES.test(plain)) {
+      $('[data-confirm]', waiting)?.click();
+      add('assistant', card.status === 'done' ? `${card.result}${lastChange ? ' Say “undo” to take it back.' : ''}` : card.result || 'That didn’t save. Nothing was changed.');
+      setBusy(false);
+      return;
+    }
+    if (waiting && NO.test(plain)) { $('[data-cancel]', waiting)?.click(); lastEvent = null; add('assistant', 'OK, nothing was changed.'); setBusy(false); return; }
+    if (waiting && THANKS.test(plain)) { add('assistant', `You’re welcome! One thing: it isn’t added yet. Tap “${card.confirm}” above, or say “yes”.`, [], { about: card.id }); setBusy(false); return; }
+    if (isHelp(text) || isHelp(plain)) { add('assistant', helpText(), STARTERS.filter(item => item.fill).map(item => ({ label: item.label, fill: item.fill }))); setBusy(false); return; }
     // Commands ("add X to my goals", "create a physics study session tomorrow") are understood here
     // and shown for review; Meridian never changes anything without your tap.
     // Tutor mode still takes calendar and reminder commands ("remind me…", "move chem to 5"); it just
     // doesn't turn study talk like "I want to learn…" into goals.
-    if (/^(?:please\s+|can you\s+)?(?:undo(?:\s+(?:that|it|this|the last (?:one|change|thing)))?|take (?:that|it|this) back)[.!?]*$/i.test(toEnglish(text).trim())) {
+    if (/^(?:please\s+|can you\s+)?(?:undo(?:\s+(?:that|it|this|the last (?:one|change|thing)))?|take (?:that|it|this) back)[.!?]*$/i.test(plain.trim())) {
       const change = lastChange; lastChange = null;
       if (change) change.undo();
       add('assistant', change ? `Undone: ${change.summary}` : 'I can only undo the last thing you confirmed here since you opened this page. Tell me what to change instead, like “delete chem test” or “move chem to 5”.');
@@ -743,19 +851,21 @@ export function mountNadir(root) {
     // Anything not understood goes to the AI as you wrote it.
     const { text: english, lang, swaps } = translate(text);
     const reading = lang ? english : text;
-    const yours = command => (lang && command?.followable && command.kind === 'event' ? eventProposal({ ...command.followable.parsed, title: restoreTitle(command.followable.parsed.title, swaps) }, command.followable.options) : command);
+    const yours = command => (lang && command?.followable && command.kind === 'event' ? withEarly(eventProposal({ ...command.followable.parsed, title: restoreTitle(command.followable.parsed.title, swaps) }, command.followable.options), command.followable.options?.early) : command);
     const intro = (fallback) => (lang ? SAID[lang].intro : fallback);
     // "Make it 7 instead", "actually Thursday", "call it chem review": a change to the last event.
     const follow = lastEvent ? followUp(reading, lastEvent) : null;
     if (follow) {
       // The card it replaces can't be confirmed anymore.
       const old = lastEvent.proposalId && history.find(entry => entry.proposal?.id === lastEvent.proposalId && !entry.proposal.status);
-      if (old) {
-        old.proposal.status = 'cancelled'; old.proposal.result = 'Changed: see below.'; proposals.delete(old.proposal.id); saveHistory(history);
-        log.querySelector(`[data-pid="${CSS.escape(old.proposal.id)}"]`)?.replaceWith(h('p', { class: 'nadir-proposal-result' }, 'Changed: see below.'));
+      if (old && follow.kind !== 'show') {
+        const gone = follow.kind === 'drop' ? 'Cancelled. Nothing was changed.' : 'Changed: see below.';
+        old.proposal.status = 'cancelled'; old.proposal.result = gone; proposals.delete(old.proposal.id); saveHistory(history);
+        log.querySelector(`[data-pid="${CSS.escape(old.proposal.id)}"]`)?.replaceWith(h('p', { class: 'nadir-proposal-result' }, gone));
       }
-      if (follow.kind === 'show') add('assistant', follow.text, follow.links || []);
-      else { const { intro: said, ...extra } = propose(follow, intro(follow.kind === 'event-change' ? 'Here’s the change. Check it, then confirm.' : 'Here it is with that change. Check it, then confirm.')); add('assistant', said, [], extra); }
+      if (follow.kind === 'drop') { lastEvent = null; add('assistant', follow.text); }
+      else if (follow.kind === 'show') add('assistant', follow.text, follow.links || []);
+      else { const { intro: said, ...extra } = propose(follow, intro(follow.kind === 'event-change' ? 'Here’s the change. Check it, then confirm.' : follow.kind === 'event' ? 'Here it is with that change. Check it, then confirm.' : 'Here’s what I’d do. Check it, then confirm.')); add('assistant', said, [], extra); }
       setBusy(false);
       return;
     }
@@ -771,7 +881,10 @@ export function mountNadir(root) {
       setBusy(false);
       return;
     }
-    const command = yours(!tutorChatOn() ? parseCommand(reading) || understand(reading, new Date(), { ai })
+    // Talking something through (with the AI, or a hard moment): a bare "what should I do?" is about that.
+    const before = history.slice(0, -1).findLast(entry => entry.role === 'assistant');
+    const talking = Boolean(before && (before.ai || before.care) && Date.now() - before.at < 30 * 60000);
+    const command = yours(!tutorChatOn() ? parseCommand(reading) || understand(reading, new Date(), { ai, talking })
       : /^(?:please\s+|can you\s+)?(?:remind|schedule|move|reschedule|push|delete|cancel|add\s.*\b(?:calendar|reminder)\b)/i.test(reading.trim()) ? parseCommand(reading) : null);
     if (command) {
       if (command.kind === 'show') add('assistant', lang ? `${SAID[lang].note} ${command.text}` : command.text, command.links || []);
@@ -803,8 +916,8 @@ export function mountNadir(root) {
     live?.remove();
     typing.remove();
     const written = answer && !answer.failed && (answer.ai || answer.stopped);
-    const result = written ? answer : answer?.failed && tutor ? { text: 'I couldn’t reach the AI to answer that, so tutor mode can’t help right now.', actions: [link('Open Study', 'focus.html#study')] } : (tutor ? tutorOfflineReply() : offlineReply(text, context, { guest: !answer?.failed && supabaseConfigured && !aiLocked() }));
-    const extra = answer?.ai ? { ai: true, ...(tutor ? { tutor: true } : {}) } : {};
+    const result = written ? answer : answer?.failed && tutor ? { text: 'I couldn’t reach the AI to answer that, so tutor mode can’t help right now.', actions: [link('Open Study', 'focus.html#study')] } : (tutor ? tutorOfflineReply() : offlineReply(text, context, { guest: !answer?.failed && supabaseConfigured && !aiLocked(), care: Boolean(before?.care) }));
+    const extra = answer?.ai ? { ai: true, ...(tutor ? { tutor: true } : {}) } : result.care ? { care: true } : {};
     const replyActions = [...(result.actions || [])];
     let reply = resolveCalc(result.text || '');
     if (answer?.ai) {
@@ -825,6 +938,8 @@ export function mountNadir(root) {
       }
       parts.next.forEach(label => replyActions.push({ label, ask: label }));
     }
+    // A real answer from the AI moves the talk on: "make it 5" isn't about the last event anymore.
+    if (answer?.ai && reply.length > 160 && !extra.proposal) lastEvent = null;
     if (answer?.stopped) {
       extra.stopped = true;
       reply = answer.text ? splitReply(splitRemember(answer.text).text).text : '';
@@ -847,7 +962,7 @@ export function mountNadir(root) {
   const tutorToggle = $('[data-tutor-toggle]', root);
   // 📷 types up a photo into the message box for you to check before sending: in Tutor mode your handwritten work
   // (or a worksheet); otherwise a flyer, schedule, menu or label (read by Groq or Claude, never Gemini).
-  const photoInput = h('input', { type: 'file', accept: 'image/*,application/pdf', capture: 'environment', class: 'sr', tabindex: '-1', 'aria-hidden': 'true', 'aria-label': 'Choose a photo' });
+  const photoInput = h('input', { type: 'file', accept: 'image/*,application/pdf', class: 'sr', tabindex: '-1', 'aria-hidden': 'true', 'aria-label': 'Choose a photo' });
   const photo = h('button', { type: 'button', class: 'ghost nadir-photo', 'data-chat-photo': '', 'aria-label': 'Type up a photo of my work', title: 'Photo of my work', hidden: '' }, '📷');
   photo.addEventListener('click', () => photoInput.click());
   photoInput.addEventListener('change', async () => {

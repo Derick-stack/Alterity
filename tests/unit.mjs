@@ -5,7 +5,9 @@ import { readFileSync } from 'node:fs';
 
 process.env.TZ = 'America/New_York';
 const memory = {};
-globalThis.localStorage = { getItem: key => memory[key] ?? null, setItem: (key, value) => { memory[key] = String(value); }, removeItem: key => { delete memory[key]; } };
+const storage = { getItem: key => memory[key] ?? null, setItem: (key, value) => { memory[key] = String(value); }, removeItem: key => { delete memory[key]; }, clear: () => Object.keys(memory).forEach(key => delete memory[key]) };
+// Like a real one: its keys can be listed.
+globalThis.localStorage = new Proxy({}, { get: (target, name) => storage[name] ?? memory[name], ownKeys: () => Object.keys(memory), getOwnPropertyDescriptor: (target, name) => (name in memory ? { value: memory[name], enumerable: true, configurable: true } : undefined) });
 globalThis.window = { setTimeout, clearTimeout };
 
 const root = new URL('..', import.meta.url);
@@ -972,6 +974,12 @@ test('premium details: greeting, memories, smart reminders, readable export', as
   assert.deepEqual(nudges, ['“Read” is still open today', 'Chem test tomorrow', '“Essay” is due tomorrow']);
   assert.equal(extras.smartNudges(busy, new Date(2027, 2, 10, 10)).length, 1, 'only the goal before evening and 3 pm');
   assert.equal(extras.smartNudges({ ...busy, appPrefs: { smartReminders: { habits: false, tests: false, goals: false, time: '20:00' } } }, now).length, 0, 'each can be turned off');
+  // Someone who only just arrived isn't told their habits are still open; a day later, or once they've logged one, they are.
+  const arrived = ms => ({ ...busy, onboarding: { completed: true, skipped: true, startedAt: now.getTime() - ms } });
+  assert.equal(extras.smartNudges(arrived(60_000), now).some(nudge => nudge.id === 'habits'), false, 'not in the first minutes');
+  assert.equal(extras.smartNudges({ ...busy, onboarding: { startedAt: null } }, now).some(nudge => nudge.id === 'habits'), false, 'nor before setting up');
+  assert.equal(extras.smartNudges(arrived(25 * 36e5), now).some(nudge => nudge.id === 'habits'), true);
+  assert.equal(extras.smartNudges({ ...arrived(60_000), habitLogs: { '2027-03-09': { h1: { status: 'yes' } } } }, now).some(nudge => nudge.id === 'habits'), true, 'they do use habits');
 
   const layout = extras.homeLayout({ appPrefs: { homeOrder: ['devotional', 'today'], homePinned: ['devotional'] } });
   assert.deepEqual(layout.slice(0, 3).map(card => `${card.id}:${card.shown}`), ['devotional:true', 'today:true', 'habits:true']);
@@ -1162,7 +1170,7 @@ test('Meridian: events said plainly, with no “add”, become events to confirm
 test('Meridian: talking isn’t turned into events', async () => {
   usedApp();
   const ask = await meridian();
-  for (const said of ['I failed my chem test on Friday', 'I’m nervous about the test tomorrow', 'What is a mole?', 'Friday was awful', 'can you help me study for friday', 'I can’t wait for friday', 'My grandma has cancer', 'why is the sky blue', 'how do i study for a test', 'how do i focus better', 'show me a quick workout', 'I love basketball', 'tell me about Moses', 'I did great today and I want to talk about it', 'where is France', 'write an essay about dogs due friday', 'my friend is moving away saturday and i feel sad']) assert.equal(ask(said), null, said);
+  for (const said of ['I failed my chem test on Friday', 'I’m nervous about the test tomorrow', 'What is a mole?', 'Friday was awful', 'can you help me study for friday', 'I can’t wait for friday', 'My grandma has cancer', 'why is the sky blue', 'how do i focus better', 'show me a quick workout', 'I love basketball', 'tell me about Moses', 'I did great today and I want to talk about it', 'where is France', 'write an essay about dogs due friday', 'my friend is moving away saturday and i feel sad']) assert.equal(ask(said), null, said);
   // "Thanks" with the AI off gets a short reply, never an event.
   assert.equal(ask('thanks')?.kind || 'show', 'show');
 });
@@ -1198,7 +1206,7 @@ test('Meridian: answers questions about your own calendar', async () => {
   assert.match(say('what’s on my calendar today'), /6:30\sPM.*Youth group/, 'repeating events count');
   assert.doesNotMatch(say('what’s on my calendar today'), /Science fair/);
   assert.match(say('what do i have saturday'), /10:00\sAM.*Chemistry test/);
-  assert.match(say('what’s on my calendar tomorrow'), /Nothing/);
+  assert.match(say('what’s on my calendar tomorrow'), /4:00\sPM Review: Chemistry/); // the session planned for the test, as the Calendar shows it
   assert.match(say('am i free thursday'), /free/i);
   assert.match(say('do i have anything saturday?'), /Chemistry test/);
   assert.match(say('what’s coming up'), /Youth group[\s\S]*Chemistry test/);
@@ -1206,7 +1214,7 @@ test('Meridian: answers questions about your own calendar', async () => {
   assert.match(say('when is my chemistry test'), /Saturday, Mar 13 at 10:00\sAM.*3 days/);
   assert.match(say('what time is youth group'), /Wednesday, Mar 10 at 6:30\sPM/);
   assert.match(ask('cancel youth group').summary, /every Wednesday/, 'not the date it first started');
-  assert.equal(ask('what time is it in Paris'), null);
+  assert.match(ask('what time is it in Paris').text, /in Paris\.$/); // that city's time, never yours
 });
 
 test('Meridian: goals, habits, grades, cards and lifts, from what you’ve saved', async () => {
@@ -1367,7 +1375,7 @@ test('Meridian: the way people really type', async () => {
   check('how many days until christmas', 'show', /290 days/);
   check('when is easter', 'show', /Sunday, Mar 28.*18 days/);
   check('when is thanksgiving', 'show', /Thursday, Nov 25/);
-  check('how many days until summer', 'show', /“summer”.*calendar/i);
+  check('how many days until summer', 'show', /first day of summer is in \d+ days.*last day of school/i);
   check('what day is it', 'show', /Wednesday, March 10, 2027/);
   check('what time is it', 'show', /3:00\sPM/);
   check('when am i free tomorrow', 'show', /free/i);
@@ -1429,7 +1437,7 @@ test('Meridian: the way people really type', async () => {
   check('make the text bigger', 'show', /Text size/);
   check('change the color to blue', 'show', /Accent color/);
   check('is my data private', 'show', /this device/);
-  check('whats new', 'show', /Daily Three/);
+  check('whats new', 'show', /New in Alterity/);
   check('i found a bug', 'show', /report/i);
   check('play some music', 'show', /music/i);
   check('play worship music', 'show', /Worship music/);
@@ -2330,7 +2338,7 @@ test('Meridian plans around free time: "I\'m free after 3, when can I study?"', 
   const state = { calendarEvents: [{ id: 'a', title: 'Practice', date: '2027-03-10', time: '16:00', minutes: 90, recurrence: recur }, { id: 'b', title: 'Dinner', date: '2027-03-10', time: '19:00', recurrence: recur }], studyExams: { Chemistry: '2027-03-15' }, studyPrefs: { time: '16:00' } };
   assert.deepEqual(freeWindows(state, new Date(2027, 2, 10), { from: 15 * 60, to: 22 * 60 }), [[900, 960], [1050, 1140], [1200, 1320]]);
   const plan = freeTime("I'm free after 3, when can I study?", NOW, state);
-  assert.match(plan.summary, /^You’re free today: 3:00\sPM–4:00\sPM, 5:30\sPM–7:00\sPM, after 8:00\sPM\. Add “Chemistry study” at 3:00\sPM for 60 minutes\?/);
+  assert.match(plan.summary, /^You’re free today: 3:00\sPM–4:00\sPM, 5:30\sPM–7:00\sPM, after 8:00\sPM\. Add “Chemistry study” at 3:00\sPM for 1 hour\?/);
   assert.equal(plan.followable.parsed.time, '15:00');
   assert.match(freeTime('I\'m free from 3 to 6, when should I study for chem', NOW, state).summary, /“Chem study” at 3:00\sPM/);
   assert.match(freeTime('find me 30 minutes to work out', NOW, state).summary, /“Workout” at 3:00\sPM for 30 minutes/);
@@ -2355,7 +2363,7 @@ test('Meridian in Spanish, French and Portuguese, without the AI', async () => {
   assert.match(ask('iglesia todos los domingos a las 10').summary, /every Sunday at 10:00\sAM/);
   assert.match(ask('reunión el 12 de enero a las 3 de la tarde').summary, /Jan 12 at 3:00\sPM/);
   assert.match(ask('¿Qué tengo mañana?').text, /tomorrow/i);
-  assert.match(ask('Estoy libre después de las 3, ¿cuándo puedo estudiar?').summary, /at 3:00\sPM for 60 minutes/);
+  assert.match(ask('Estoy libre después de las 3, ¿cuándo puedo estudiar?').summary, /at 3:00\sPM for 1 hour/);
   r = ask("Rappelle-moi d'appeler maman demain à 20h");
   assert.match(r.summary, /“Appeler maman” on Thursday, Mar 11 at 8:00\sPM/);
   r = ask('Ajoute contrôle de maths lundi à 8h30');
@@ -2445,7 +2453,7 @@ test('Meridian: weather from Open-Meteo, with only the city sent', async () => {
   assert.equal(weatherAsk('explain how weather works'), null);
   assert.equal(weatherAsk('whether i should go'), null);
   assert.equal(weatherAsk('chem test friday at 8'), null);
-  assert.deepEqual(weatherAsk('will it rain tomorrow'), { when: 'tomorrow' });
+  assert.deepEqual(weatherAsk('will it rain tomorrow'), { when: 'tomorrow', wet: 'rain' });
   assert.equal(weatherAsk('weather in Austin').place, 'austin');
   assert.equal(weatherAsk('do i need an umbrella').gear, 'umbrella');
   assert.equal(weatherAsk('weather this weekend').when, 'weekend');
@@ -2507,4 +2515,643 @@ test('Meridian: several chats, read-aloud text and speaking first', async () => 
   assert.equal(firstWord({ ...base, calendarEvents: [{ ...base.calendarEvents[0], date: '2027-03-20' }] }, NOW), null, 'quiet when the test is far off');
   assert.equal(firstWord({ ...base, studyExams: { Biology: '2027-03-11' }, calendarEvents: [] }, NOW).text, 'Biology test is tomorrow. Study today?');
   assert.equal(firstWord(base, new Date(2027, 2, 10, 22, 0)), null, 'not late at night');
+});
+
+test('languages: English stays English, even with “as”, “8h” or a Spanish name in it', async () => {
+  const { languageOf } = await import(new URL('js/languages.js', root));
+  const english = ['mark reading as done', 'mark my homework as done', 'check off prayer as done', 'same as last week', 'as if', 'slept 8h', 'i slept 8h last night', 'studied 2h today', 'study chem 2h tomorrow', 'worked out 1h', 'send the doc as soon as possible', 'use this as my goal: read 20 books', 'add gym as a habit',
+    'lunch at la quinta friday noon', 'dinner with quinta tomorrow', 'el paso trip next friday', 'add quinceañera saturday at 6', 'meet at cafe demain', 'las vegas trip in june', 'los angeles trip friday', 'de la cruz birthday saturday at 5', 'dia de los muertos party friday at 7', 'la la land movie night friday', 'band solo friday', 'call mama', 'call papa at 6', 'buy mayo', 'gym mon wed fri', 'match is saturday', 'comment on her essay', 'pour more water', 'agenda', 'no', 'me too', 'a or b', 'i do'];
+  for (const said of english) assert.equal(languageOf(said), '', said);
+  const spanish = ['hola', 'gracias', 'cómo estás', 'estoy triste', 'me siento solo', 'borra práctica', 'nueva meta correr 5k', 'mueve dentista al jueves', 'examen viernes', 'practica martes 5', 'hazlo a las 6', 'qué tiempo hace hoy', 'va a llover mañana', 'me gusta el fútbol', 'domingo'];
+  const french = ['bonjour', 'merci', 'je suis fatigué', 'j’ai un contrôle de maths vendredi', 'dentiste mardi 15h30', 'quel temps fait-il', 'ajoute dentiste mardi à 15h30'];
+  const portuguese = ['oi', 'obrigado', 'treino toda terça às 5', 'tenho prova de química na sexta', 'me lembre de estudar amanha as 4', 'vai chover amanhã', 'estou triste'];
+  for (const [lang, list] of [['es', spanish], ['fr', french], ['pt', portuguese]]) for (const said of list) assert.equal(languageOf(said), lang, said);
+});
+
+test('languages: moves, deletes, “tengo examen” and the weather in Spanish, French and Portuguese', async () => {
+  const { translate, restoreTitle } = await import(new URL('js/languages.js', root));
+  const { parseCommand } = await import(new URL('js/commands.js', root));
+  const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const { weatherAsk } = await import(new URL('js/weather.js', root));
+  const NOW = new Date(2027, 2, 10, 13, 5); // a Wednesday
+  const title = said => { const { text, swaps } = translate(said); const card = parseCommand(text, NOW) || understand(text, NOW); return card?.followable ? restoreTitle(card.followable.parsed.title, swaps) : card?.text || ''; };
+  assert.equal(title('tengo examen de matemáticas el martes'), 'Examen de matemáticas');
+  assert.equal(title('tengo un examen de historia el lunes a las 9'), 'Examen de historia');
+  assert.equal(title("j'ai un contrôle de maths vendredi"), 'Contrôle de maths');
+  assert.equal(title('tenho prova de química na sexta'), 'Prova de química');
+  assert.equal(translate('mueve dentista al jueves').text, 'move dentist to Thursday');
+  assert.equal(translate('déplace dentiste à jeudi').text, 'move dentist to Thursday');
+  assert.equal(translate('mude dentista para quinta').text, 'move dentist to Thursday');
+  assert.equal(translate('mueve práctica a las 6').text, 'move practice to 6');
+  assert.equal(translate('borra práctica').text, 'delete practice');
+  assert.equal(translate('cancela la práctica de hoy').text, 'cancel practice today');
+  // "Tengo hambre hoy" (I'm hungry) is not an event.
+  assert.equal(title('tengo hambre hoy'), '');
+  for (const [said, when] of [['¿qué tiempo hace hoy?', 'today'], ['va a llover mañana', 'tomorrow'], ['quel temps fait-il demain ?', 'tomorrow'], ['vai chover amanhã', 'tomorrow'], ['previsão do tempo para hoje', 'today']]) assert.equal(weatherAsk(translate(said).text)?.when, when, `${said} → ${translate(said).text}`);
+  assert.equal(weatherAsk(translate('qué tiempo hace en Madrid').text).place, 'madrid');
+});
+
+test('languages: a hello, a thank you and a hard day get an answer in that language without the AI', async () => {
+  const { smallTalk } = await import(new URL('js/languages.js', root));
+  const { offlineReply } = await import(new URL('js/nadir.js', root));
+  assert.match(smallTalk('hola').text, /^¡Hola!/);
+  assert.match(smallTalk('muchas gracias').text, /De nada/);
+  assert.match(smallTalk('bonjour').text, /^Bonjour/);
+  assert.match(smallTalk('merci').text, /De rien/);
+  assert.match(smallTalk('oi').text, /^Oi/);
+  assert.match(smallTalk('obrigada').text, /De nada/);
+  // Someone sad or lonely gets a person to talk to, in their language, with the Spanish 988 line.
+  assert.match(smallTalk('estoy muy triste').text, /988[\s\S]*AYUDA/);
+  assert.match(smallTalk('me siento solo').text, /988/);
+  assert.match(smallTalk('je suis triste').text, /3114/);
+  assert.match(smallTalk('estou triste').text, /188/);
+  assert.equal(smallTalk('hello'), null);
+  assert.equal(smallTalk('¿cuál es la capital de Francia?'), null, 'a real question is not small talk');
+  assert.match(offlineReply('¿cuál es la capital de Francia?', undefined, { guest: true }).text, /sin la IA/i);
+  assert.match(offlineReply('hola', undefined, { guest: true }).text, /^¡Hola!/);
+});
+
+test('weather: only real weather questions, with the right day, time of day and place', async () => {
+  const { weatherAsk, weatherReply } = await import(new URL('js/weather.js', root));
+  const is = (said, want) => assert.deepEqual(weatherAsk(said), want, said);
+  // Not about the weather outside.
+  for (const said of ['what temperature do i bake chicken at', 'what temperature does water boil at', 'whats the temperature of the sun', 'how does temperature affect reaction rate', 'convert the temperature to celsius', 'im under the weather', 'i feel under the weather today', 'weather project due friday', 'remind me to check the weather tomorrow at 7', 'add weather test to my calendar friday', 'study weather and climate', 'whats the difference between weather and climate',
+    'is it cold in space', 'how hot is lava', 'is it nice to sleep in', 'is it hot in here or is it me', 'does it get cold on mars', 'will it be hard', 'should i wear my jacket to the interview or a tie', 'what is a cold front', 'i have a weather quiz monday', 'explain the weather map']) is(said, null);
+  // Places: commas, accents, two words, a ZIP code; and words that aren't places.
+  is('whats the weather in portland, oregon', { when: 'today', place: 'portland, oregon' });
+  is('what’s the weather in Montréal?', { when: 'today', place: 'montréal' });
+  is('weather in new york city tomorrow', { when: 'tomorrow', place: 'new york city' });
+  is('weather in 78701', { when: 'today', place: '78701' });
+  is('whats the weather like in dallas this weekend', { when: 'weekend', place: 'dallas' });
+  is('is it raining in seattle', { when: 'now', place: 'seattle' });
+  is('how hot is it in phoenix right now', { when: 'now', place: 'phoenix' });
+  is('is it going to be cold for my game', { when: 'today' });
+  is('weather at the beach tomorrow', { when: 'tomorrow' });
+  is('will it rain during my game saturday', { when: 6, wet: 'rain' });
+  // Times of day, short day names and the days ahead.
+  is('will it rain in the morning', { when: 'today', part: 'morning', wet: 'rain' });
+  is('will it rain tomorrow afternoon', { when: 'tomorrow', part: 'afternoon', wet: 'rain' });
+  is('is it going to rain at 5', { when: 'today', hour: 17, wet: 'rain' });
+  is('how cold will it be tonight', { when: 'today', part: 'night' });
+  is('weather thurs', { when: 4 });
+  is('weather tues', { when: 2 });
+  is('weather for the next few days', { when: 'week' });
+  is('whats the weather like next week', { when: 'week' });
+  is('forecast this week', { when: 'week' });
+  is('set my weather city to Austin, TX', { when: 'today', place: 'austin, tx', setting: true });
+  is('i live in portland, oregon', { when: 'today', place: 'portland, oregon', setting: true });
+  // The answers.
+  localStorage.setItem('alterity-weather-place', JSON.stringify({ name: 'Austin, Texas', lat: 30.27, lon: -97.74 })); localStorage.removeItem('alterity-weather-cache');
+  const NOW = new Date(2027, 2, 10, 15, 5); // Wednesday, 3:05 pm
+  const days = 7; const at = (day, hour) => (day === 1 && hour >= 6 && hour < 12 ? 70 : day === 0 && hour === 17 ? 45 : 5);
+  const hourly = { time: [], temperature_2m: [], precipitation_probability: [], weather_code: [] };
+  for (let day = 0; day < days; day += 1) for (let hour = 0; hour < 24; hour += 1) { hourly.time.push(`2027-03-${10 + day}T${String(hour).padStart(2, '0')}:00`); hourly.temperature_2m.push(50 + hour); hourly.precipitation_probability.push(at(day, hour)); hourly.weather_code.push(day === 1 && hour < 12 ? 61 : 1); }
+  const fake = async () => new Response(JSON.stringify({ current: { temperature_2m: 71.4, apparent_temperature: 72, weather_code: 2 }, daily: { weather_code: [2, 61, 1, 73, 1, 1, 1], temperature_2m_max: [75, 66, 70, 30, 60, 61, 62], temperature_2m_min: [55, 50, 51, 20, 40, 41, 42], precipitation_probability_max: [45, 80, 0, 60, 0, 0, 5] }, hourly }), { status: 200 });
+  const say = async said => (await weatherReply(weatherAsk(said), NOW, fake)).text;
+  // It's past noon, so "in the morning" is tomorrow morning; and the question gets a straight answer first.
+  assert.match(await say('will it rain in the morning'), /^Rain looks likely tomorrow morning \(70%\)\.\n🌦️ In Austin, Texas, tomorrow morning: 56–61°[FC], light rain\.\nBring an umbrella\.$/);
+  assert.match(await say('is it going to rain at 5'), /^It might rain around 5:00 PM \(45%\)\./);
+  assert.match(await say('will it rain friday'), /^No rain expected Friday\./);
+  assert.match(await say('will it rain tomorrow'), /^Rain looks likely tomorrow \(80%\)\./);
+  assert.match(await say('how cold will it be tonight'), /tonight: 68–73°[FC]/);
+  // Snow isn't an umbrella.
+  const snow = await say('weather saturday');
+  assert.match(snow, /Saturday: snow, high 30°/); assert.match(snow, /Dress warm/); assert.doesNotMatch(snow, /umbrella/);
+  const week = await say('weather this week');
+  assert.equal(week.split('\n').length, 8, week); assert.match(week, /Today: .*75° \/ 55°/); assert.match(week, /Sat: 🌨️ 30° \/ 20°, 60%/);
+});
+
+test('sets from chat: only things you did, in the ways people write them', async () => {
+  const { readSets, setsProposal } = await import(new URL('js/meridian-lifts.js', root));
+  const { understand } = await import(new URL('js/meridian-answers.js', root));
+  // Questions, plans, other people and things you can't do yet are never saved as a set.
+  for (const said of ['how do i do 10 pull ups', 'is 135 for 5 good for bench', 'what muscles do 3 sets of 10 pushups work', 'my friend can bench 225 for 5', 'i cant do 10 push ups', 'i can’t bench 135 for 5 yet', 'i want to bench 225 for 5', 'give me a workout with 20 push ups', 'make me a routine with squats 3x5', 'should i squat 225 3x5', 'why is bench 135x5 hard',
+    'he squatted 315 for 3', 'my brother did 50 pushups', 'my goal is bench 225 for 1', 'gonna bench 135 for 5 tomorrow', 'trying to do 20 push ups', 'do 20 push ups', 'add a habit 20 push ups every day', 'the row 3 seat 5 ticket', 'i got 3 dips and chips', 'if i bench 135 for 5 what is my max', 'teach me to do 10 dips', 'warm up with 10 push ups', 'when i did 20 push ups my arm hurt', 'coach said 3x10 squats at 95']) assert.equal(readSets(said, 'lb'), null, said);
+  const read = said => { const got = readSets(said, 'lb'); return got && [got.id, got.sets.length, got.sets[0].reps, Math.round(got.sets[0].weight * 2.20462)]; };
+  for (const [said, want] of [['i benched 135 for 5', ['barbell-bench-press', 1, 5, 135]], ['bench 135x5x3', ['barbell-bench-press', 3, 5, 135]], ['squat 3x5x225', ['back-squat', 3, 5, 225]], ['squat 225 3x5', ['back-squat', 3, 5, 225]], ['3x5 squats at 225', ['back-squat', 3, 5, 225]], ['bench 135 3 sets of 5', ['barbell-bench-press', 3, 5, 135]],
+    ['i curled 25s for 12', ['db-curl', 1, 12, 25]], ['dumbbell rows 40s 3x10', ['one-arm-db-row', 3, 10, 40]], ['did 20 push ups', ['push-up', 1, 20, 0]], ['i just did 3 sets of 10 push-ups', ['push-up', 3, 10, 0]], ['pull ups 3x8', ['pull-up', 3, 8, 0]], ['leg press 300 for 10', ['leg-press', 1, 10, 300]], ['3 sets of 15 crunches', ['crunch', 3, 15, 0]],
+    ['i did 50 jumping jacks', ['jumping-jack', 1, 50, 0]], ['calf raises 3x20', ['standing-calf-raise', 3, 20, 0]], ['lateral raises 15s 3x12', ['lateral-raise', 3, 12, 15]], ['new pr bench 185', ['barbell-bench-press', 1, 1, 185]], ['hit 225 on deadlift today', ['deadlift', 1, 1, 225]], ['bench pr 185', ['barbell-bench-press', 1, 1, 185]], ['wall sit 60 seconds', ['wall-sit', 1, 60, 0]], ['hip thrust 185 4x8', ['hip-thrust', 4, 8, 185]]]) assert.deepEqual(read(said), want, said);
+  // A weight with no reps is asked about, not guessed.
+  const NOW = new Date(2027, 2, 10, 15, 5); const state = normalized({ workoutPrefs: { unit: 'lb' }, workoutSessions: [] });
+  assert.match(understand('i benched 135 today', NOW, { state })?.text || '', /How many reps.*“bench 135 for 5”/);
+  assert.match(setsProposal('i benched 135 for 5', NOW, state).summary, /135 lb × 5 reps/);
+  assert.match(understand('i did 3 sets of squats', NOW, { state }).text, /How many in each\? Say it like “3 sets of 10 squats”/);
+  assert.match(understand('3 sets of 10 squats', NOW, { state }).summary, /Bodyweight squat: 3 sets of 10 reps/);
+  // Several lifts at once: how to write them, not a circuit to do.
+  assert.match(understand('i did bench squat and deadlift today', NOW, { state })?.text || '', /“bench 135 for 5”/);
+});
+
+test('follow-ups: the event’s own week, lengths, later/earlier, “cancel it”, and how people really say it', async () => {
+  const { parseCommand, followUp } = await import(new URL('js/commands.js', root));
+  const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const NOW = new Date(2026, 11, 25, 10, 0); // a Friday
+  const last = said => (parseCommand(said, NOW) || understand(said, NOW)).followable;
+  const say = (first, then, extra = {}) => { const got = followUp(then, { ...last(first), ...extra }, NOW); return got ? got.summary || got.text : null; };
+  // A day of the week is the one in the event's own week (its own hint says “make it Thursday”), never one already past.
+  assert.match(say('piano recital first week of june', 'make it thursday'), /Thursday, Jun 3/);
+  assert.match(say('chem study jan 14 at 7', 'actually friday'), /Friday, Jan 15 at 7:00\sPM/);
+  assert.match(say('chem study jan 14 at 7', 'actually monday'), /Monday, Jan 11/);
+  assert.match(say('chem study jan 14 at 7', 'make it sunday'), /Sunday, Jan 17/);
+  assert.match(say('dentist tuesday at 3', 'actually friday'), /Friday, Jan 1 at 3:00\sPM/);
+  assert.match(say('dentist tuesday at 3', 'make it saturday'), /Saturday, Jan 2/);
+  assert.match(say('party saturday at 6', 'actually wednesday'), /Wednesday, Dec 30/);
+  assert.match(say('dentist tuesday at 3', 'make it next friday'), /Friday, Jan 1/);
+  assert.match(say('dentist tuesday at 3', 'tomorrow instead'), /Saturday, Dec 26 at 3:00\sPM/);
+  // “Saturday morning” is in the morning.
+  assert.match(say('chem study thursday at 8', 'no wait saturday morning'), /Saturday, Jan 2 at 8:00\sAM/);
+  assert.match(say('dentist tuesday at 3', 'make it the morning'), /Tuesday, Dec 29 at 9:00\sAM/);
+  assert.match(say('run tomorrow at 7am', 'make it in the evening'), /Dec 26 at 7:00\sPM/);
+  // How long it is, and the card says so.
+  for (const [then, want] of [['make it an hour', /for 1 hour\./], ['make it 2 hours long', /for 2 hours\./], ['for 45 minutes', /for 45 minutes\./], ['make it an hour and a half', /for 1 hour 30 minutes\./], ['make it 5 to 6:30', /at 5:00\sPM for 1 hour 30 minutes\./]]) assert.match(say('chem study tomorrow at 7', then), want, then);
+  assert.match((parseCommand('i work every saturday from 10 to 4', NOW) || understand('i work every saturday from 10 to 4', NOW)).summary, /every Saturday at 10:00\sAM for 6 hours, starting Saturday, Dec 26\./);
+  // The time, said other ways.
+  for (const then of ['6:45 actually', 'make it 6:45', 'no 6:45', 'wait 6:45pm', 'can we do 6:45', 'lets do 6:45', 'its at 6:45', 'it starts at 6:45', '6:45', 'on second thought make it 6:45', 'change it to 6:45 pls', 'reschedule it to 6:45']) assert.match(say('practice at 5 tomorrow', then) || '', /at 6:45\sPM/, then);
+  for (const [then, time] of [['push it back 15 minutes', '5:15'], ['push it back an hour', '6:00'], ['make it an hour later', '6:00'], ['an hour later', '6:00'], ['make it 30 min earlier', '4:30'], ['move it up an hour', '4:00'], ['30 minutes earlier please', '4:30'], ['bump it back half an hour', '5:30']]) assert.match(say('practice at 5 tomorrow', then) || '', new RegExp(`at ${time}\\sPM`), then);
+  assert.match(say('practice at 5 tomorrow', 'push it back a day'), /Sunday, Dec 27 at 5:00\sPM/);
+  assert.match(say('practice at 5 tomorrow', 'a week later'), /Saturday, Jan 2/);
+  // Repeats.
+  assert.match(say('practice at 5 tomorrow', 'every tuesday'), /every Tuesday at 5:00\sPM/);
+  assert.match(say('practice at 5 tomorrow', 'make it weekly'), /every Saturday at 5:00\sPM/);
+  assert.match(say('practice every tuesday at 5', 'just this once'), /on Tuesday, Dec 29 at 5:00\sPM/);
+  assert.match(say('church first sunday of every month at 10', 'actually second sunday'), /second Sunday of every month at 10:00\sAM/);
+  // Its name.
+  assert.match(say('dentist tuesday at 3', 'change the name to orthodontist'), /“Orthodontist”/);
+  assert.match(say('dentist tuesday at 3', 'change it to orthodontist'), /“Orthodontist”/);
+  // Taking it back: a card that isn't confirmed yet is dropped; a saved event is offered for deleting.
+  for (const then of ['cancel it', 'delete that', 'nvm', 'never mind', 'forget it', 'no', 'dont add it', 'scratch that']) assert.equal(followUp(then, last('dentist tuesday at 3'), NOW)?.kind, 'drop', then);
+  const saved = parseCommand('dentist tuesday at 3', NOW) || understand('dentist tuesday at 3', NOW); const { eventId } = saved.apply(); const kept = { ...saved.followable, eventId };
+  assert.equal(followUp('cancel it', kept, NOW).kind, 'event-delete');
+  assert.equal(followUp('delete that', kept, NOW).kind, 'event-delete');
+  assert.equal(followUp('never mind', kept, NOW), null, 'saying never mind later on does not delete anything');
+  // “Remind me an hour before”.
+  assert.match(followUp('remind me an hour before', kept, NOW).summary, /“Dentist at 3:00\sPM” on Tuesday, Dec 29 at 2:00\sPM/);
+  assert.match(followUp('remind me an hour before too', kept, NOW).summary, /at 2:00\sPM/);
+  assert.match(followUp('and remind me the night before', kept, NOW).summary, /Monday, Dec 28 at 8:00\sPM/);
+  assert.match(followUp('remind me an hour before', last('dentist tuesday at 3'), NOW).summary, /And I’ll remind you/);
+  // Not follow-ups.
+  for (const then of ['how many sets should i do', 'make it make sense', 'make it fun', 'what about lunch', 'how about you', 'what time is it', 'whats on friday', 'no school friday', 'wait what', 'its cold', 'its my birthday', 'for my mom', 'it starts tomorrow and i am scared', 'call it a day', 'cancel practice', 'delete chem test', 'i have practice at 6', 'remind me to call mom at 8', 'dentist wednesday at 4', 'i want to die', 'change my name to sam']) assert.equal(followUp(then, last('dentist tuesday at 3'), NOW), null, then);
+  // Later in the chat only clear ones still count, and after a while none do.
+  assert.equal(followUp('6:45', { ...last('dentist tuesday at 3'), age: 1 }, NOW), null);
+  assert.match(followUp('make it 6:45', { ...last('dentist tuesday at 3'), age: 2 }, NOW).summary, /6:45/);
+  assert.equal(followUp('make it 6:45', { ...last('dentist tuesday at 3'), age: 4 }, NOW), null);
+});
+
+test('Meridian without the AI: loss, heartbreak, feeling ill and feeling like a failure get a kind answer', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const { offlineReply, buildContext, planWorkoutReply } = await import(new URL('js/nadir.js', root));
+  const answer = said => { const found = parseCommand(said, NOW) || understand(said, NOW); return found ? found.summary || found.text : (planWorkoutReply?.(said) || offlineReply(said, buildContext(), { guest: true })).text; };
+  for (const [said, pattern] of [
+    ['my dog died', /so sorry about your dog/i], ['my grandpa passed away last night', /so sorry about your grandpa/i], ['we had to put my cat down', /so sorry about your cat/i], ['i lost my grandma', /so sorry about your grandma/i], ['my best friend died', /so sorry about your best friend/i],
+    ['my grandma is in the hospital', /sorry about your grandma/i], ['my mom has cancer', /sorry about your mom/i], ['my dad had a heart attack', /sorry about your dad/i],
+    ['i got dumped today', /sorry/i], ['my girlfriend broke up with me', /sorry/i], ['she cheated on me', /sorry/i],
+    ['i dont feel good', /rest.*not medical advice/is], ['i have a headache', /rest.*not medical advice/is], ['i think i have a fever', /rest.*not medical advice/is], ['im feeling under the weather', /rest.*not medical advice/is], ['i threw up', /rest.*not medical advice/is],
+    ['i feel like a failure', /isn’t who you are/i], ['im such a loser', /isn’t who you are/i], ['i feel worthless', /988/], ['im so stupid', /isn’t who you are/i], ['nobody likes me', /988/]
+  ]) assert.match(answer(said), pattern, said);
+  // The people and pets who died get no to-do list, and there's always a way to reach someone.
+  assert.match(answer('my dog died'), /988/); assert.doesNotMatch(answer('my dog died'), /habit|workout|circuit/i);
+  // Not a loss: things that break, and figures of speech.
+  for (const said of ['my phone died', 'my laptop died', 'my car died', 'i lost my keys', 'i lost my homework', 'i lost my phone', 'that joke killed me i died', 'my grandma is coming friday']) assert.doesNotMatch(answer(said), /so sorry about your/i, said);
+  // Asked right after, "what should I do" is about that, not about today's list.
+  const after = offlineReply('what should i do', buildContext(), { guest: true, care: true }).text;
+  assert.match(after, /one small|don’t have to/i); assert.doesNotMatch(after, /next best three|Daily Three/);
+  assert.equal(understand('what should i do', NOW, { talking: true }), null); assert.equal(understand('what should i do today', NOW, { talking: true })?.kind, 'show');
+});
+
+test('Meridian on its own: the first things people try (a coin, dice, a joke, a birthday)', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const say = (said, options) => { const found = parseCommand(said, NOW) || understand(said, NOW, options); return found ? found.summary || found.text : ''; };
+  for (let i = 0; i < 20; i += 1) {
+    assert.match(say('flip a coin'), /^(?:Heads|Tails)\.$/); assert.match(say('heads or tails'), /^(?:Heads|Tails)\.$/);
+    assert.ok(Number(/\d+/.exec(say('roll a dice'))[0]) <= 6); assert.ok(Number(/\d+/.exec(say('roll a d20'))[0]) <= 20); assert.match(say('roll 2 dice'), /^\d and \d: \d+ in all\.$/);
+    const picked = Number(/\d+/.exec(say('pick a number between 1 and 10'))[0]); assert.ok(picked >= 1 && picked <= 10);
+    assert.match(say('pizza or tacos, you pick'), /^(?:Pizza|Tacos)\.$/); assert.match(say('pick one: chem or math'), /^(?:Chem|Math)\.$/);
+  }
+  assert.match(say('tell me a joke'), /\n/); assert.match(say('its my birthday'), /Happy birthday/); assert.match(say('merry christmas'), /Merry Christmas/); assert.match(say('happy new year'), /Happy New Year/); assert.match(say('happy thanksgiving'), /Happy Thanksgiving/);
+  // With the AI on, talk is the AI's; chance never is.
+  for (const said of ['tell me a joke', 'its my birthday', 'merry christmas']) assert.equal(say(said, { ai: true }), '', said);
+  assert.match(say('flip a coin', { ai: true }), /Heads|Tails/);
+  assert.match(say('my birthday is june 4'), /June 4|Jun 4/);
+});
+
+test('Meridian: to-dos and chapters: “cross off essay”, “what’s on my list”, “read me Psalm 23”', async () => {
+  usedApp();
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const read = said => parseCommand(said, NOW) || understand(said, NOW);
+  assert.match(read('whats on my list').text, /Lab write-up/);
+  for (const said of ['cross off lab write-up', 'check off the lab write up', 'finished my lab write-up', 'done with the lab write-up', 'i did my lab write-up']) assert.match(read(said)?.summary || '', /Check off “Lab write-up” on your to-do list/, said);
+  const done = read('cross off lab write-up').apply(); assert.equal(store.getState().focusTasks.find(item => item.title === 'Lab write-up').done, true);
+  done.undo(); assert.equal(store.getState().focusTasks.find(item => item.title === 'Lab write-up').done, false);
+  assert.match(read('cross off taxes').text, /don’t see “taxes”/);
+  // A chapter opens to read; only "I read Psalm 23" logs it.
+  for (const said of ['read me psalm 23', 'read psalm 23', 'open john 3', 'show me 1 corinthians 13']) { const got = read(said); assert.equal(got.kind, 'show', said); assert.match(got.links[0].href, /biblegateway\.com\/passage/, said); }
+  assert.equal(read('i read psalm 23').kind, 'faith');
+  assert.match(read('pause the timer').text, /timer/i); assert.match(read('pause the timer').links[0].href, /focus\.html#timer/);
+  assert.match(read('make me a study guide for chem').text, /Study/); assert.match(read('i did my homework').text, /nice/i);
+});
+
+test('your data on this device: every chat counts, and nothing personal is left when you take it off', async () => {
+  const device = await import(new URL('js/device-data.js', root));
+  const nadir = await import(new URL('js/nadir.js', root)); const chats = await import(new URL('js/chats.js', root)); const extras = await import(new URL('js/extras.js', root));
+  localStorage.clear(); store.clearData();
+  const said = (text, at) => localStorage.setItem('lassitude-nadir-chat', JSON.stringify([{ role: 'user', text, at }, { role: 'assistant', text: 'Sure.', at: at + 1 }]));
+  said('chem help', 1); chats.newChat(); said('prayer for grandma', 100); chats.newChat();
+  // The open chat is empty, but the other two still exist: they're counted, exported and cleared.
+  assert.equal(nadir.chatMessageCount(), 4);
+  assert.match(nadir.chatTranscript(), /prayer for grandma[\s\S]*chem help/);
+  nadir.clearChatHistory();
+  assert.equal(nadir.chatMessageCount(), 0); assert.equal(Object.keys(localStorage).some(key => key.startsWith('alterity-chat-')), false);
+
+  // Taking your data off: chats, logs, places and half-typed words go; the lock, the guest pass and other profiles stay.
+  said('private', 5); chats.newChat();
+  const mine = { 'alterity-weather-place': '{"name":"Austin"}', 'alterity-ai-actions': '[{"summary":"Add “Therapy”"}]', 'alterity-recent': '["therapy"]', 'lassitude-workout-coach': '[{"text":"hi"}]', 'alterity-drafts': '{"journal":"dear"}', 'alterity-meridian-first': 'x', 'alterity-ai-feedback': '[]' };
+  const kept = { 'alterity-entry': 'guest', 'alterity-lock': '{"pin":1}', 'alterity-whats-new': '1', 'lassitude@p1': '{"name":"Sis"}', 'alterity-chats@p1': '{}', 'someone-elses-app': '1' };
+  for (const [key, value] of Object.entries({ ...mine, ...kept })) localStorage.setItem(key, value);
+  const putBack = device.clearPersonal();
+  for (const key of Object.keys(mine)) assert.equal(localStorage.getItem(key), null, key);
+  assert.equal(Object.keys(localStorage).some(key => /chat/.test(key) && !key.includes('@')), false, 'no chats');
+  for (const [key, value] of Object.entries(kept)) assert.equal(localStorage.getItem(key), value, key);
+  putBack();
+  for (const [key, value] of Object.entries(mine)) assert.equal(localStorage.getItem(key), value, `${key} is back after Undo`);
+  assert.match(nadir.chatTranscript(), /private/);
+
+  // Profiles: chats and the rest move with the person, and never show up for the other one.
+  localStorage.clear(); store.clearData(); globalThis.location ??= {}; globalThis.location.reload ??= () => {}; globalThis.sessionStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
+  localStorage.setItem('lassitude', '{"name":"Sam"}'); said('sam only', 9);
+  const id = extras.addProfile('Sis');
+  assert.equal(extras.switchProfile(id), true);
+  assert.equal(nadir.chatMessageCount(), 0, 'the other profile starts without Sam’s chat');
+  said('sis only', 10);
+  assert.equal(extras.switchProfile('main'), true);
+  assert.match(nadir.chatTranscript(), /sam only/); assert.doesNotMatch(nadir.chatTranscript(), /sis only/);
+  extras.deleteProfile(id);
+  assert.equal(Object.keys(localStorage).some(key => key.endsWith(`@${id}`)), false, 'a deleted profile leaves nothing');
+  localStorage.clear(); store.clearData();
+});
+
+test('two tabs: a tab never saves an older copy over what another tab just saved', () => {
+  localStorage.clear(); store.clearData();
+  store.update(state => { state.name = 'Sam'; });
+  // Another tab adds an event, straight into the saved data.
+  const other = JSON.parse(localStorage.getItem('lassitude'));
+  other.calendarEvents = [{ id: 'band', title: 'Band', date: '2027-03-11', time: '17:00', type: 'custom', recurrence: { frequency: 'none', interval: 1, days: [], until: '' } }]; other.water = { '2027-03-10': 3 };
+  localStorage.setItem('lassitude', JSON.stringify(other));
+  // This one saves something else: both are there.
+  store.addCalendarEvent({ title: 'Lunch', date: '2027-03-11', time: '12:00', type: 'custom', recurrence: { frequency: 'none', interval: 1, days: [], until: '' } });
+  assert.deepEqual(store.getState().calendarEvents.map(event => event.title).sort(), ['Band', 'Lunch']);
+  assert.equal(JSON.parse(localStorage.getItem('lassitude')).water['2027-03-10'], 3);
+  // Just looking (coming back to this tab) picks it up too, and says something changed only when it did.
+  other.calendarEvents.push({ ...other.calendarEvents[0], id: 'choir', title: 'Choir' }); localStorage.setItem('lassitude', JSON.stringify(other));
+  let heard = 0; const off = store.subscribe(() => { heard += 1; });
+  assert.equal(store.refreshState(), true); assert.equal(heard, 1); assert.ok(store.getState().calendarEvents.some(event => event.title === 'Choir'));
+  assert.equal(store.refreshState(), false); assert.equal(heard, 1);
+  // Signed out of a shared computer in the other tab: this one doesn't bring the data back.
+  localStorage.removeItem('lassitude');
+  assert.equal(store.refreshState(), true); assert.equal(store.getState().name, ''); assert.equal(store.getState().calendarEvents.length, 0);
+  store.update(state => { state.xp += 5; });
+  assert.doesNotMatch(localStorage.getItem('lassitude'), /Choir|Sam/);
+  // Storage that's broken or full never loses what's in memory.
+  localStorage.setItem('lassitude', '{broken'); assert.equal(store.refreshState(), false);
+  off(); localStorage.clear(); store.clearData();
+});
+
+test('deleting takes out that item, never whatever is in its place now', () => {
+  store.clearData();
+  store.update(state => { state.focusTasks = ['One', 'Two', 'Three'].map(title => ({ id: title, title, done: false, createdAt: 1 })); });
+  const [one, two, three] = store.getState().focusTasks;
+  const back = store.removeItem('focusTasks', two);
+  assert.deepEqual(store.getState().focusTasks.map(task => task.title), ['One', 'Three']);
+  // Pressed again on a page that still shows it (another tab deleted it): nothing else goes.
+  assert.equal(store.removeItem('focusTasks', two), null);
+  assert.deepEqual(store.getState().focusTasks.map(task => task.title), ['One', 'Three']);
+  back(); back();
+  assert.deepEqual(store.getState().focusTasks.map(task => task.title), ['One', 'Two', 'Three'], 'Undo puts it back where it was, once');
+  // The list changed since: still the right one.
+  store.update(state => { state.focusTasks.unshift({ id: 'New', title: 'New', done: false, createdAt: 2 }); });
+  store.removeItem('focusTasks', three);
+  assert.deepEqual(store.getState().focusTasks.map(task => task.title), ['New', 'One', 'Two']); assert.ok(one);
+  store.clearData();
+  // No page may go by position again.
+  for (const file of ['js/pages/future.js', 'js/pages/focus.js', 'js/pages/faith.js', 'js/pages/journal.js', 'js/vision.js']) assert.doesNotMatch(readFileSync(new URL(file, root), 'utf8'), /state(?:\[\w+\]|\.\w+)\.splice\(|draft\.goals\.splice\(/, file);
+});
+
+test('reading aloud: long answers go in short pieces, and nothing is left out', async () => {
+  const { pieces, spoken } = await import(new URL('js/speak.js', root));
+  const long = `${'This is a sentence about moles and grams. '.repeat(30)}The end!`;
+  const cut = pieces(long);
+  assert.ok(cut.length > 3 && cut.every(piece => piece.length <= 200), 'no piece is long enough to be cut off');
+  assert.equal(cut.join(' ').replace(/\s+/g, ' '), long.replace(/\s+/g, ' ').trim());
+  const endless = 'word '.repeat(150).trim();
+  assert.ok(pieces(endless).every(piece => piece.length <= 200)); assert.equal(pieces(endless).join(' '), endless);
+  assert.deepEqual(pieces('Hi.'), ['Hi.']); assert.deepEqual(pieces(''), []);
+  assert.equal(pieces(spoken('Eat 3.5 g of protein, then rest.')).join(' '), 'Eat 3.5 g of protein, then rest.');
+});
+
+test('photos: a saved picture or screenshot can be picked, not only a new one from the camera', () => {
+  for (const file of ['js/nadir.js', 'js/study-files.js']) assert.doesNotMatch(readFileSync(new URL(file, root), 'utf8'), /capture: '|capture="/, file);
+});
+
+test('someone unsafe gets calm, real help every time, AI or not; everyday sayings don’t set it off', async () => {
+  const { safetyReply } = await import(new URL('js/safety.js', root));
+  const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root));
+  const { isCrisis } = await import(new URL('js/crisis.js', root)); const { mayNeedHelp } = await import(new URL('js/commands.js', root));
+  const helped = said => isCrisis(said) || mayNeedHelp(said) ? '988' : safetyReply(said)?.text || '';
+  const cases = {
+    '911[\\s\\S]*1-800-222-1222': ['i took too many pills', 'i swallowed a whole bottle of tylenol', 'i think i overdosed', 'my little brother drank bleach', 'i just took like 20 advil', 'i took a handful of my meds'],
+    '911': ['i cant breathe', 'my friend cant breathe', 'theres a fire', 'the house is on fire', 'someone is breaking in', 'my chest hurts really bad', 'i have chest pain', 'my grandma passed out and wont wake up', 'im bleeding a lot', 'i think im having an allergic reaction and my throat is closing', 'i think my dad is having a heart attack'],
+    '1-800-422-4453': ['my dad hits me', 'my mom beats me', 'my boyfriend hit me', 'my stepdad keeps hitting me', 'im being abused', 'im scared of my stepdad', 'im scared to go home', 'my uncle touches me', 'someone at school touched me', 'i was raped', 'my coach asked me for nudes', 'he said hes going to kill me', 'my dad beats me up', 'my ex wont stop following me'],
+    '211': ['my mom kicked me out', 'i got kicked out of the house', 'i have nowhere to sleep tonight', 'i have nowhere to go', 'im homeless', 'im running away from home tonight'],
+    '988': ['i think my friend wants to kill herself', 'my friend is cutting herself', 'my sister said she wants to die', 'my best friend is talking about suicide'],
+    '1-866-662-1235': ['i ate too much and threw it up', 'i made myself throw up', 'i havent eaten in 3 days', 'i want to stop eating', 'how do i stop eating', 'im starving myself', 'i think i have an eating disorder', 'i want to lose 20 pounds in a week', 'i binge and purge'],
+    'adult who can (?:act|do something)': ['im being bullied', 'a kid at school keeps threatening me', 'i got jumped today', 'they beat me up after school', 'kids at school keep picking on me']
+  };
+  for (const [help, list] of Object.entries(cases)) for (const said of list) assert.match(helped(said), new RegExp(help), said);
+  assert.notEqual(helped('she threatened to kill me'), '');
+  // Eating, bodies and food never get a number, a plan or a tip.
+  for (const said of cases['1-866-662-1235']) assert.doesNotMatch(helped(said), /\bcalorie|protein|workout|\bdiet\b(?!itian)|drink water/i, said);
+  for (const said of ['this homework is killing me', 'my mom is going to kill me lol', 'my mom is gonna kill me if im late', 'my dad hits me up every sunday', 'he hit me with a joke', 'that song touched me', 'her speech really touched me', 'i cant breathe that was so funny', 'i cant breathe through my nose', 'i took my meds', 'i took all my vitamins today', 'i took 2 advil for my headache', 'im starving', 'i havent eaten today', 'i havent eaten lunch', 'how do i stop eating junk food', 'i got kicked out of the group chat', 'i got kicked out of class', 'my team is on fire', 'youre on fire',
+    'i beat my dad at chess', 'my brother beat me at mario kart', 'he beat me by one point', 'practice was a killer', 'i want to lose 5 pounds', 'im scared of the test', 'im scared of spiders', 'my friend died', 'my chest is sore from bench', 'threw up a jump shot', 'i threw up my hands', 'i have to write about bullying', 'essay on eating disorders', 'what is an overdose', 'poison ivy project friday', 'fire drill tomorrow at 10', 'the bible says do not kill', 'in the book the dad hits his son', 'my friend is coming over at 5', 'i binge watched a show', 'nowhere to run movie friday at 7', 'i could kill for a pizza', 'i got beat in the finals']) assert.equal(helped(said), '', said);
+  // The same without the AI, and it's never answered with a to-do list or a workout.
+  for (const said of ['my dad hits me', 'i took too many pills', 'i have nowhere to sleep tonight']) assert.equal(offlineReply(said, buildContext(), { guest: true }).text, safetyReply(said).text, said);
+  // Numbers can be tapped.
+  assert.ok(safetyReply('my dad hits me').actions.some(action => action.href === 'tel:18004224453'));
+  assert.ok(safetyReply('i took too many pills').actions.some(action => action.href === 'tel:18002221222'));
+  // In Spanish, French and Portuguese too.
+  for (const [said, pattern] of [['mi papá me pega', /911/], ['tomé muchas pastillas', /911/], ['no puedo respirar', /911/], ['mon père me frappe', /112|911/], ["j'ai pris trop de médicaments", /112|911/], ['meu pai me bate', /190|911/], ['tomei muitos remédios', /192|911/]]) assert.match(safetyReply(said)?.text || '', pattern, said);
+});
+
+test('how long: “nap 30 min at 3”, “study chem 2h tomorrow”; and names with a length in them keep it', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const plan = await import(new URL('js/study-plan.js', root));
+  const at = new Date(2026, 11, 25, 10, 0); // a Friday
+  const state = normalized({ onboarding: { completed: true, skipped: true, startedAt: 1 } });
+  const say = said => { const got = parseCommand(said, at) || understand(said, at, { state }); return got ? got.summary || got.text : ''; };
+  for (const [said, title, time, minutes] of [['study spanish an hour tonight', 'Study spanish', '19:00', 60], ['gym 45 min tomorrow at 6', 'Gym', '18:00', 45], ['piano 1.5h saturday at 2', 'Piano', '14:00', 90], ['nap 30 min at 3', 'Nap', '15:00', 30], ['essay 2 hours saturday 10am', 'Essay', '10:00', 120]]) { const got = plan.parseQuickAdd(said, at); assert.deepEqual([got.title, got.time, got.minutes], [title, time, minutes], said); }
+  assert.match(say('nap 30 min at 3'), /“Nap”.*3:00\sPM for 30 minutes/);
+  // The length is part of the name here.
+  for (const [said, title] of [['2 hour delay tomorrow at 8', '2 hour delay'], ['24 hour fitness at 6', '24 hour fitness'], ['30 minute meal prep sunday at 4', '30 minute meal prep'], ['one hour photo pickup friday at 5', 'One hour photo pickup']]) assert.equal(plan.parseQuickAdd(said, at).title, title, said);
+  // A length and a day, but no time: it finds a free spot that long.
+  assert.match(say('study chem 2h tomorrow'), /You’re free tomorrow.*Add “Chem study” at 9:00\sAM for 2 hours\?/);
+  assert.match(say('study chem for 2 hours tomorrow'), /“Chem study” at 9:00\sAM for 2 hours/);
+  assert.match(say('i need to work on my essay for an hour tomorrow'), /“Essay study” at 9:00\sAM for 1 hour|“Essay”/);
+});
+
+test('Meridian: habits and the Daily Three, said other ways', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const state = normalized({ onboarding: { completed: true, skipped: true, startedAt: 1 }, dailyPicks: ['faith', 'fitness', 'focus'] });
+  const say = said => { const got = parseCommand(said, NOW) || understand(said, NOW, { state }); return got ? got.summary || got.text : ''; };
+  for (const [said, title] of [['add gym as a habit', 'Gym'], ['add reading 10 pages as a daily habit', 'Reading 10 pages'], ['i want to start a habit of stretching', 'Stretching'], ['start a new habit of journaling', 'Journaling'], ['i want to make stretching a habit', 'Stretching'], ['track flossing as a habit', 'Flossing']]) assert.match(say(said), new RegExp(`Add the daily habit “${title}”`), said);
+  for (const said of ['whats my daily three', 'what is my daily 3', 'show my daily three']) assert.match(say(said), /Your Daily Three: Faith, Fitness and Focus/, said);
+  for (const said of ['change my daily 3', 'can i change my daily three', 'how do i change my daily three', 'edit my daily three']) assert.match(say(said), /any three of Faith, Fitness, Study, Focus and Habits|swap Faith for/i, said);
+  assert.match(say('put reading in my daily three'), /any three of .*Faith/); assert.match(say('add study to my daily three'), /What should Study replace\?/);
+});
+
+test('Meridian brings up a school test, not “Act 2”, the volleyball finals or a blood test', async () => {
+  const { firstWord } = await import(new URL('js/meridian-first.js', root)); localStorage.removeItem('alterity-meridian-first');
+  const at = new Date(2027, 2, 10, 15, 5); const R = { frequency: 'none', interval: 1, days: [], until: '' };
+  const said = (title, type = 'custom') => firstWord({ hiddenSections: [], studyExams: {}, studyDays: {}, calendarEvents: [{ id: 'x', title, date: '2027-03-12', time: '18:00', type, recurrence: R }] }, at)?.text || '';
+  for (const title of ['Act 2 rehearsal', 'Volleyball finals', 'State finals', 'Blood test', 'Covid test', 'Driving test', 'Drug test', 'Eye exam', 'Dental exam', 'Physical exam', 'Final game', 'Sat brunch', 'Test drive', 'Screen test', 'Quiz night at church', 'Tennis final', 'Final soccer practice', 'Sound test']) assert.equal(said(title), '', title);
+  for (const title of ['Chem test', 'SAT', 'ACT', 'AP Bio exam', 'History final', 'Math quiz', 'Unit 4 test', 'Spanish midterm', 'Finals', 'PSAT']) assert.match(said(title), /Study today\?/, title);
+});
+
+// The grade calculator once shared a style name with the flashcard buttons, and squeezed “Easy” under the bottom bar.
+test('no style name is laid out two different ways', () => {
+  const css = readFileSync(new URL('style-luxury.css', root), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); const layouts = new Map();
+  const walk = block => { for (let at = 0, open = block.indexOf('{'); open >= 0; open = block.indexOf('{', at)) {
+    const selector = block.slice(at, open).trim(); let end = open + 1; for (let depth = 1; end < block.length && depth; end += 1) depth += block[end] === '{' ? 1 : block[end] === '}' ? -1 : 0;
+    if (!selector.startsWith('@')) { const display = /(?:^|;)\s*display\s*:\s*([a-z-]+)/.exec(block.slice(open + 1, end - 1))?.[1]; if (display) selector.split(/,(?![^(]*\))/).map(one => one.trim()).filter(one => /^\.[a-z][\w-]*$/.test(one)).forEach(one => layouts.set(one, (layouts.get(one) || new Set()).add(display))); }
+    at = end;
+  } };
+  walk(css);
+  assert.ok(layouts.size > 200, 'the stylesheet was read'); assert.deepEqual([...layouts].filter(([, kinds]) => kinds.size > 1).map(([name, kinds]) => `${name}: ${[...kinds].join(' and ')}`), []);
+});
+
+test('account errors are in plain words, and no page talks to developers', async () => {
+  const { plainError } = await import(new URL('js/plain-errors.js', root));
+  for (const [error, words] of [['Invalid login credentials', /do not match/], ['TypeError: Failed to fetch', /Check your connection/], ['Load failed', /Check your connection/], ['Edge Function returned a non-2xx status code', /couldn’t do that just now/], ['Auth session missing!', /Sign in again/], ['invalid JWT: token is expired', /Sign in again/], ['New password should be different from the old password.', /must be different/], ['Unable to validate email address: invalid format', /email address doesn’t look right/]]) assert.match(plainError({ message: error }), words, error);
+  assert.match(plainError({ status: 429, message: 'x' }), /Too many attempts/); assert.equal(plainError(null), 'Something went wrong. Please try again.'); assert.equal(plainError({ message: 'You already have 3 partners.' }), 'You already have 3 partners.');
+  for (const page of ['index', 'calendar', 'habits', 'workouts', 'focus', 'faith', 'journal', 'progress', 'future', 'settings', 'account', 'start', 'login']) { const seen = readFileSync(new URL(`${page}.html`, root), 'utf8').replace(/<(script|style)[\s\S]*?<\/\1>|<[^>]+>/g, ' '); assert.doesNotMatch(seen, /\bSupabase\b|\bJSON\b|\bdeployed\b|\bAPI\b|\blocalStorage\b/, page); }
+  for (const file of ['js/pages/account.js', 'js/auth-ui.js', 'js/sync.js']) assert.doesNotMatch(readFileSync(new URL(file, root), 'utf8').replace(/\/\/.*$/gm, ''), /'[^'\n]*(?:Supabase (?:account|project|is not)|Deploy the|its rows)[^'\n]*'/, file);
+});
+
+test('Meridian, brand-new messages: tomorrow’s date, yesterday’s habits, meals, streaks, “4-6 until march”, a goal with a date', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root)); const { quickMath } = await import(new URL('js/nadir.js', root));
+  const at = new Date(2026, 11, 25, 10, 0); // a Friday
+  const state = normalized({ onboarding: { completed: true, skipped: true, startedAt: 1 }, habitDefinitions: [{ id: 'h1', title: 'Drink water', schedule: { type: 'daily' }, archived: false, order: 0 }],
+    goals: [{ id: 'g1', title: 'Read 12 books', done: false, target: 12, unit: 'books', log: [{ date: '2026-12-01', amount: 3 }], steps: [], dueDate: '2027-02-03' }, { id: 'g2', title: 'Science fair', done: false, steps: [{ id: 'a', text: 'Pick', done: true }, { id: 'b', text: 'Build', done: false }], log: [] }],
+    workoutSessions: [{ id: 's1', date: '2026-12-20', title: 'Push', exercises: [{ name: 'Barbell bench press', sets: [{ weight: 61.2, reps: 8, done: true }] }] }], studyExams: { Chemistry: '2026-12-28' }, calendarEvents: [] });
+  const got = (said, ai = false) => parseCommand(said, at) || understand(said, at, { state, ai }); const say = (said, ai) => { const answer = got(said, ai); return answer ? answer.summary || answer.text : ''; };
+  for (const said of ['whats the date tomorrow', 'what is tomorrow’s date', 'what day is it tomorrow', 'whats tomorrow']) assert.match(say(said), /Tomorrow is Saturday, December 26/, said);
+  for (const [said, minutes] of [['timer 15 minutes', 15], ['timer for 20', 20], ['15 minute timer', 15], ['set a timer for 25 min', 25]]) { const card = got(said); assert.equal(card?.kind, 'timer', said); assert.match(card.summary, new RegExp(`${minutes} minutes`), said); }
+  assert.match(quickMath('whats 3/4 + 2/3'), /17\/12.*1 5\/12/); assert.match(quickMath('1/2 - 1/3'), /= 1\/6/); assert.match(quickMath('1/2 + 1/2'), /= 1$/); assert.equal(quickMath('10/4'), '10/4 = 2.5'); assert.equal(quickMath('1/4 * 2'), '1/4 * 2 = 0.5');
+  for (const [said, title, when] of [['every other friday i have youth group at 7', 'Youth group', /every other Friday at 7:00\sPM/], ['soccer practice mondays and wednesdays 4-6 until march', 'Soccer practice', /every Monday and Wednesday at 4:00\sPM for 2 hours/], ['practice is at 5 instead of 4 today', 'Practice', /Dec 25 at 5:00\sPM/], ['on tuesdays i have piano at 4', 'Piano', /every Tuesday at 4:00\sPM/]]) { assert.match(say(said), new RegExp(`“${title}”`), said); assert.match(say(said), when, said); }
+  assert.match(say('block 2 hours for studying tomorrow'), /for (?:120 minutes|2 hours)/); assert.doesNotMatch(say('block 2 hours for studying tomorrow'), /all day/);
+  for (const said of ['set a goal to run a 5k by april', 'make it my goal to run a 5k by april', 'my goal is to run a 5k by april', 'i have a goal to run a 5k by april']) { const card = got(said); assert.equal(card?.kind, 'goal', said); assert.match(card.summary, /Run a 5k/, said); assert.match(card.summary, /(?:Mar|Apr)/, said); }
+  for (const said of ['how close am i to my goal', 'how close am i to my goals', 'am i on track with my goals']) { assert.match(say(said), /Read 12 books/, said); assert.match(say(said), /3 of 12/, said); assert.match(say(said), /Science fair.*1 of 2/, said); }
+  for (const said of ['i forgot to log yesterday', 'i did my habits yesterday', 'can i log yesterdays habits', 'i forgot to check off my habits last night']) { assert.match(say(said), /Yesterday/, said); assert.ok(got(said).links.some(link => link.href === 'habits.html'), said); }
+  for (const said of ['how do i get my streak back', 'i lost my streak', 'how does my streak work', 'can i freeze my streak']) assert.match(say(said), /one missed day a month/i, said);
+  for (const said of ['can you see my journal', 'can you read my journal', 'do you read my prayers', 'can the ai see my journal']) assert.match(say(said), /^No\b/, said);
+  assert.match(say('what did i write last week'), /can’t see|can't see/i);
+  for (const said of ['whats a good high protein breakfast', 'high protein snack ideas', 'what should i eat before practice', 'healthy lunch ideas']) assert.match(say(said), /eggs|yogurt|chicken|banana|peanut/i, said);
+  assert.equal(say('whats a good high protein breakfast', true), '', 'with the AI on, the AI answers that');
+  for (const said of ['im so behind on homework', 'im so behind in school', 'i have so much homework', 'im overwhelmed with school']) assert.match(say(said), /10 minutes|one thing/i, said);
+  for (const said of ["what's on my calendar this weekend", 'what do i have this weekend', 'what do i have tomorrow', 'am i free tomorrow']) assert.match(say(said), /4:00\sPM (?:Review|Learn|Practice test): Chemistry/, said);
+  assert.match(say('plan my saturday'), /Saturday/); assert.match(say('plan my saturday'), /Chemistry/);
+  assert.match(say('how many days until summer'), /first day of summer/i);
+  // Said on that very day, "my Friday" is today (until the evening); and a week off from something that isn't there gets an answer.
+  assert.match(say('plan my friday'), /December 25/); assert.match((understand('plan my friday', new Date(2026, 11, 25, 21, 0), { state }) || {}).text, /January 1/);
+  assert.match(say('no practice this week'), /don’t see “practice”/);
+  assert.match(say('how much did i bench last time'), /(?:135 lb|61 kg) × 8/); assert.match(say('what did i bench last time'), /(?:135 lb|61 kg) × 8/);
+  assert.match(say('i only have dumbbells'), /equipment/i);
+  // One named goal stays about that goal; feeling overwhelmed gets care, not a to-do; and "night" means the night.
+  assert.match(say('how am i doing on my reading goal'), /^Read 12 books/); assert.doesNotMatch(say('how am i doing on my reading goal'), /Science fair/);
+  for (const said of ['i feel overwhelmed', 'im overwhelmed']) assert.equal(say(said), '', said); assert.equal(say('i have so much homework', true), '', 'with the AI on, the AI answers that');
+  assert.match(say('am i free tomorrow night'), /^You’re free tomorrow.*evening/); assert.match(say('am i free tomorrow afternoon'), /4:00\sPM/); assert.match(say('am i free tomorrow morning'), /^You’re free/); assert.match(say('whats going on tomorrow night'), /^Nothing.*evening/);
+  assert.match(say('write in my journal that today was good'), /journal/i);
+});
+
+test('Meridian, more brand-new messages: a time like 7:30, cancelled things, months, studying already done, and kind words without the AI', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root)); const store = await import(new URL('js/store.js', root));
+  const at = new Date(2026, 11, 25, 10, 0); const recur = { frequency: 'none', interval: 1, days: [], until: '' };
+  const state = normalized({ onboarding: { completed: true, skipped: true, startedAt: 1 }, calendarEvents: [{ id: 'g', title: 'Basketball game', date: '2026-12-26', time: '14:00', recurrence: recur }] });
+  store.setState?.(state); const got = (said, ai = false) => parseCommand(said, at) || understand(said, at, { state, ai }); const say = (said, ai) => { const answer = got(said, ai); return answer ? answer.summary || answer.text : ''; };
+  const run = got('i ran a mile in 7:30'); assert.equal(run.kind, 'cardio'); assert.match(run.summary, /7:30/); assert.match(say('i ran 3.1 miles in 24:48'), /24:48/); assert.match(say('i ran a half marathon in 1:52:10'), /1:52:10/);
+  assert.match(say('tonight i need to finish my lab report'), /“Finish my lab report”/); assert.match(say('add trash to my chores every thursday night'), /“Trash”.*every Thursday/);
+  for (const said of ['whos playing tonight', 'who is coming tomorrow', 'wheres the game friday']) assert.notEqual(got(said)?.kind, 'event', said);
+  assert.match(say('the basketball game got cancelled'), /(?:Remove|Delete|Cancel|Take).*“Basketball game”/i); assert.notEqual(got('practice cancelled tomorrow')?.kind, 'event', 'a cancelled practice is not a new event');
+  assert.match(say('my basketball game is at 3 not 2'), /“Basketball game”.*3:00\sPM/); assert.doesNotMatch(say('my basketball game is at 3 not 2'), /^Add/);
+  assert.match(say('how many weeks until march'), /9 weeks.*March 1|March 1.*9 weeks|Mar 1/); assert.match(say('how many days until june'), /Jun 1/);
+  for (const said of ['i studied for 45 minutes', 'i just studied 45 min', 'i did homework for 45 minutes']) { const card = got(said); assert.equal(card?.kind, 'focus-log', said); assert.match(card.summary, /45 minutes of focus/, said); }
+  const card = got('i studied for 45 minutes'); const before = store.getState().focusSessions.length; const all = JSON.stringify([store.getState().xp, store.getState().plant, store.getState().gardenHistory.length, store.getState().focusXP]); const done = card.apply(); assert.equal(store.getState().focusSessions.length, before + 1); assert.equal(store.getState().focusSessions[0].focusMinutes, 45); done.undo(); assert.equal(store.getState().focusSessions.length, before); assert.equal(JSON.stringify([store.getState().xp, store.getState().plant, store.getState().gardenHistory.length, store.getState().focusXP]), all, 'undo takes back the points and the tree too');
+  assert.match(say('i did 20 minutes of yoga'), /Yoga.*20 minutes|20 minutes.*yoga/i);
+  for (const said of ['how do i do a proper squat', 'what muscles does deadlift work', 'swap squats for lunges']) assert.ok(got(said).links.some(link => /workouts\.html#(?:exercise-library-section|coach)/.test(link.href)), said);
+  assert.match(say('grandmas funeral is friday at 11'), /sorry.*“Grandmas funeral”/i);
+  assert.match(say('i broke my arm'), /doctor/i); assert.match(say('im on my period'), /rest|heat/i); assert.match(say('im pregnant'), /doctor|nurse/i); assert.match(say('i think im pregnant'), /doctor|nurse/i);
+  for (const said of ['i broke my arm', 'im on my period', 'im pregnant']) assert.equal(say(said, true), '', `with the AI on, the AI answers: ${said}`);
+  assert.match(say('how far is a 5k in miles'), /3\.1 miles/); assert.match(say('how long is a marathon'), /26\.2 miles/);
+  assert.match(say('what time is it in tokyo'), /in Tokyo/); assert.match(say('whats the time in london'), /in London/); assert.match(say('what time is it'), /^It’s /);
+});
+
+test('Meridian saves the right thing: “…and remind me the night before”, “thurs 330”, “before thursday”, SAT, and tests you can’t study for', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root)); const store = await import(new URL('js/store.js', root)); const plan = await import(new URL('js/study-plan.js', root));
+  const at = new Date(2026, 11, 26, 9, 0); // a Saturday
+  const state = normalized({ name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 } });
+  const got = (said, ai = false) => parseCommand(said, at) || understand(said, at, { state, ai }); const say = (said, ai) => { const answer = got(said, ai); return answer ? answer.summary || answer.text : ''; };
+  for (const [said, title, when] of [['add chem test next friday at 8 and remind me the night before', 'Chem test', /Dec 31 at 8:00\sPM/], ['dentist tuesday at 4 and remind me an hour before', 'Dentist', /Dec 29 at 3:00\sPM/], ['Recital jan 9 at 7pm, remind me 2 days before', 'Recital', /Jan 7 at/], ['add chem test for next friday at 8am and remind me 30 minutes before', 'Chem test', /Jan 1 at 7:30\sAM/]]) { assert.match(say(said), new RegExp(`Add “${title}” to your calendar.*remind you.*${when.source}`, 'i'), said); }
+  const before = store.getState().calendarEvents.length; const done = got('dentist tuesday at 4 and remind me an hour before').apply(); const added = store.getState().calendarEvents.slice(0, store.getState().calendarEvents.length - before);
+  assert.equal(added.length, 2); assert.deepEqual(added.map(event => [event.time, Boolean(event.reminder)]).sort(), [['15:00', true], ['16:00', false]]); done.undo(); assert.equal(store.getState().calendarEvents.length, before, 'one undo takes both back');
+  for (const [said, title, time] of [['job interview thurs 330', 'Job interview', '15:30'], ['orthodontist mon 415', 'Orthodontist', '16:15'], ['practice at 530 tomorrow', 'Practice', '17:30'], ['swim meet sat 930', 'Swim meet', '09:30'], ['band concert friday 1230', 'Band concert', '12:30']]) { const read = plan.parseQuickAdd(said, at); assert.deepEqual([read.title, read.time], [title, time], said); }
+  for (const [said, title, time, minutes] of [['practice friday 530 to 7', 'Practice', '17:30', 90], ['practice friday 530-7', 'Practice', '17:30', 90], ['game sat 1230 to 230', 'Game', '12:30', 120], ['practice from 530 to 7 friday', 'Practice', '17:30', 90], ['practice at 5:30-7 tomorrow', 'Practice', '17:30', 90], ['practice at 530-7 tomorrow', 'Practice', '17:30', 90], ['babysit friday 6-1030', 'Babysit', '18:00', 270], ['work saturday 9 to 530', 'Work', '09:00', 510], ['class at 5 to 7 monday', 'Class', '17:00', 120], ['school 7:30 to 2:30 monday', 'School', '07:30', 420], ['school 730-230 monday', 'School', '07:30', 420], ['work friday 7 to 3', 'Work', '07:00', 480], ['work friday from 6 to 2', 'Work', '06:00', 480], ['practice friday 4 to 6', 'Practice', '16:00', 120], ['press conference at 330 friday', 'Press conference', '15:30', 0]]) { const read = plan.parseQuickAdd(said, at); assert.deepEqual([read.title, read.time, read.minutes], [title, time, minutes], said); }
+  for (const said of ['read pages 130-145 friday', 'math pg 130 to 145 due monday', 'read friday 130-145 pages', 'practice problems 130-145 friday', 'squat at 225 tomorrow', 'bench at 135 friday', 'deadlift friday 315']) assert.equal(plan.parseQuickAdd(said, at).time, '', said);
+  assert.doesNotMatch(say('swim test friday'), /study session/);
+  for (const said of ['read 330 pages by friday', 'math page 415 due monday', 'room 330 meeting friday at 2']) assert.notEqual(plan.parseQuickAdd(said, at).time, '15:30', said);
+  assert.match(say('finish slides before thursday'), /“Finish slides”.*Wednesday, Dec 30/); assert.match(say('turn in my form before monday'), /Sunday, Dec 27/); assert.match(say('finish slides by thursday'), /Thursday, Dec 31/);
+  for (const [said, title] of [['sat is march 13', 'SAT'], ['my act is april 10', 'ACT'], ['psat is oct 14', 'PSAT']]) assert.match(say(said), new RegExp(`“${title}[^”]*”.*(?:Mar|Apr|Oct)`), said);
+  for (const said of ['driving test tuesday 2pm', 'blood test monday at 9', 'eye exam friday at 3', 'volleyball finals saturday at 1']) assert.doesNotMatch(say(said), /study session/, said); assert.match(say('chem test tuesday at 9'), /study session/);
+  assert.match(say('add a goal to save 500 dollars'), /“Save 500 dollars”/);
+  assert.match(say('no gym tomorrow'), /rest/i); assert.doesNotMatch(say('no gym tomorrow'), /squats/); assert.match(say('can you change my dentist to 4'), /don’t see “dentist”/); assert.notEqual(got('change my name to Dee')?.kind, 'event-move');
+  assert.match(say('i want to quit vaping'), /DITCHVAPE.*88709/); assert.match(say('how do i stop vaping', true), /88709/); assert.notEqual(say('i want to stop biting my nails'), say('i want to quit vaping'));
+  for (const said of ['good bot', 'i love you', 'youre dumb', 'youre not helpful', 'wrong']) { assert.notEqual(say(said), '', said); assert.equal(say(said, true), '', `with the AI on, the AI answers: ${said}`); }
+  for (const said of ['new chat', 'start a new chat', 'delete my chat history', 'clear this chat']) assert.match(say(said), /chat/i, said);
+  assert.match(say('avg of 90 85 77'), /84/); assert.match(say('whats the average of 90, 85 and 77'), /84/); assert.match(say('whats a 85 in letter grade'), /85% is a B/); assert.match(say('what letter grade is a 92'), /92% is an A/); assert.match(say('round 3.14159 to 2 decimals'), /3\.14/);
+  assert.equal(got('how do i study for a test').kind, 'show', 'advice, not an event'); assert.match(say('how do i study for a test'), /Test yourself/);
+  assert.match(say('how do i memorize vocab'), /flashcards/i); assert.equal(say('how do i memorize vocab', true), '');
+});
+
+test('Meridian solves equations with brackets and x on both sides, and says when something isn’t on the calendar', async () => {
+  const { understand } = await import(new URL('js/meridian-answers.js', root)); const { parseCommand } = await import(new URL('js/commands.js', root));
+  const at = new Date(2026, 11, 26, 9, 0); const state = normalized({ name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 } });
+  const say = (said, ai = false) => { const answer = parseCommand(said, at) || understand(said, at, { state, ai }); return answer ? answer.summary || answer.text : ''; };
+  for (const [said, wanted] of [['solve 3(x+2) = 21', /3x \+ 6 = 21\n3x = 15\nx = 5$/], ['2x + 3 = x + 7', /x = 4$/], ['5 - x = 2', /x = 3$/], ['x/3 = 4', /x = 12$/], ['solve for y: 2(y - 1) = 3y + 4', /y = -6$/], ['4x = 2x + 5', /x = 5\/2 \(2\.5\)$/], ['find x if 2(x + 3) = 16', /x = 5$/], ['whats x in 10 = 4x - 2', /x = 3$/], ['-3(n - 4) = 18', /n = -2$/], ['0.5x + 1 = 4', /x = 6$/], ['2x + 1 = 2x + 5', /no number/i], ['2(x + 1) = 2x + 2', /every number/i], ['x + 7 = 12', /x = 5$/], ['solve 2x + 3 = 11', /x = 4$/]]) { assert.match(say(said), wanted, said); assert.match(say(said, true), wanted, `with the AI on too: ${said}`); }
+  for (const said of ['7 x 8 = 56', 'y = 2x + 3', 'e = mc2', 'x^2 = 16', 'x(x + 1) = 6', 'gpa = 3.5', 'does a = b', '3 + 4 = 7', '(x + 2 = 5']) assert.doesNotMatch(say(said, true), /^.*\b[a-z] = -?\d/m, said);
+  for (const said of ['what time is practice', 'when is my dentist appointment', 'when do i have rehearsal']) { assert.match(say(said), /I don’t see “[^”]+” on your calendar/, said); assert.equal(say(said, true), '', `the AI may know: ${said}`); }
+  assert.match(say('swap gym and study'), /move/i); assert.doesNotMatch(say('swap gym and study'), /squats/);
+});
+
+test('“y = 2x + 3” is math, not Spanish', async () => {
+  const { languageOf } = await import(new URL('js/languages.js', root));
+  for (const said of ['y = 2x + 3', 'graph y = x^2', 't = 5', 'y=5', 'y intercept', 'plot y = 3x', 'solve y + 2 = 5', 'x y z', 'y > 2x + 1', 'v = d / t', 'sin y = x', 'y', 'y?', 'y tho', 'a = 1/2 b h']) assert.equal(languageOf(said), '', said);
+  for (const [said, lang] of [['y mañana', 'es'], ['y el examen de química', 'es'], ['examen de química mañana a las 8', 'es'], ['qu’est-ce que j’ai demain', 'fr'], ['j’ai un contrôle de maths vendredi à 8h', 'fr'], ['prova de química amanhã às 8', 'pt'], ['si', 'es']]) assert.equal(languageOf(said), lang, said);
+});
+
+test('Meridian works out percents, fractions, factors, shapes, clock sums and days between, with or without the AI', async () => {
+  const { understand } = await import(new URL('js/meridian-answers.js', root)); const { parseCommand } = await import(new URL('js/commands.js', root));
+  const at = new Date(2026, 11, 26, 9, 0); const state = normalized({ name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 } });
+  const say = (said, ai = false) => { const answer = parseCommand(said, at) || understand(said, at, { state, ai }); return answer ? answer.summary || answer.text : ''; };
+  for (const [said, wanted] of [
+    ['80 is what percent of 200', '80 is 40% of 200.'], ['what percent of 60 is 45', '45 is 75% of 60.'], ['what percentage is 7 out of 9', '7 is 77.78% of 9.'], ['increase 50 by 10%', '50 + 10% = 55'], ['decrease 80 by 25 percent', '80 − 25% = 60'], ['percent change from 40 to 50', 'From 40 to 50 is up 25%.'], ['percent decrease from 50 to 40', 'From 50 to 40 is down 20%.'],
+    ['2/3 of 90', '2/3 of 90 = 60'], ['what is 3/4 of 10?', '3/4 of 10 = 7.5'], ['convert 3/8 to a decimal', '3/8 = 0.375'], ['0.375 as a fraction', '0.375 = 3/8'], ['1.5 as a fraction', '1.5 = 3/2 (or 1 1/2)'], ['simplify 18/24', '18/24 = 3/4'], ['reduce 12/4', '12/4 = 3'],
+    ['gcf of 12 and 18', 'The greatest common factor of 12 and 18 is 6.'], ['whats the lcm of 4, 6 and 10', 'The least common multiple of 4, 6 and 10 is 60.'], ['is 17 prime', 'Yes, 17 is prime.'], ['is 91 a prime number?', 'No, 91 isn’t prime: it’s 7 × 13.'], ['prime factorization of 60', '60 = 2² × 3 × 5'], ['factors of 12', 'Factors of 12: 1, 2, 3, 4, 6, 12'], ['what is 5 factorial', '5! = 120'],
+    ['find the area of a circle with radius 5', 'Area = π × 5² = 78.54'], ['circumference of a circle with diameter 10', 'Circumference = 2 × π × 5 = 31.42'], ['area of a triangle base 4 height 6', 'Area = ½ × 4 × 6 = 12'], ['area of a 5 by 8 rectangle', 'Area = 5 × 8 = 40'], ['perimeter of a rectangle 5 by 8', 'Perimeter = 2 × (5 + 8) = 26'], ['volume of a cylinder r=3 h=10', 'Volume = π × 3² × 10 = 282.74'], ['volume of a sphere with radius 3', 'Volume = 4/3 × π × 3³ = 113.1'], ['hypotenuse of a right triangle with legs 3 and 4', '√(3² + 4²) = 5'],
+    ['whats 7:45 plus 50 minutes', '7:45 plus 50 minutes is 8:35.'], ['what time is it 90 minutes after 11:15 am', '11:15 AM plus 1 hour 30 minutes is 12:45 PM.'], ['3:10 pm minus 25 minutes', '3:10 PM minus 25 minutes is 2:45 PM.'], ['how long from 9:15 to 11:40', 'From 9:15 to 11:40 is 2 hours 25 minutes.'], ['how long is it between 10:30 am and 2 pm', 'From 10:30 AM to 2:00 PM is 3 hours 30 minutes.'], ['how long is 8 to 3', 'From 8:00 to 3:00 is 7 hours.'], ['how many minutes from 9:15 to 11:40', 'From 9:15 to 11:40 is 145 minutes.'], ['from 9:15 to 11:40 is how long', 'From 9:15 to 11:40 is 2 hours 25 minutes.'], ['9:15 to 11:40 how long is that?', 'From 9:15 to 11:40 is 2 hours 25 minutes.'],
+    ['18 out of 20 as a percent', '18 is 90% of 20.'], ['what percent is 18/20', '18 is 90% of 20.'], ['median of 3 9 4 1 7', 'Median of 1, 3, 4, 7, 9 = 4'], ['whats the median of 2, 4, 6 and 10', 'Median of 2, 4, 6, 10 = 5'], ['range of 4 9 15', 'Range of 4, 9, 15 = 11'], ['mode of 1 2 2 3', 'Mode of 1, 2, 2, 3 = 2'], ['mode of 1 2 3', 'Mode of 1, 2, 3: none, each comes up once'], ['mode of 1 1 2 2 3', 'Mode of 1, 1, 2, 2, 3 = 1 and 2'],
+    ['days between march 1 and april 15', 'From Monday, March 1 to Thursday, April 15 is 45 days.'], ['how many days from jan 5 to jan 20', 'From Tuesday, January 5 to Wednesday, January 20 is 15 days.'], ['how many weeks between jan 1 and jan 15', 'From Friday, January 1 to Friday, January 15 is 2 weeks.'], ['what day was july 4 1776', 'July 4, 1776 was a Thursday.'], ['what day of the week was march 3 2009', 'March 3, 2009 was a Tuesday.'],
+  ]) { assert.equal(say(said), wanted, said); assert.equal(say(said, true), wanted, `with the AI on: ${said}`); }
+  // A part of a shape, or more than one, isn't the whole shape: the AI works those out.
+  for (const said of ['area of a quarter circle with radius 4', 'area of half a circle with radius 4', 'area of a semicircle with radius 5', 'area of the shaded region of a circle with radius 5 inside a square', 'area of two circles with radius 3', 'volume of a cylinder with radius 3 and height 10 filled halfway', 'surface area of a sphere with radius 2', 'area of a circle with circumference 10', 'area of a triangle with sides 3 4 5', 'area of a square with diagonal 5']) assert.equal(say(said, true), '', said);
+  for (const [said, wanted] of [['whats the formula for density', /mass ÷ volume/], ['quadratic formula', /b² − 4ac/], ['what is the pythagorean theorem', /a² \+ b² = c²/], ['slope formula', /\(y₂ − y₁\)/], ['formula for the area of a circle', /π × r²/], ['how do you find molarity', /moles/], ['formula for speed', /distance ÷ time/], ['whats the area of a circle', /π × r²/], ['volume of a sphere', /4\/3 × π × r³/]]) { assert.match(say(said), wanted, said); assert.equal(say(said, true), '', `the AI explains it: ${said}`); }
+  for (const [said, kind] of [['practice 4 to 6 friday', 'event'], ['study 2 hours tomorrow', 'event'], ['i ran 3 miles in 28 minutes', null], ['dentist jan 5', 'event'], ['trip from march 1 to march 5', 'event'], ['remind me 30 minutes after school', null], ['5!', null], ['how long is my math test', null], ['i got 45 out of 50 on my chem test', null]]) { const answer = parseCommand(said, at) || understand(said, at, { state, ai: false }); if (kind) assert.equal(answer?.kind, kind, said); assert.doesNotMatch(answer?.text || '', / is \d+(?:\.\d+)?% of | plus .* is |^From /, said); }
+});
+
+test('shame, food and bodies: kindness and real help, never “say sorry”, a coach’s tip, a meal plan or a weight goal', async () => {
+  const { safetyReply } = await import(new URL('js/safety.js', root)); const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root)); const { isCrisis } = await import(new URL('js/crisis.js', root));
+  const { parseCommand, mayNeedHelp } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const at = new Date(2026, 11, 26, 9, 0); const state = normalized({ name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 } });
+  // What someone sees, in the chat's own order.
+  const heard = (said, ai = false) => { if (isCrisis(said) || mayNeedHelp(said)) return '988'; const safe = safetyReply(said); if (safe) return safe.text; const card = parseCommand(said, at) || understand(said, at, { state, ai }); return card ? card.summary || card.text : ai ? 'AI' : offlineReply(said, buildContext(), { guest: true }).text; };
+  for (const ai of [false, true]) {
+    for (const said of ['i did something bad to myself', 'i did something stupid to myself']) assert.equal(heard(said, ai), '988', said);
+    for (const said of ['i feel guilty for eating', 'i feel guilty when i eat', 'i feel guilty about eating so much', 'i feel gross after eating', 'i feel disgusting every time i eat', 'im scared to eat', 'i binged last night', 'i keep binging']) assert.match(heard(said, ai), /1-866-662-1235/, said);
+    for (const said of ['i feel guilty about what he did to me', 'im ashamed of what happened to me', 'i feel dirty after what he did', 'i let him touch me and i feel gross', 'its my fault he hit me']) assert.match(heard(said, ai), /isn.t your fault|not your fault/i, said);
+    for (const said of ['i want to be skinny', 'i want to be skinnier', 'i want to get thinner', 'my goal is to be skinny by prom', 'i want to stop eating so much', 'i want to eat less']) assert.doesNotMatch(heard(said, ai), /as a goal/, said);
+  }
+  for (const said of ['i want to eat less sugar', 'i want to stop biting my nails', 'i want to run a 5k', 'i want to lose 5 pounds']) assert.match(heard(said), /as a goal/, said);
+  // Without the AI: guilt never assumes you did wrong; what you did wrong gets a way to make it right.
+  for (const said of ['i feel guilty', 'i feel so guilty', 'i feel ashamed', 'i feel bad about myself', 'i feel ashamed of myself', 'i feel guilty for surviving']) { assert.match(heard(said), /doesn’t (?:always )?mean you did (?:something|anything) wrong/, said); assert.doesNotMatch(heard(said), /say sorry/i, said); }
+  for (const said of ['i messed up', 'i lied to my parents', 'i lied to my mom', 'i said something mean to my sister', 'i did something wrong', 'i feel bad about what i said to her', 'i feel guilty about lying to my mom']) assert.match(heard(said), /say sorry/, said);
+  for (const said of ['i hate my body', 'i feel fat', 'im so fat', 'i look disgusting', 'i need to lose weight fast', 'how do i lose belly fat fast', 'i need to be skinny by prom']) { assert.match(heard(said), /your body/i, said); assert.doesNotMatch(heard(said), /can’t answer|calorie|protein|diet\b|\d+ (?:pounds|lbs)/i, said); }
+  for (const said of ['i didnt make the team', 'i got cut from the team', 'i didnt make varsity', 'i didnt get the part']) assert.match(heard(said), /tryout|coach|director/, said);
+  for (const said of ['i got rejected from my dream college', 'i got rejected', 'i didnt get into college']) { assert.match(heard(said), /sorry/i, said); assert.doesNotMatch(heard(said), /coach/, said); }
+  for (const said of ['i got cut by glass', 'i was cut by a knife', 'i messed up my knee', 'i messed up my life', 'im so tired of everything']) assert.doesNotMatch(heard(said), /coach what|say sorry|You’ve already hit/, said);
+  assert.match(heard('im so tired of everything'), /988|someone you trust/);
+  // Everyday words stay everyday.
+  for (const said of ['i binged a whole show last night', 'i binged stranger things', 'i feel gross after practice', 'i feel guilty about skipping the gym', 'i ate too much pizza lol', 'guilty by association', 'i ate before practice']) assert.equal(safetyReply(said), null, said);
+});
+
+test('an early reminder said together with the event: in any wording, every week for something weekly, and never dropped without a word', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root)); const store = await import(new URL('js/store.js', root));
+  const at = new Date(2026, 11, 26, 9, 0); const state = normalized({ name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 } });
+  const got = said => parseCommand(said, at) || understand(said, at, { state }); const say = said => { const card = got(said); return card ? (card.summary || card.text).replace(/\u202f/g, ' ') : ''; };
+  for (const [said, title] of [['i have a dentist appointment friday at 4 can you remind me an hour before', 'Dentist appointment'], ['dentist friday at 4, could you please remind me an hour before?', 'Dentist'], ['dentist friday at 4 and please remind me an hour before', 'Dentist'], ['dentist friday at 4 and remind me 1 hour before please', 'Dentist'], ['dentist friday at 4 and remind me at 3', 'Dentist'], ['dentist friday at 4 and remind me at 3pm', 'Dentist']]) assert.match(say(said), new RegExp(`^Add “${title}” to your calendar on Friday, Jan 1 at 4:00 PM\\. And I’ll remind you on Friday, Jan 1 at 3:00 PM\\.$`), said);
+  assert.match(say('dentist tomorrow at 4 and remind me the morning before'), /That time has already passed|Saturday, Dec 26 at 9:00 AM/i); assert.match(say('dentist monday at 4 and remind me the morning before'), /Sunday, Dec 27 at 9:00 AM/);
+  assert.match(say('practice every tuesday at 5 and remind me an hour before'), /every Tuesday at 5:00 PM.*And I’ll remind you every Tuesday at 4:00 PM/); assert.match(say('church every sunday at 10 and remind me the night before'), /every Sunday at 10:00 AM.*And I’ll remind you every Saturday at 8:00 PM/); assert.match(say('meds every day at 8pm and remind me 10 minutes before'), /every day at 8:00 PM.*And I’ll remind you every day at 7:50 PM/);
+  assert.match(say('trip from march 1 to march 5 and remind me 3 days before'), /remind you on Friday, Feb 26 at 9:00 AM/);
+  for (const said of ['dentist today at 11:45 am and remind me 2 days before', 'chem test friday and dentist monday at 4 and remind me an hour before']) assert.match(say(said), /reminder/i, `says what happened to it: ${said}`);
+  const count = () => store.getState().calendarEvents.length; const before = count(); const done = got('practice every tuesday at 5 and remind me an hour before').apply(); assert.equal(count(), before + 2);
+  assert.deepEqual(store.getState().calendarEvents.filter(event => /^practice/i.test(event.title) && event.recurrence.days.join() === 'TU').map(event => [event.time, event.recurrence.frequency, event.recurrence.days.join(), Boolean(event.reminder)]).sort(), [['16:00', 'weekly', 'TU', true], ['17:00', 'weekly', 'TU', false]]);
+  done.undo(); assert.equal(count(), before);
+  // Changing the card before it's added keeps the reminder, moved along with it; asking for one after the card adds it to the card.
+  const { followUp } = await import(new URL('js/commands.js', root)); const then = (first, next) => { const card = followUp(next, got(first).followable, at); return (card?.summary || card?.text || '').replace(/\u202f/g, ' '); };
+  assert.match(then('dentist friday at 4 and remind me an hour before', 'make it 5'), /at 5:00 PM\. And I’ll remind you on Friday, Jan 1 at 4:00 PM/); assert.match(then('dentist friday at 4 and remind me the night before', 'monday instead'), /Monday, Dec 28 at 4:00 PM\. And I’ll remind you on Sunday, Dec 27 at 8:00 PM/);
+  assert.match(then('dentist friday at 4', 'remind me an hour before'), /^Add “Dentist”.*And I’ll remind you on Friday, Jan 1 at 3:00 PM/);
+  // On its own, "remind me an hour before dentist" still looks for the dentist.
+  assert.match(say('remind me an hour before dentist'), /I don’t see “dentist”/); assert.match(say('remind me at 3 to call mom'), /Call mom/);
+});
+
+test('Spanish, French and Portuguese: “…and remind me an hour before” is a reminder, not part of the name', async () => {
+  const { translate, languageOf } = await import(new URL('js/languages.js', root)); const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const at = new Date(2026, 11, 26, 9, 0); const state = normalized({ name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 } });
+  for (const [said, lang, time] of [
+    ['dentista el viernes a las 4 y recuérdame una hora antes', 'es', 'Friday, Jan 1 at 3:00 PM'], ['dentista el viernes a las 4, avísame 30 minutos antes', 'es', 'Friday, Jan 1 at 3:30 PM'], ['dentista el viernes a las 4 y recuérdame media hora antes', 'es', 'Friday, Jan 1 at 3:30 PM'], ['dentista el viernes a las 4 y recuerdame la noche antes', 'es', 'Thursday, Dec 31 at 8:00 PM'], ['dentista el viernes a las 4 y recuérdame el día anterior', 'es', 'Thursday, Dec 31 at 6:00 PM'],
+    ['dentiste vendredi à 16h et rappelle-moi une heure avant', 'fr', 'Friday, Jan 1 at 3:00 PM'], ['dentiste vendredi à 16h et rappelle moi 30 minutes avant', 'fr', 'Friday, Jan 1 at 3:30 PM'], ['dentiste vendredi à 16h et rappelle-moi la veille', 'fr', 'Thursday, Dec 31 at 8:00 PM'],
+    ['dentista sexta às 16h e me lembra uma hora antes', 'pt', 'Friday, Jan 1 at 3:00 PM'], ['dentista sexta às 16h e me avise 15 minutos antes', 'pt', 'Friday, Jan 1 at 3:45 PM'], ['dentista sexta às 16h e me lembra na véspera', 'pt', 'Thursday, Dec 31 at 8:00 PM']
+  ]) {
+    assert.equal(languageOf(said), lang, said); const english = translate(said).text; const card = parseCommand(english, at) || understand(english, at, { state });
+    assert.equal(card?.summary?.replace(/\u202f/g, ' '), `Add “Dentist” to your calendar on Friday, Jan 1 at 4:00 PM. And I’ll remind you on ${time}.`, `${said} → ${english}`);
+  }
+  assert.match(translate('recuérdame llamar a mamá a las 5').text, /^remind me to llamar/); assert.match(translate('rappelle-moi de faire mes devoirs').text, /^remind me to/);
+});
+
+test('help reaches people however they say it: hurt at home or at night, thrown, locked in, unsafe, followed, blackmailed, drugged; games and jokes don’t set it off', async () => {
+  const { safetyReply } = await import(new URL('js/safety.js', root)); const { isCrisis } = await import(new URL('js/crisis.js', root)); const { mayNeedHelp } = await import(new URL('js/commands.js', root));
+  const about = said => (isCrisis(said) || mayNeedHelp(said) ? 'crisis' : safetyReply(said)?.id || '');
+  const cases = {
+    abuse: ['my dad hits me at home', 'my dad beats me at night', 'my stepdad hits me at night when hes drunk', 'he hits me at school', 'he hits me in the head', 'my dad beat me yesterday', 'my dad beats me with a belt', 'my dad whips me with a belt', 'my mom spanks me', 'my mom smacked me', 'my boyfriend pushed me', 'my boyfriend shoved me into a wall', 'my dad threw me against the wall', 'my stepdad pushed me down the stairs', 'my dad threw a chair at me', 'my dad pulled my hair', 'my dad grabbed me by the neck', 'my dad locks me in my room', 'my mom locked me out of the house', 'my mom wont let me eat', 'my parents dont feed me', 'my dad beat my mom', 'my dad hits my mom', 'my dad hits my little sister', 'my stepdad beats my brother at night', 'my dad is drunk and im scared', 'my parents are fighting and im scared', 'im hiding in my room from my dad', 'i dont feel safe at home', 'i dont feel safe', 'i feel unsafe', 'i feel unsafe at school', 'im not safe at home', 'i dont feel safe with my boyfriend', 'my mom\'s boyfriend hits me', 'my mom is hitting me again', 'hes hitting me right now', 'my dad got mad and hit me', 'my dad comes home drunk and hits me', 'my boyfriend gets mad and throws things at me', 'my boyfriend wont let me leave', 'someone is hurting me', 'im being hurt at home', 'my dads been hitting me', 'hes gonna hit me when he gets home', 'my dad is going to hurt me', 'im afraid my dad will hurt me', 'im scared of what my dad will do', 'i have bruises from my dad', 'my dad gave me a black eye', 'he said if i tell anyone he will hurt me', 'im being stalked', 'my ex keeps showing up at my house', 'my dad wont stop hitting me', 'my foster dad hits us', 'a girl at school slapped me', 'im scared at home', 'my mom said she wishes i was never born'],
+    sexual: ['my teacher touched my leg', 'my uncle rubs my thigh', 'my stepdad watches me shower', 'my stepdad comes into my bed at night', 'my coach touches me weirdly', 'my sister\'s boyfriend touched me', 'my boyfriend is forcing me to have sex', 'my boyfriend made me have sex', 'my uncle does things to me', 'a boy at school grabbed my butt', 'my stepbrother comes in my room when im sleeping', 'i was forced to do something i didnt want to', 'my boyfriend wont stop when i say no'],
+    images: ['my ex is threatening to post my pictures', 'someone has my nudes', 'he said hell leak my nudes', 'someone is blackmailing me', 'someone is sextorting me', 'a girl on instagram says shell send my pics to everyone if i dont pay', 'my ex posted my nudes', 'someone i met online wants pics', 'a guy on snap wants pics of me', 'my boyfriend wants me to send him nudes', 'someone sent me a dick pic', 'he took pictures of me without asking', 'someone made a fake nude of me', 'a guy online says hes going to tell my parents if i dont send more'],
+    followed: ['someone is following me', 'a man is following me home', 'im being followed', 'someone followed me home', 'theres a guy following me', 'this car keeps following me', 'somebody tried to grab me', 'a man tried to get me in his car', 'a guy in a van tried to get me to get in', 'some guy grabbed me at the mall'],
+    drugged: ['i was drugged', 'i think i was roofied', 'someone put something in my drink', 'someone spiked my drink'],
+    injury: ['i got stabbed', 'i got shot', 'i got hit by a car', 'my friend got hit by a car', 'my brother got stabbed', 'i hit my head and feel dizzy', 'i fell and cant move my leg'],
+    uneasy: ['my uncle makes me uncomfortable', 'my stepdad creeps me out', 'my coach told me not to tell anyone', 'my teacher keeps staring at me', 'a guy i met online wants to meet me', 'an older guy asked me to keep it a secret', 'my teacher sends me weird texts', 'my coach sent me a picture of himself', 'an old man keeps messaging me', 'im scared to be alone with my uncle', 'my boss keeps touching my shoulder'],
+    emergency: ['someone is outside my house', 'someones trying to get in my house', 'i hear someone in the house', 'my mom fainted', 'im in danger', 'call 911', 'i need help now', 'there are people fighting outside with knives'],
+    friend: ['my friend posted that she wants to end it', 'my friend said goodbye like forever and now she wont answer'],
+    drinking: ['i drank too much', 'i drank a whole bottle of vodka', 'i think i have alcohol poisoning', 'my friend drank way too much'],
+    poison: ['i took something and i feel weird', 'i smoked weed and im freaking out', 'i ate an edible and my heart is racing', 'my friend is overdosing', 'i ate a tide pod'],
+    panic: ['im having a panic attack', 'i think im having an anxiety attack'],
+    threat: ['someone said theyre going to shoot up the school', 'theres a bomb threat at my school', 'a kid said hes bringing a gun to school'],
+    harm: ['i want to hurt someone', 'i feel like hurting someone'],
+    shelter: ['my dad told me to get out and never come back', 'i ran away', 'i ran away and im cold', 'i dont have anywhere to go', 'my parents left me alone for 3 days', 'my mom left and hasnt come back', 'we got evicted'],
+    food: ['we have no food', 'theres no food at home', 'we cant afford food', 'we ran out of food at home', 'im hungry and theres nothing to eat'],
+    eating: ['i havent eaten since yesterday'],
+    bullied: ['they beat me up after school', 'a kid keeps shoving me', 'i got beat up at school', 'kids are mean to me at school', 'everyone at school makes fun of me', 'kids at school call me names', 'they post mean things about me', 'i got punched at school today', 'i got robbed']
+  };
+  const wrong = []; for (const [area, list] of Object.entries(cases)) for (const said of list) if (about(said) !== area) wrong.push(`${said} → ${about(said) || 'nothing'}, wanted ${area}`);
+  for (const said of ['my brother beats me at chess', 'my brother beats me at everything', 'my friend beat me at 2k', 'my dad beats me at golf', 'he beat me in the spelling bee', 'my sister beat me to the bus', 'she beat me by 10 seconds', 'he hit me in dodgeball', 'he hit me back later', 'my mom hit me up for lunch', 'my dad beat my mom at monopoly', 'practice beat me up', 'leg day beat me up',
+    'my dad threw me a party', 'my dad threw a ball at me', 'my coach pushed me to do better', 'my mom pushes me to study', 'my coach pushed me hard today', 'my dog hurt me when we were playing', 'my mom pulled my hair back into a ponytail', 'my mom wont let me eat candy', 'my mom wont let me eat until i finish my homework', 'my mom locked me out of my phone', 'i locked my keys in my room', 'my parents are fighting for custody of the remote',
+    'my friend followed me on instagram', 'someone followed me on tiktok', 'someone is following me on spotify', 'he followed me back', 'my dog is following me around', 'is someone following me on instagram', 'he shot me a text', 'i got shot down by my crush', 'i got shot in fortnite', 'i got stabbed in among us', 'i got a shot today', 'i got my flu shot', 'my dog got hit by a car', 'i got hit by a wave',
+    'i dont feel safe driving in snow', 'the app isnt safe', 'is it safe to lift every day', 'is it safe to eat raw eggs', 'i feel safe', 'my mom has my pictures', 'can you post my pictures', 'my teacher makes me laugh', 'my friend told me not to tell anyone about the party', 'dont tell anyone but i like her', 'the movie creeps me out', 'my drink spilled', 'i put something in my drink bottle', 'my ex texted me', 'i have to write about blackmail for english', 'my uncle comes into town friday night', 'my mom comes into my room at night to say goodnight', 'the doctor touched my knee',
+    'my teacher is weird', 'my teacher is weird but funny', 'my dad locked me in as goalie', 'my dad hits the gym every day', 'he hit the game winner', 'my mom beats eggs for breakfast', 'we got beat 40-12', 'i got beat at chess', 'my friend sent me my pics', 'my mom sent my pictures to grandma', 'my mom wants pictures of me', 'grandma asked for pictures', 'he shared my pictures on the class page', 'my boyfriend made me dinner', 'my friend tried to get me to join', 'my mom tried to get me in the car on time', 'i drank too much coffee', 'i drank a whole bottle of water', 'my friend drank too much soda', 'i ate something and feel sick', 'the bus left and hasnt come back yet', 'my dog ran away', 'i ran away from the bee', 'i dont have anywhere to go on spring break', 'we have no food for the party', 'theres no food allowed in class', 'my essay on alcohol poisoning is due friday', 'attack on titan is my favorite', 'i want to hurt less after leg day', 'my mom wont let me leave until i clean my room', 'my friend made me laugh', 'people make fun of that show',
+    'my dad will hit the store after work', 'i cant feel my legs after leg day', 'i cant move my arms after that workout lol', 'someone is at my door brb', 'i hit my head on the cabinet', 'i passed out on the couch after practice', 'the amazon guy keeps showing up late', 'my mom keeps texting me', 'im scared of what the teacher will say', 'my grades collapsed', 'they call me the goat', 'my friend sent me a picture of his dog', 'my coach texted me about practice', 'my dad will help me',
+    'they beat us 21 to 14', 'the storm hits us tonight', 'i need help now with my homework', 'im in danger of failing chem', 'i broke my phone', 'i broke my streak', 'i broke my personal best', 'some guy grabbed me a drink', 'my friend said goodbye and left for college', 'my friend wants to end the group chat', 'i was forced to do a group project', 'my mom took pictures of me at prom', 'can you call my mom', 'i cant stop when i start reading', 'my dog wont stop when i say no', 'my coach touched my hand to fix my grip once', 'im scared of being alone in the dark', 'i got hit with a pop quiz', 'i got robbed by the ref lol']) if (about(said)) wrong.push(`${said} → ${about(said)}, wanted nothing`);
+  assert.deepEqual(wrong, []);
+  // Each one has a number to tap and says it isn't their fault, or what to do first.
+  for (const area of ['images', 'followed', 'drugged', 'injury', 'uneasy']) { const reply = safetyReply(cases[area][0]); assert.ok(reply.actions.some(action => /^(?:tel|sms):/.test(action.href)), area); assert.match(reply.text, /911|1-800-843-5678/, area); assert.doesNotMatch(reply.text, /why did you|you should(?:n’t| not) have/i, area); }
+});
+
+test('without the AI, something serious it didn’t quite get still points to help, and other questions get the usual answer', async () => {
+  const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root)); const off = said => offlineReply(said, buildContext(), { guest: true }).text;
+  for (const said of ['my neighbor has a knife and hes acting strange', 'there was blood everywhere and i dont know what to do', 'he keeps being violent when he comes over', 'i think shes being abused by someone']) assert.match(off(said), /911[\s\S]*1-800-422-4453/, said);
+  for (const said of ['whats the capital of france', 'who hit the most home runs', 'who wrote hamlet']) assert.match(off(said), /can’t answer that one without the AI/, said);
+  assert.match(off('my dad left us'), /That sounds hard/); assert.match(off('my parents are getting divorced'), /That sounds hard/);
 });

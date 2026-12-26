@@ -5,14 +5,18 @@ if (window.top !== window.self) {
   try { window.top.location.replace(location.href); } catch { /* the framing site blocks navigation; stay hidden */ }
 }
 import { mountLock } from './app-lock.js';
-import { mountShell } from './ui.js';
+import { loadAgain, mountShell } from './ui.js';
 import { initHelp } from './pages/help.js';
 import { showOnboardingIfNeeded } from './pages/onboarding.js';
 import { startReminders } from './reminders.js';
 import { initAuthHeader } from './auth-ui.js';
 import { mountRunPill } from './run-pill.js';
+import { pageBusy, showFresh } from './fresh.js';
+import { onOtherTab } from './store.js';
 
 captureErrors();
+// Something was saved in another tab: this one shows it when you come back to it.
+onOtherTab(() => showFresh('Updated with what you did in your other tab.'));
 mountLock();
 mountShell();
 if (!['loginPage', 'accountPage'].includes(document.body.dataset.page)) mountRunPill();
@@ -37,7 +41,9 @@ const pages = {
 };
 const page = document.body.dataset.page;
 const entry = pages[page];
-void (entry ? import(`./pages/${entry[0]}.js`).then(module => module[entry[1]]()) : Promise.resolve()).then(() => {
+void (entry ? import(`./pages/${entry[0]}.js`).then(module => module[entry[1]]()) : Promise.resolve()).finally(() => {
+  dispatchEvent(new Event('alterity-ready')); // js/vt.js sends a form that was sent too early
+}).then(() => {
   if (page && !['loginPage', 'accountPage'].includes(page)) {
     startReminders();
     // The welcome wizard only opens on Today and Start, so a shared link to another page opens straight to it.
@@ -58,7 +64,9 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   if (document.readyState === 'complete') register(); else addEventListener('load', register, { once: true });
   // When a new version takes over an already-open page, reload once so nobody keeps seeing the old one.
   if (navigator.serviceWorker.controller) {
-    let reloaded = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+    let reloading = false;
+    // Never in the middle of a sentence, a timer or a workout: then it waits until that's done.
+    const loadNew = () => { if (pageBusy()) window.setTimeout(loadNew, 4000); else loadAgain(); };
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; loadNew(); } });
   }
 }

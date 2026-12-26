@@ -1,7 +1,7 @@
 // More of the plain things people ask Meridian, answered on this device: "what's on my to do list", "what's my
 // streak", "show me my notes", "what should I do today", "thanks". No AI, nothing sent.
 import { addDays, dateKey, occursOn } from './calendar-utils.js';
-import { clock } from './commands.js';
+import { checkTask, clock, findTask } from './commands.js';
 import { AREA_INFO, isDone } from './daily-three.js';
 import { isScheduled } from './habit-utils.js';
 import { getDayKey } from './store.js';
@@ -12,11 +12,27 @@ const to = (label, href) => ({ label, href });
 const listOf = items => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 
 function todoList(said, now, state) {
-  if (!/^(?:what(?:'s| is|s)|show(?: me)?|see|list|read(?: me)?|check)\s+(?:on\s+|in\s+)?(?:my\s+|the\s+)?(?:to-?\s?dos?|tasks?)(?:\s+list)?(?:\s+(?:today|now))?\??$|^(?:what do i (?:still )?(?:have|need) to do|what(?:'s| is) left on my (?:to-?\s?do|list))\??$/i.test(said)) return null;
+  if (!/^(?:what(?:'s| is|s)|show(?: me)?|see|list|read(?: me)?|check)\s+(?:on\s+|in\s+)?(?:my\s+|the\s+)?(?:to-?\s?dos?|tasks?)(?:\s+list)?(?:\s+(?:today|now))?\??$|^(?:what do i (?:still )?(?:have|need) to do|what(?:'s| is|s) (?:left )?on my (?:to-?\s?do|list))\??$|^(?:show(?: me)?|see|read(?: me)?|check)\s+my\s+list$/i.test(said)) return null;
   const open = (state.focusTasks || []).filter(task => !task.done);
   const links = [to('Open to-do list', 'focus.html#timer')];
   if (!open.length) return show('Your to-do list is empty. Add something with “add milk to my to do list”.', links);
   return show(`On your to-do list (${open.length}):\n${open.slice(0, 10).map(task => `• ${task.title}`).join('\n')}${open.length > 10 ? `\n…and ${open.length - 10} more.` : ''}`, links);
+}
+
+/** "Cross off essay", "finished my lab write-up": checks off the to-do with that name. */
+function taskDone(said, now, state) {
+  const off = /^(?:please\s+|can you\s+)?(?:check|cross|tick|mark)\s+off\s+(?:my\s+|the\s+)?(.+?)(?:\s+(?:on|from|off)\s+(?:my\s+|the\s+)?(?:to-?\s?do\s+)?list)?[.!]?$/i.exec(said) || /^(?:please\s+)?(?:check|cross|tick|mark)\s+(?:my\s+|the\s+)?(.+?)\s+(?:off(?:\s+(?:my\s+|the\s+)?(?:to-?\s?do\s+)?list)?|as done|done|as complete)[.!]?$/i.exec(said);
+  const did = off ? null : /^(?:i(?:'m| am)?\s+)?(?:just\s+|already\s+)?(?:finished|did|completed|done(?:\s+with)?)\s+(?:my\s+|the\s+)?(.+?)[.!]?$/i.exec(said);
+  const name = (off || did)?.[1];
+  if (!name) return null;
+  const found = findTask(name, state);
+  if (!found) {
+    // A habit of that name is for the habit reader; "I did my homework" isn't a request to change anything.
+    const wanted = name.toLowerCase(); const open = (state.focusTasks || []).filter(task => !task.done);
+    if (!off || state.habitDefinitions.some(habit => !habit.archived && habit.title.toLowerCase().split(/[^a-z0-9]+/).some(word => word.length > 3 && wanted.includes(word))) || /\b(?:pray\w*|faith|devotion\w*|bible|work ?out|water)\b/.test(wanted)) return null;
+    return show(`I don’t see “${name}” on your to-do list or in your habits.${open.length ? ` On your list: ${listOf(open.slice(0, 4).map(task => task.title))}.` : ''}`, [to('Open to-do list', 'focus.html#timer')]);
+  }
+  return checkTask(found);
 }
 
 function streak(said, now, state) {
@@ -36,7 +52,9 @@ function notesList(said, now, state) {
 }
 
 /** "What should I do today?": what's left of today, and what's next on the calendar. */
-function whatNow(said, now, state) {
+function whatNow(said, now, state, { talking = false } = {}) {
+  // In the middle of talking about something (a breakup, an essay), "what should I do?" is about that.
+  if (talking && !/\b(?:today|now|next|first|tonight|start)\b/i.test(said)) return null;
   if (!/^(?:so\s+)?what (?:should|do|can) i (?:do|work on|focus on)(?: (?:today|now|next|first|right now|tonight))?\??$|^what(?:'s| is) next\??$|^where do i start\??$/i.test(said)) return null;
   const day = getDayKey(now);
   const areas = state.dailyPicks.filter(area => !isDone(area, state, day)).map(area => AREA_INFO[area].label);
@@ -52,6 +70,54 @@ function whatNow(said, now, state) {
   if (!lines.length) return show('You’re all caught up for today. Rest, or get ahead on something you care about.', [to('Open Today', 'index.html')]);
   const first = soon ? { label: `Study ${soon[0].replace(/\s+(?:test|quiz|exam|final|midterm)s?$/i, '')}`, ask: 'When can I study today?' } : areas[0] ? { label: `Do ${areas[0]}`, href: 'index.html' } : null;
   return show(`Here’s where you are:\n${lines.map(line => `• ${line}`).join('\n')}`, [...(first ? [first] : []), to('Open Today', 'index.html')]);
+}
+
+const one = list => list[Math.floor(Math.random() * list.length)];
+const upTo = count => 1 + Math.floor(Math.random() * count);
+/** Real chance, so it's done here and not by the AI: a coin, dice, a number, or picking between two things. */
+function chance(said) {
+  if (/^(?:please\s+|can you\s+)?(?:flip|toss)\s+(?:me\s+)?a\s+coin[.!?]*$|^heads or tails[?!.]*$/i.test(said)) return show(`${one(['Heads', 'Tails'])}.`, [{ label: 'Flip again', ask: 'Flip a coin' }]);
+  const dice = /^(?:please\s+|can you\s+)?(?:roll|throw)\s+(?:me\s+)?(?:(an?|one|two|three|\d)\s+)?(?:(\d{1,2})[- ]sided\s+)?(?:dice|die|d(\d{1,3}))[.!?]*$/i.exec(said);
+  if (dice) {
+    const sides = Math.max(2, Math.min(100, Number(dice[2] || dice[3]) || 6)); const count = Math.max(1, Math.min(6, { two: 2, three: 3 }[(dice[1] || '').toLowerCase()] || Number(dice[1]) || 1));
+    const rolls = Array.from({ length: count }, () => upTo(sides));
+    return show(count === 1 ? `You rolled ${/^(?:8|11|18)$/.test(rolls[0]) ? 'an' : 'a'} ${rolls[0]}.` : `${listOf(rolls)}: ${rolls.reduce((sum, value) => sum + value, 0)} in all.`, [{ label: 'Roll again', ask: said }]);
+  }
+  const number = /^(?:please\s+)?(?:pick|choose|give me|think of|random)\s+(?:a\s+)?(?:random\s+)?number(?:\s+(?:between|from))?\s+(\d{1,6})\s*(?:and|to|-|–)\s*(\d{1,6})[.!?]*$/i.exec(said);
+  if (number) { const [low, high] = [Number(number[1]), Number(number[2])].sort((a, b) => a - b); return show(`${low + upTo(high - low + 1) - 1}.`, [{ label: 'Another one', ask: said }]); }
+  const either = /^(?:pick|choose)(?:\s+(?:one|for me|between|randomly))*\s*[:,]?\s+(.{1,40}?)\s+or\s+(.{1,40}?)[.!?]*$/i.exec(said) || /^(.{1,40}?)\s+or\s+(.{1,40}?),?\s+(?:you\s+(?:pick|choose|decide)|pick(?: one)?(?: for me)?)[.!?]*$/i.exec(said);
+  if (either) return show(`${one([either[1], either[2]]).replace(/^./, letter => letter.toUpperCase())}.`, [{ label: 'Pick again', ask: said }]);
+  return null;
+}
+const JOKES = [
+  ['Why was the math book sad?', 'It had too many problems.'], ['Why did the scarecrow win an award?', 'He was outstanding in his field.'], ['What do you call a fish with no eyes?', 'A fsh.'], ['Why don’t scientists trust atoms?', 'They make up everything.'], ['What did the zero say to the eight?', 'Nice belt.'], ['Why can’t a bicycle stand on its own?', 'It’s two-tired.'],
+  ['What do you call a bear with no teeth?', 'A gummy bear.'], ['Why did the student eat his homework?', 'His teacher said it was a piece of cake.'], ['What’s orange and sounds like a parrot?', 'A carrot.'], ['How does the ocean say hi?', 'It waves.']
+];
+const HOLIDAYS = { christmas: 'Merry Christmas', xmas: 'Merry Christmas', 'new year': 'Happy New Year', 'new years': 'Happy New Year', "new year's": 'Happy New Year' };
+/** Small talk people open with. With the AI on, it answers these itself. */
+function friendly(said, now, state, { ai = false } = {}) {
+  if (ai) return null;
+  if (/^(?:please\s+|can you\s+)?(?:tell|give)\s+(?:me\s+)?(?:a|another|one)\s+(?:funny\s+|good\s+|dad\s+|random\s+)?joke[.!?]*$|^(?:another )?jokes?(?: please)?[.!?]*$|^make me laugh[.!?]*$/i.test(said)) { const [setup, end] = one(JOKES); return show(`${setup}\n${end}`, [{ label: 'Another one', ask: 'Tell me a joke' }]); }
+  const name = state.name ? `, ${state.name}` : '';
+  if (/^(?:it'?s|its|today is|today'?s)\s+my\s+(?:\d{1,2}(?:st|nd|rd|th)\s+)?birthday(?:\s+today)?[.!?]*$|^my birthday is today[.!?]*$/i.test(said)) return show(`Happy birthday${name}! 🎂 I hope someone brings cake. Write down one good thing from this year while you’re at it.`, [to('Write it in my Journal', 'journal.html')]);
+  const wish = /^(?:merry|happy|have a (?:great|happy|good|merry))\s+(christmas|xmas|new year'?s?|thanksgiving|easter|halloween|valentine'?s(?: day)?|hanukkah|kwanzaa|diwali|eid|mother'?s day|father'?s day|fourth of july|4th of july|st\.? patrick'?s day|friday|monday|weekend|holidays)(?:\s+(?:eve|meridian))?[.!?]*$/i.exec(said);
+  if (wish) { const day = wish[1].toLowerCase(); const back = HOLIDAYS[day] || `Happy ${day.replace(/\b[a-z]/g, letter => letter.toUpperCase()).replace(/ Of /, ' of ')}`; return show(`${back} to you too${name}! 🎉${/year/.test(day) ? ' Want to set one goal for it?' : ''}`, /year/.test(day) ? [to('Set a goal', 'future.html')] : []); }
+  return null;
+}
+/** "Read me Psalm 23", "open John 3": the chapter, to read. ("I read Psalm 23" logs it: js/meridian-logs.js.) */
+const BOOKS = /^(?:genesis|exodus|leviticus|numbers|deuteronomy|joshua|judges|ruth|[12] ?samuel|[12] ?kings|[12] ?chronicles|ezra|nehemiah|esther|job|psalms?|proverbs|ecclesiastes|song of solomon|isaiah|jeremiah|lamentations|ezekiel|daniel|hosea|joel|amos|obadiah|jonah|micah|nahum|habakkuk|zephaniah|haggai|zechariah|malachi|matthew|mark|luke|john|acts|romans|[12] ?corinthians|galatians|ephesians|philippians|colossians|[12] ?thessalonians|[12] ?timothy|titus|philemon|hebrews|james|[12] ?peter|[123] ?john|jude|revelation)$/i;
+function chapter(said, now, state) {
+  const match = /^(?:please\s+|can you\s+)?(?:read(?: me)?|open|show(?: me)?|pull up|find|look up|go to)\s+((?:[123]\s*)?[a-z]+(?: of [a-z]+)?)\s+(?:chapter\s+)?(\d{1,3})[.!?]*$/i.exec(said);
+  if (!match || !BOOKS.test(match[1])) return null;
+  const book = match[1].toLowerCase().replace(/^psalms$/, 'psalm').replace(/^([123])\s*/, '$1 ').replace(/\b[a-z]/g, letter => letter.toUpperCase()).replace(/ Of /, ' of ');
+  const version = state.appPrefs?.bibleVersion || 'KJV';
+  return show(`Here’s ${book} ${match[2]}. When you’ve read it, say “I read ${book} ${match[2]}” and I’ll check off Faith.`, [to(`Read it in ${version}`, `https://www.biblegateway.com/passage/?search=${encodeURIComponent(`${book} ${match[2]}`)}&version=${version}`)]);
+}
+function odds(said, now, state, { ai = false } = {}) {
+  if (/^(?:please\s+)?(?:pause|resume|unpause|restart|continue)\s+(?:my |the )?(?:focus |study )?(?:timer|session|pomodoro)[.!]?$/i.test(said)) return show('The focus timer has its own Pause button. Here it is.', [to('Open the focus timer', 'focus.html#timer')]);
+  if (/^i(?:'ve| have)?\s+(?:just\s+)?(?:did|finished|done|completed)\s+(?:all\s+)?(?:of\s+)?my\s+(?:homework|hw|assignments?|chores)[.!]*$/i.test(said)) return show('Nice, that’s done! To count the time, say “I studied for 30 minutes”.', [to('Open Study', 'focus.html#study')]);
+  if (!ai && /\b(?:make|create|write|build|give)\b.*\b(?:study guide|cheat ?sheet)\b/i.test(said)) return show('Study guides are made in Study, from your own notes: add a note for the class (or snap a photo of one) and it turns into flashcards and a cheat sheet. Sign in and I can write one here too.', [to('Open Study', 'focus.html#study'), to('Add a note', 'focus.html#notes')]);
+  return null;
 }
 
 function thanks(said, now, state, { ai = false } = {}) {
@@ -80,4 +146,4 @@ function otherCalendar(said) {
 }
 
 /** In this order, at the front of js/meridian-answers.js's readers. */
-export const TALK_READERS = [otherCalendar, todoList, streak, notesList, habitList, water, whatNow, thanks];
+export const TALK_READERS = [otherCalendar, todoList, streak, notesList, habitList, water, whatNow, chance, friendly, chapter, odds, taskDone, thanks];

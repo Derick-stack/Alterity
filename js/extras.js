@@ -1,8 +1,9 @@
 // Small touches that make Alterity feel like yours: Private mode, app sounds, smart reminders,
 // profiles, home layout, a greeting that follows your priorities, and milestone memories.
 import { showReminder } from './reminders.js';
-import { RUN_KEYS, getDayKey, getState, personalHour, subscribe, update } from './store.js';
-import { h, toast } from './ui.js';
+import { getDayKey, getState, personalHour, subscribe, update } from './store.js';
+import { dropProfile, swapPersonal } from './device-data.js';
+import { goTo, h, occupied, toast } from './ui.js';
 
 /* ---------- Private mode: blur journals, prayers, notes and chats until tapped ---------- */
 // Elements on any page that hold personal writing. Blurred while Private mode is on; tap one to peek.
@@ -50,7 +51,10 @@ export function smartNudges(state = getState(), now = new Date()) {
   const nudges = [];
   if (rules.habits !== false && evening) {
     const log = state.habitLogs?.[today] || {};
-    const open = (state.habitDefinitions || []).filter(habit => !habit.archived && (habit.schedule?.type || 'daily') === 'daily' && !log[habit.id]);
+    // Not in someone's first day, before they've checked off anything: they only just got here.
+    const startedAt = Number(state.onboarding?.startedAt);
+    const newcomer = Boolean(state.onboarding) && (!startedAt || now - startedAt < 864e5) && !Object.keys(state.habitLogs || {}).length;
+    const open = newcomer ? [] : (state.habitDefinitions || []).filter(habit => !habit.archived && (habit.schedule?.type || 'daily') === 'daily' && !log[habit.id]);
     if (open.length) nudges.push({ id: 'habits', title: open.length === 1 ? `“${open[0].title}” is still open today` : `${open.length} habits are still open today`, body: 'A small version still counts.', url: 'habits.html' });
   }
   if (rules.tests !== false && now.getHours() >= 15) {
@@ -69,10 +73,11 @@ export function smartNudges(state = getState(), now = new Date()) {
 }
 function checkNudges() {
   const [nudge] = smartNudges();
-  if (!nudge) return;
+  // Not on top of what you're typing or about to tap: it tries again in a minute.
+  if (!nudge || (!document.hidden && occupied())) return;
   markFired(nudge.id);
   if (document.hidden) { void showReminder({ title: nudge.title, body: nudge.body, url: nudge.url, tag: `alterity-${nudge.id}` }); return; }
-  toast(`${nudge.title}. ${nudge.body}`, { duration: 9000, actionLabel: 'Open', onAction: () => { location.href = nudge.url; } });
+  toast(`${nudge.title}. ${nudge.body}`, { duration: 9000, passing: true, actionLabel: 'Open', onAction: () => goTo(nudge.url) });
 }
 
 /* ---------- Profiles: separate spaces (school, personal…) on this device ---------- */
@@ -91,13 +96,8 @@ export function switchProfile(id) {
   if (id === all.active || !all.list.some(item => item.id === id)) return false;
   if (signedIn()) { toast('Sign out first: your account syncs one profile.'); return false; }
   localStorage.setItem(`${DATA}@${all.active}`, localStorage.getItem(DATA) || '{}');
-  // A timer or workout in progress stays with the person who started it.
-  Object.values(RUN_KEYS).forEach(key => {
-    const [mine, theirs] = [localStorage.getItem(key), localStorage.getItem(`${key}@${id}`)];
-    if (mine) localStorage.setItem(`${key}@${all.active}`, mine);
-    if (theirs) localStorage.setItem(key, theirs); else localStorage.removeItem(key);
-    localStorage.removeItem(`${key}@${id}`);
-  });
+  // Chats with Meridian, a timer or workout in progress and half-typed words stay with the person they belong to.
+  swapPersonal(all.active, id);
   const next = all.list.find(item => item.id === id);
   const stored = localStorage.getItem(`${DATA}@${id}`);
   localStorage.setItem(DATA, stored || JSON.stringify({ name: '', onboarding: { completed: true, skipped: true, startedAt: Date.now() } }));
@@ -124,7 +124,7 @@ export function renameProfile(id, name) {
 export function deleteProfile(id) {
   const all = profiles();
   if (id === all.active || id === 'main') return false;
-  [DATA, ...Object.values(RUN_KEYS)].forEach(key => localStorage.removeItem(`${key}@${id}`));
+  dropProfile(id);
   saveProfiles({ ...all, list: all.list.filter(item => item.id !== id) });
   return true;
 }
@@ -235,14 +235,14 @@ export function liteGlass(nav = navigator) {
 
 /* ---------- What's new: a short note after an update, once ---------- */
 export const WHATS_NEW = {
-  version: '2026-12-25',
+  version: '2026-12-26',
   items: [
-    'Meridian understands plain sentences: “Chem test Friday at 8”, “I ran 3 miles in 28 minutes”, “I got a 92 on my chem test”. Say “undo” to take one back.',
-    'Leave whenever you like: a timer, workout, practice test or lesson you started is still there when you come back.',
-    'One streak to watch: full days of your Daily Three.',
-    'Reminders show on every page, and can go in your phone’s calendar.',
-    'One Journal for reflections, gratitude, prayers and workout notes.',
-    'Search finds every page and setting, typos included. Workout plans start with strength or your sport.'
+    'Nothing gets lost: two tabs or two devices keep each other’s changes, and each shows what you did on the other.',
+    'Light mode starts light, dark mode is dark all the way, and buttons, bars and hints stopped getting cut off or covered.',
+    'Flashcards: Again, Hard, Good and Easy sit in one row, right where your thumb is.',
+    'Meridian: say “yes” to confirm a card, “study chem 2 hours tomorrow” to find a free spot, or “Solve 3(x + 2) = 21” to see each step.',
+    'Not safe, or worried about a friend? Tell Meridian. It answers right away with people who can help, with the AI on or off.',
+    'Signing out of a shared computer can take your Journal, chats, reminders and any timer or workout off it.'
   ]
 };
 function renderWhatsNew() {

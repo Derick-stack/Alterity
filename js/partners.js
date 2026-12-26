@@ -6,6 +6,7 @@ import { getDayKey, getState, socialLocked, subscribe } from './store.js';
 import { doneCount } from './daily-three.js';
 import { publishStatus, resetPublished } from './social.js';
 import { $, h, confirmDialog, toast, skeleton } from './ui.js';
+import { plainError } from './plain-errors.js';
 
 export const INVITE_KEY = 'alterity-partner-invite';
 export const MAX_PARTNERS = 3;
@@ -246,7 +247,7 @@ export function mountPartners() {
     localStorage.removeItem(INVITE_KEY);
     if (!ok) return;
     const accepted = await client.rpc('accept_partner_invite', { p_code: code, p_name: displayName(user) });
-    if (accepted.error) { toast(accepted.error.message || 'Could not accept the invite.'); return; }
+    if (accepted.error) { toast(plainError(accepted.error, 'Could not accept the invite.')); return; }
     toast(`You and ${who} are now partners.`, { success: true });
     resetPublished();
     await publish();

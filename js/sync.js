@@ -1,5 +1,9 @@
 import { clearData, getState, update } from './store.js';
 import { supabaseConfigured } from './config.js';
+import { pageBusy, showFresh } from './fresh.js';
+import { loadAgain } from './ui.js';
+
+export { pageBusy };
 
 let clientPromise;
 let syncing = false;
@@ -39,8 +43,8 @@ export async function syncOnSignIn(user, confirmDialog, toast) {
   let sync = state.accountSync || {};
   if (sync.migratedUserId && sync.migratedUserId !== user.id) {
     const confirmed = await confirmDialog({
-      title: 'Switch Supabase account?',
-      message: 'This browser is linked to another account. Local changes are never sent to the new account automatically. Export any un-synced work first; continuing clears this local cache and loads the account you just signed into.',
+      title: 'Switch accounts?',
+      message: 'This browser has another account’s things in it. They are never added to the one you just signed in to. If something hasn’t synced yet, export it first: switching clears this browser and loads your account.',
       confirmLabel: 'Switch account',
       danger: true
     });
@@ -71,33 +75,79 @@ export async function syncOnSignIn(user, confirmDialog, toast) {
     // Read the account first so guest data is added to it rather than replacing its settings.
     const existing = await downloadState(client);
     if (!existing.ok) { toast(`Could not sync guest data: ${existing.message}`); setStatus('error', existing.message); return existing; }
-    const merged = withAccountSettings(getState(), existing.data);
+    const mine = getState();
+    const merged = withAccountSettings(mine, existing.data);
     const result = await uploadState(client, user.id, merged, false);
     if (!result.ok) { toast(`Could not sync guest data: ${result.message}`); setStatus('error', result.message); return result; }
-    update(draft => { draft.accountSync = { migratedUserId: user.id, lastSyncedAt: new Date().toISOString(), snapshotHash: syncSignature(draft), syncedKeys: rowKeys(user.id, merged) }; });
-  } else if (sync.migratedUserId === user.id && sync.snapshotHash && sync.snapshotHash !== syncSignature(state)) {
-    const result = await uploadState(client, user.id, state, true);
-    if (!result.ok) { toast(`Could not sync local changes: ${result.message}`); setStatus('error', result.message); return result; }
-    update(draft => { draft.accountSync = { migratedUserId: user.id, lastSyncedAt: new Date().toISOString(), snapshotHash: syncSignature(draft), syncedKeys: rowKeys(user.id, state) }; });
+    markSent(user.id, mine, merged, true);
+  } else if (sync.migratedUserId !== user.id) {
+    // A fresh device: nothing here is worth sending yet, so only what's added from now on counts as new. (Saved once
+    // first, so the starter habits read the same as they will later and aren't taken for changes.)
+    update(() => {});
+    markSent(user.id, getState(), null, true);
   }
-  const downloaded = await downloadState(client);
-  if (!downloaded.ok) { toast(`Cloud sync could not load: ${downloaded.message}`); setStatus('error', downloaded.message); return downloaded; }
-  if (downloaded.data) mergeCloudState(downloaded.data, user.id);
+  const start = getState();
+  const result = await exchange(client, user.id);
+  if (!result.ok) { toast(`${result.sending ? 'Could not sync local changes' : 'Cloud sync could not load'}: ${result.message}`); setStatus('error', result.message); return result; }
   await startAutoSync(user.id, client, toast);
   setStatus('ok');
-  return { ok: true };
+  // Whether the account had something this device didn't show yet.
+  return { ok: true, changed: Boolean(result.merged) && !sameRows(buildRows(user.id, start), buildRows(user.id, getState())) };
+}
+
+/** The same rows, in any order: the database sorts them its own way, and lists carry their place (`listPlace`). */
+function sameRows(a, b) {
+  return Object.keys(a).every(table => {
+    const fields = keyFields[table] || ['user_id']; const sorted = rows => [...rows].sort((x, y) => (rowKey(fields, x) < rowKey(fields, y) ? -1 : 1));
+    return same(sorted(a[table]), sorted(b[table]));
+  });
+}
+
+/** Remembers what the account has from this device: `snapshot` is the state that was sent. `halfway`: the account's own copy is still to come, so this isn't "last synced" yet. */
+function markSent(userId, snapshot, sent = snapshot, halfway = false) {
+  lastSyncSignature = syncSignature(snapshot);
+  update(state => { state.accountSync = { ...state.accountSync, migratedUserId: userId, ...(halfway ? {} : { lastSyncedAt: new Date().toISOString() }), snapshotHash: lastSyncSignature, syncedKeys: sent ? rowKeys(userId, sent) : {} }; });
+}
+
+/**
+ * Sends what's new here, then takes the account's copy. Things get added and deleted while that's going on (the app
+ * syncs as each page opens), so the copy is only taken when nothing changed here since it was sent; otherwise the new
+ * change goes up first and it starts over. Someone who keeps going is left alone: `later` says to send it in a moment.
+ */
+async function exchange(client, userId) {
+  for (let round = 0; round < 5; round += 1) {
+    const snapshot = getState();
+    const known = snapshot.accountSync || {};
+    // (A device that lost track of its last sync sends everything once: better twice in the account than gone.)
+    if (known.migratedUserId === userId && known.snapshotHash !== syncSignature(snapshot)) {
+      const sent = await uploadState(client, userId, snapshot, true);
+      if (!sent.ok) return { ...sent, sending: true };
+      markSent(userId, snapshot, snapshot, true);
+      if (syncSignature(getState()) !== lastSyncSignature) continue;
+    }
+    const before = syncSignature(getState());
+    const downloaded = await downloadState(client);
+    if (!downloaded.ok) return downloaded;
+    // Nothing in the account yet: that's as synced as it gets.
+    if (!downloaded.data) { update(state => { state.accountSync = { ...state.accountSync, lastSyncedAt: new Date().toISOString() }; }); return { ok: true }; }
+    if (syncSignature(getState()) !== before) continue;
+    mergeCloudState(downloaded.data, userId);
+    lastSyncSignature = syncSignature(getState());
+    return { ok: true, merged: true };
+  }
+  return { ok: true, later: true };
 }
 
 async function startAutoSync(userId, client, toast) {
   unsubscribe?.();
   unsubscribe = null;
   const { subscribe } = await import('./store.js');
-  lastSyncSignature = syncSignature(getState());
   startRefresh(userId, client, toast);
   unsubscribe = subscribe(state => {
     if (syncing || state.accountSync.migratedUserId !== userId || syncSignature(state) === lastSyncSignature) return;
     queueSync(userId, client, toast);
   });
+  if (syncSignature(getState()) !== lastSyncSignature) queueSync(userId, client, toast);
 }
 
 export function stopAutoSync() {
@@ -117,16 +167,9 @@ let refreshing = false;
 let lastRefresh = 0;
 const REFRESH_EVERY = 120_000;
 
-/** True while reloading the page would interrupt something: typing, a dialog, music, a running timer or workout. */
-export function pageBusy(doc = document) {
-  const active = doc.activeElement;
-  if (active && (active.matches?.('input, textarea, select, [contenteditable="true"]'))) return true;
-  return Boolean(doc.querySelector('dialog[open], iframe, #timer-card[data-running], #active-workout:not([hidden])'));
-}
-
 function showRemoteChanges(toast, resumed) {
-  if (resumed && !pageBusy()) { window.location.reload(); return; }
-  toast('Updated with changes from your other device.', { actionLabel: 'Refresh', duration: 8000, onAction: () => window.location.reload() });
+  if (resumed) { showFresh(); return; }
+  toast('Updated with changes from your other device.', { actionLabel: 'Refresh', duration: 8000, onAction: loadAgain });
 }
 
 export async function refreshFromCloud(userId, client, toast, { resumed = false } = {}) {
@@ -135,25 +178,13 @@ export async function refreshFromCloud(userId, client, toast, { resumed = false 
   lastRefresh = Date.now();
   try {
     window.clearTimeout(syncTimer);
-    if (syncSignature(getState()) !== lastSyncSignature) {
-      const snapshot = getState();
-      const signature = syncSignature(snapshot);
-      const sent = await uploadState(client, userId, snapshot, true);
-      if (!sent.ok) { setStatus('error', sent.message); return sent; }
-      lastSyncSignature = signature;
-      update(state => { state.accountSync = { ...state.accountSync, lastSyncedAt: new Date().toISOString(), snapshotHash: signature, syncedKeys: rowKeys(userId, snapshot) }; });
-    }
     const start = getState();
-    const before = syncSignature(start);
-    const downloaded = await downloadState(client);
-    if (!downloaded.ok) { setStatus('error', downloaded.message); return downloaded; }
-    if (!downloaded.data) { setStatus('ok'); return downloaded; }
-    // Something changed here while downloading: send that first, then check again next time.
-    if (syncSignature(getState()) !== before) { queueSync(userId, client, toast); return { ok: false, reason: 'changed' }; }
-    mergeCloudState(downloaded.data, userId);
-    lastSyncSignature = syncSignature(getState());
+    const result = await exchange(client, userId);
+    if (!result.ok) { setStatus('error', result.message); return result; }
+    // Still changing here: that goes up in a moment, and the other device's changes come with the next check.
+    if (result.later) { queueSync(userId, client, toast); return { ok: false, reason: 'changed' }; }
     // Compared as saved rows: the database hands fields back in its own order, which isn't a change.
-    const changed = !same(buildRows(userId, start), buildRows(userId, getState()));
+    const changed = Boolean(result.merged) && !sameRows(buildRows(userId, start), buildRows(userId, getState()));
     if (changed) showRemoteChanges(toast, resumed);
     setStatus('ok');
     return { ok: true, changed };
@@ -462,6 +493,8 @@ async function uploadState(client, userId, state, prune = false) {
       if (readError) return { ok: false, message: readError.message };
       const cloud = cloudRows?.[0]?.data;
       const baseSettings = base ? buildRows(userId, { ...state, ...base }).settings[0].data : null;
+      // What's here now, which may be newer than when this started (reading the account takes a moment).
+      rows.settings = buildRows(userId, getState()).settings;
       if (cloud && !same(cloud, baseSettings ?? {}) && !same(cloud, rows.settings[0].data)) {
         const merged = mergeSettings(baseSettings, rows.settings[0].data, cloud);
         rows.settings[0].data = merged;
@@ -618,7 +651,7 @@ function mergeCloudState(cloud, userId) {
 
 export async function syncNow(toast = () => {}, confirmDialog) {
   const client = await getClient();
-  if (!client) return { ok: false, message: 'Supabase is not configured.' };
+  if (!client) return { ok: false, message: 'Accounts are off on this copy of Alterity.' };
   const { data: { session } } = await client.auth.getSession();
   if (!session?.user) return { ok: false, message: 'Sign in to sync.' };
   return syncOnSignIn(session.user, confirmDialog, toast);

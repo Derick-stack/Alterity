@@ -304,7 +304,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     const text = input.value;
     input.value = '';
     input.rows = 1;
-    input.placeholder = 'Ask, or paste your workout plan…';
+    input.placeholder = 'Ask, or paste a plan…';
     clearDraft('workout-coach');
     ask(text);
   });

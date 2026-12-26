@@ -437,14 +437,48 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+// The saved text as this tab last read or wrote it. Anything else in storage came from another tab.
+let lastSaved = null;
 function persist() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const text = JSON.stringify(state);
+    localStorage.setItem(STORAGE_KEY, text);
+    lastSaved = text;
     return true;
   } catch {
     return false;
   }
 }
+
+/** Takes over what another tab saved since, so this tab never writes its older copy over it. True when it did. */
+function catchUp() {
+  let text;
+  try { text = localStorage.getItem(STORAGE_KEY); } catch { return false; }
+  if (text === lastSaved) return false;
+  // Gone: signed out of a shared computer in another tab. It isn't brought back from here.
+  if (text === null) { state = defaults(); lastSaved = null; return true; }
+  try { state = migrate(JSON.parse(text)); } catch { return false; }
+  lastSaved = text;
+  return true;
+}
+/** The same, and shows it on the page. Runs when another tab saves and when you come back to this one. */
+export function refreshState() {
+  if (!catchUp()) return false;
+  listeners.forEach(listener => listener(state));
+  return true;
+}
+// Runs when you come back to a tab whose data was changed in another one.
+let elsewhere = false;
+let whenBack = () => {};
+export const onOtherTab = show => { whenBack = show; };
+const back = () => { if (document.hidden) return; if (refreshState()) elsewhere = true; if (elsewhere) { elsewhere = false; whenBack(); } };
+globalThis.window?.addEventListener?.('storage', event => {
+  if ((event.key !== STORAGE_KEY && event.key !== null) || !refreshState()) return;
+  if (lastSaved === null) location.reload(); // signed out there: back to the sign-in page, like that tab
+  else elsewhere = true;
+});
+globalThis.document?.addEventListener?.('visibilitychange', back);
+globalThis.window?.addEventListener?.('pageshow', event => { if (event.persisted) back(); });
 
 function readInitialState() {
   try {
@@ -454,6 +488,7 @@ function readInitialState() {
     if (!saved || !parsed || parsed.schemaVersion !== SCHEMA_VERSION) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     }
+    lastSaved = localStorage.getItem(STORAGE_KEY);
     return next;
   } catch {
     return defaults();
@@ -471,12 +506,26 @@ export function getDayKey(date = new Date()) {
 }
 
 export function update(mutator) {
+  catchUp();
   const draft = clone(state);
   mutator(draft);
   state = migrate(draft);
   const saved = persist();
   listeners.forEach(listener => listener(state));
   return saved;
+}
+
+/**
+ * Takes an item out of a saved list by what it is, never by its place: another tab or device may have changed the list
+ * since the page was drawn. Returns a function that puts it back where it was, or null when it was already gone.
+ */
+export function removeItem(list, item) {
+  let at = -1; let gone = null;
+  const it = entry => (item.id ? entry.id === item.id : JSON.stringify(entry) === JSON.stringify(item));
+  if (!state[list].some(it)) return null;
+  update(draft => { at = draft[list].findIndex(it); if (at >= 0) [gone] = draft[list].splice(at, 1); });
+  if (!gone) return null;
+  return () => { if (gone.id && state[list].some(it)) return; update(draft => { draft[list].splice(Math.min(at, draft[list].length), 0, gone); }); };
 }
 
 export function subscribe(listener) {

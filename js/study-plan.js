@@ -3,7 +3,7 @@
 // - Blocks go in free slots, never on top of an event and never in the 90 minutes after practice or a workout.
 // - A packed day pushes the block to an earlier free day. Only study blocks move; your events never do.
 // - At most two study blocks a day, so there's always room to breathe.
-import { addDays, dateKey, fromKey } from './calendar-utils.js';
+import { addDays, dateKey, fromKey, occursOn } from './calendar-utils.js';
 
 export const WEIGHTS = {
   quiz: { label: 'Quiz', offsets: [3, 1], minutes: 25 },
@@ -18,6 +18,8 @@ const MAX_PER_DAY = 2;
 const EVENT_MINUTES = 60;
 const RECOVERY = 90;
 
+/** A blood test, the volleyball finals, a final rehearsal and "Act 2" aren't for studying. */
+export const NOT_SCHOOL = /\b(?:blood|covid|drug|driving|swim(?:ming)?|mile|driver'?s|eye|dental|physical|hearing|allergy|pregnancy|strep|flu|screen|sound|mic|smoke|fire|speed|taste|fitness|beep|pacer|road|smog|vision|skin|stress|urine|lab work)\s+(?:tests?|exams?)\b|\btest\s+(?:drive|run|kitchen|flight|ride|call)\b|\b(?:volleyball|basketball|soccer|football|baseball|softball|tennis|track|swim\w*|wrestling|cheer\w*|hockey|lacrosse|golf|dance|state|district|regionals?|conference|league|tournament|game|match|practice|rehearsal|performance|concert|show|party|brunch|trivia)\b(?!.*\b(?:tests?|quiz|exam)\b)|\bquiz night\b|\bact\s+(?:\d|one|two|three)\b/i;
 export const guessWeight = name => (/\b(?:AP|IB)\b|\bAP[A-Z]{2,5}\b/.test(name) ? 'ap' : /\b(final|midterm|mid-term|exam)s?\b/i.test(name) ? 'final' : /\bquiz(zes)?\b/i.test(name) ? 'quiz' : 'test');
 const toMinutes = time => { const [hours, minutes] = String(time).split(':').map(Number); return hours * 60 + (minutes || 0); };
 
@@ -82,6 +84,12 @@ export function planStudy({ exams = {}, weights = {}, busyOn = () => [], today =
   return { blocks, byDate, summary };
 }
 
+/** The sessions planned around someone's tests and their own events: what the Calendar, Study and Meridian all show. */
+export function sessionsFor(state, now = new Date()) {
+  const busyOn = key => state.calendarEvents.filter(event => occursOn(event, fromKey(key))).map(event => ({ time: event.time, type: event.type, minutes: event.minutes }));
+  return planStudy({ exams: state.studyExams || {}, weights: state.studyWeights || {}, busyOn, preferred: state.studyPrefs?.time || '16:00', today: now });
+}
+
 // ---------- Quick add: "Bio test Friday 3pm", "Practice Tue and Thu 4-6pm every week" ----------
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
@@ -92,13 +100,16 @@ const easter = year => { const a = year % 19; const b = Math.floor(year / 100); 
 const around = days => year => { const day = easter(year); return new Date(day.getFullYear(), day.getMonth(), day.getDate() + days); };
 const nth = (month, weekday, count) => year => { const first = new Date(year, month, 1); return new Date(year, month, 1 + ((weekday - first.getDay() + 7) % 7) + 7 * (count - 1)); };
 const on = (month, day) => year => new Date(year, month, day);
+/** The day a season starts (the equinox or solstice, in this place's time), good for this century. */
+const season = (start, perThousand, bend) => year => { const at = (year - 2000) / 1000; const moment = new Date((start + perThousand * at + bend * at * at - 2440587.5) * 864e5); return new Date(moment.getFullYear(), moment.getMonth(), moment.getDate()); };
 const HOLIDAYS = [
+  [/summer/, 'The first day of summer', season(2451716.56767, 365241.62603, 0.00325)], [/spring/, 'The first day of spring', season(2451623.80984, 365242.37404, 0.05169)], [/fall|autumn/, 'The first day of fall', season(2451810.21715, 365242.01767, -0.11575)], [/winter/, 'The first day of winter', season(2451900.05952, 365242.74049, -0.06223)],
   [/christmas eve/, 'Christmas Eve', on(11, 24)], [/christmas|xmas/, 'Christmas', on(11, 25)], [/new year.* eve/, 'New Year’s Eve', on(11, 31)], [/new year/, 'New Year’s Day', on(0, 1)],
   [/halloween/, 'Halloween', on(9, 31)], [/valentine/, 'Valentine’s Day', on(1, 14)], [/st\.? patrick|saint patrick/, 'St. Patrick’s Day', on(2, 17)], [/(?:4th|fourth) of july|independence day/, 'the Fourth of July', on(6, 4)],
   [/ash wednesday/, 'Ash Wednesday', around(-46)], [/palm sunday/, 'Palm Sunday', around(-7)], [/good friday/, 'Good Friday', around(-2)], [/easter/, 'Easter', around(0)],
   [/thanksgiving/, 'Thanksgiving (US)', nth(10, 4, 4)], [/mother.?s day/, 'Mother’s Day (US)', nth(4, 0, 2)], [/father.?s day/, 'Father’s Day (US)', nth(5, 0, 3)], [/labor day/, 'Labor Day (US)', nth(8, 1, 1)]
 ];
-const holidayWords = 'christmas eve|christmas|xmas|new year(?:[\'’]?s)? eve|new year(?:[\'’]?s)?(?: day)?|halloween|valentine(?:[\'’]?s)?(?: day)?|st\\.? patrick(?:[\'’]?s)?(?: day)?|(?:the )?(?:4th|fourth) of july|ash wednesday|palm sunday|good friday|easter(?: sunday)?|thanksgiving|mother(?:[\'’]?s)? day|father(?:[\'’]?s)? day|labor day';
+const holidayWords = '(?:first day of )?(?:summer|spring|fall|autumn|winter)|christmas eve|christmas|xmas|new year(?:[\'’]?s)? eve|new year(?:[\'’]?s)?(?: day)?|halloween|valentine(?:[\'’]?s)?(?: day)?|st\\.? patrick(?:[\'’]?s)?(?: day)?|(?:the )?(?:4th|fourth) of july|ash wednesday|palm sunday|good friday|easter(?: sunday)?|thanksgiving|mother(?:[\'’]?s)? day|father(?:[\'’]?s)? day|labor day';
 /** { name, date } of the next Christmas, Easter, Thanksgiving…, when that's what `text` is, or null. */
 export function holiday(text, now = new Date()) {
   const said = String(text || '').toLowerCase().trim();
@@ -110,7 +121,14 @@ export function holiday(text, now = new Date()) {
 }
 const dayPattern = '(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|sday|urday|rsday)?';
 const dayName = dayPattern.replace('(sun', '(?:sun'); // the same, without keeping what matched
-const hourRange = new RegExp(`\\b(${dayName}|today|tomorrow|tonight|work|shift|practice|class|school|camp|rehearsal|open|party|game)\\s+(?:is\\s+(?:from\\s+)?)?(\\d{1,2})(?::(\\d{2}))?\\s*(?:-|–|to|until|till)\\s*(\\d{1,2})(?::(\\d{2}))?(?=\\s*(?:$|[,.!]|on\\b|today\\b|tomorrow\\b|tonight\\b|every\\b|${dayName}\\b))`, 'i');
+const hourRange = new RegExp(`\\b(${dayName}s?|today|tomorrow|tonight|work|shift|practice|class|school|camp|rehearsal|open|party|game)\\s+(?:is\\s+(?:from\\s+)?)?(\\d{1,2})(?::(\\d{2}))?\\s*(?:-|–|to|until|till)\\s*(\\d{1,2})(?::(\\d{2}))?(?=\\s*(?:$|[,.!]|on\\b|today\\b|tomorrow\\b|tonight\\b|every\\b|until\\b|till?\\b|through\\b|starting\\b|with\\b|for\\b|this\\b|next\\b|${dayName}\\b))`, 'i');
+// The colons left out ("Friday 530 to 7", "Sat 1230-230"), and "at 5:30-7".
+const bareRange = new RegExp(`\\b(${dayName}s?|today|tomorrow|tonight|work|shift|practice|class|school|camp|rehearsal|open|party|game|at|from)\\s+(1[0-2]|[1-9])(?::?([0-5]\\d))?\\s*(?:-|–|to|until|till)\\s*(1[0-2]|[1-9])(?::?([0-5]\\d))?(?![\\d:/%])(?!\\s*(?:pages?|pgs?|chapters?|problems?|questions?|verses?|words?|points?|people|reps?|sets?|lbs?|pounds?|days?|weeks?|minutes?|mins?|hours?|hrs?)\\b)`, 'i');
+/** On a clock face, does the second time come after the first? ("4 to 6" yes, "7:30 to 2:30" no) */
+const clockAfter = (hour, minute, thanHour, thanMinute) => (Number(hour) % 12) * 60 + Number(minute || 0) > (Number(thanHour) % 12) * 60 + Number(thanMinute || 0);
+/** A number after these is a weight or a score, not a time: "squat at 225". */
+const WEIGHED = /\b(?:bench(?:ed)?|squat(?:s|ted)?|dead\s?lift(?:s|ed)?|press(?:ed)?(?!\s+conference)|curl(?:s|ed)?|rows?|lift(?:s|ed)?|snatch|power clean|heart rate|bpm|weigh(?:s|ed|t)?|calories|score|grade)\b/i;
+const bareTime = new RegExp(`\\b(${dayName}s?|today|tomorrow|tonight|at)\\s+(1[0-2]|[1-9])([0-5]\\d)\\s*(am|pm)?(?=\\s*(?:$|[,.!]|(?:with|for|in|at|and|until|every|on|today|tomorrow|tonight|${dayName})\\b))`, 'i');
 const monthName = monthPattern.replace(/\((?!\?)/g, '(?:');
 const daySaid = `(?:${monthName}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}\\/\\d{1,2}|${dayName})`;
 // "June 14 to June 18", "March 13-21", "Friday through Sunday": something that lasts several days.
@@ -191,6 +209,14 @@ function to24(hour, minute, meridiem, fallbackPm) {
 // "2 hours", "90 minutes", "half an hour", "an hour and a half", "a couple of hours"
 const LENGTH = `(?:((?:a\\s+)?half(?:\\s+an?)?\\s+hour)|(an?\\s+hour\\s+and\\s+a\\s+half)|(\\d{1,2}\\.\\d|${howMany})\\s*(min(?:ute)?s?|hours?|hrs?|h)(\\s+and\\s+a\\s+half)?)\\b`;
 const lengthOf = ([, half, more, many, , unit, extra]) => (half ? 30 : more ? 90 : Math.round((Number(many) || amount(many)) * (/^h/i.test(unit) ? 60 : 1)) + (extra ? 30 : 0));
+
+/** The first length in a sentence ("find me 1.5 hours to study"), in minutes, or 0. */
+export const lengthIn = text => { const match = new RegExp(`\\b${LENGTH}`, 'i').exec(String(text || '')); return match ? lengthOf(match) : 0; };
+/** "An hour and a half", "2 hours long", "for 45 min": the minutes, when that's all it says; otherwise 0. */
+export function readLength(text) {
+  const match = new RegExp(`^(?:(?:for|about|around|like)\\s+)?${LENGTH}(?:\\s+long)?$`, 'i').exec(String(text || '').trim());
+  return match ? lengthOf(match) : 0;
+}
 
 /**
  * The one date-and-time reader, used by the Calendar's quick add and by Meridian: "tonight at 8",
@@ -278,22 +304,28 @@ export function readWhen(text, now = new Date()) {
   else if (take(/\b(?:of\s+)?(?:(?:every|each)\s+month|monthly)\b/i)) repeat = 'monthly';
   else if (take(/\b(?:(?:every|each)\s+year|yearly|annually)\b/i)) repeat = 'yearly';
 
+  const colonless = WEIGHED.test(rest) ? null : rest.match(bareRange);
+  if (colonless && (colonless[3] || colonless[5] || /^at$/i.test(colonless[1]))) rest = rest.replace(colonless[0], `${/^(?:at|from)$/i.test(colonless[1]) ? 'from' : colonless[1]} ${colonless[2]}${colonless[3] ? `:${colonless[3]}` : ''} to ${colonless[4]}${colonless[5] ? `:${colonless[5]}` : ''}`);
   match = take(/\b(?:from\s+)?(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.)?\s*(?:-|–|to|until|till)\s*(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.)/i);
   if (match) {
     const pm = /p/i.test(match[6]);
     endTime = to24(match[4], match[5], match[6]);
     time = to24(match[1], match[2], match[3] || '', match[3] ? false : pm && Number(match[1]) <= Number(match[4]));
   } else if ((match = take(/\bfrom\s+(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*(?:-|–|to|until|till)\s*(1[0-2]|0?[1-9])(?::([0-5]\d))?\b(?!\s*(?:am|pm|a\.m|p\.m|pages?|chapters?|reps|sets))/i))) {
-    // "From 2 to 4" is the afternoon, "from 9 to 11" the morning, "from 11 to 1" crosses noon.
-    const afternoon = Number(match[1]) < 8;
+    // "From 2 to 4" is the afternoon, "from 9 to 11" the morning, "from 11 to 1" and "from 7 to 3" cross noon.
+    const afternoon = Number(match[1]) < 8 && clockAfter(match[3], match[4], match[1], match[2]);
     time = to24(match[1], match[2], '', afternoon);
     endTime = to24(match[3], match[4], '', afternoon || Number(match[3]) < Number(match[1]));
   } else if ((match = rest.match(hourRange)) && Number(match[2]) <= 12 && Number(match[4]) <= 12) {
     // "Work Saturday 9 to 5", "practice 4 to 6": hours, because of the day or the kind of thing right before them.
     rest = rest.replace(match[0], ` ${match[1]} `);
-    const afternoon = Number(match[2]) < 8;
+    const afternoon = Number(match[2]) < 8 && clockAfter(match[4], match[5], match[2], match[3]);
     time = to24(match[2], match[3], '', afternoon);
     endTime = to24(match[4], match[5], '', afternoon || Number(match[4]) <= Number(match[2]));
+  } else if (!WEIGHED.test(rest) && (match = rest.match(bareTime))) {
+    // "Job interview Thurs 330", "practice at 530": the colon left out.
+    rest = rest.replace(match[0], ` ${/^at$/i.test(match[1]) ? '' : match[1]} `);
+    time = to24(match[2], match[3], match[4] || '', !match[4] && Number(match[2]) < 8); bare = !match[4];
   } else if ((match = take(/\b(?:at\s+)?(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.)(?=\W|$)/i))) time = to24(match[1], match[2], match[3]);
   else if ((match = take(/\b(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)\b/))) {
     // "2:30" is the afternoon, like "at 2"; "02:30" and "14:30" are read as written.
@@ -440,22 +472,32 @@ export function readWhen(text, now = new Date()) {
   }
   if (lasts && date) until = dateKey(addDays(later(date, amount(lasts[1]), lasts[2]), -1));
   rest = rest.replace(/\u0001/g, ':').replace(/\u0002/g, '').replace(/\s+(?=[,;])/g, '').replace(/([,;])(?:\s*[,;])+/g, '$1').replace(/^[\s,;]+|[\s,;]+$/g, ' ');
+  // "Nap 30 min at 3", "study Spanish an hour tonight": the length without "for", when it's the last thing left. One that
+  // comes first or has more words after it is part of the name ("2 hour delay", "24 hour fitness").
+  const tail = time && !endTime ? new RegExp(`(\\S)\\s+(?:about\\s+)?${LENGTH}\\s*$`, 'i').exec(rest) : null;
+  if (tail && lengthOf(tail.slice(1)) <= 600) {
+    const end = toMinutes(time) + lengthOf(tail.slice(1));
+    endTime = `${pad(Math.floor(end / 60) % 24)}:${pad(end % 60)}`;
+    lasting = tail[0].slice(1).trim();
+    rest = rest.slice(0, tail.index + 1);
+  }
   return { date, time, endTime, repeat, days, until, interval, rest, ...(lasting ? { lasting } : {}), ...(once ? { once } : {}), ...(nth ? { nth } : {}), ...(vague ? { vague } : {}) };
 }
 
 export function parseQuickAdd(text, now = new Date()) {
   if (!String(text || '').trim()) return null;
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const when = readWhen(text, now);
+  const when = readWhen(String(text).replace(/\s+instead\s+of\s+(?:at\s+)?\d{1,2}(?::\d{2})?(?:\s*(?:am|pm))?\b/i, ''), now);
   const { time, endTime, repeat, until, interval, rest, once, nth, vague } = when;
   let { date, days } = when;
   if (repeat === 'weekly' && !days.length) days = [CODES[(date || today).getDay()]];
   date ||= today;
 
-  const title = rest.replace(/\s+(?:it'?s|on|at|from|by|for)\s*$/i, ' ').replace(/^\s*(on|at)\s+/i, ' ').replace(/\s{2,}/g, ' ').trim();
+  // "Every other Friday I have youth group": the thing you have, not you. "At 5 instead of 4": the new time only.
+  const title = rest.replace(/^\s*(?:i|we)\s+(?:(?:need|have|got)\s+to|gotta|must|should)\s+(?=\w)/i, ' ').replace(/\s+to\s+(?:my\s+)?(?:chores?|chore list|to-?\s?do list|routine)\b/i, ' ').replace(/^\s*(?:i|we)(?:'ve| have)?(?:\s+(?:have|got))?\s+(?:an?\s+|my\s+)?(?=\w)/i, had => (/(?:have|got|'ve)/i.test(had) ? ' ' : had)).replace(/\s+(?:it'?s|on|at|from|by|for)\s*$/i, ' ').replace(/^\s*(on|at)\s+/i, ' ').replace(/\s{2,}/g, ' ').trim();
   if (!title) return null;
   const lower = text.toLowerCase();
-  const exam = /\b(test|exam|quiz|final|midterm|mid-term)s?\b/.test(lower);
+  const exam = /\b(test|exam|quiz|final|midterm|mid-term)s?\b/.test(lower) && !NOT_SCHOOL.test(lower);
   const type = exam || /\b(due|deadline)\b/.test(lower) ? 'deadline'
     : /\b(practice|game|gym|workout|run|lift|training|match|meet)\b/.test(lower) ? 'workout'
     : /\b(church|pray|prayer|bible|worship|youth group|service|small group)\b/.test(lower) ? 'faith'
