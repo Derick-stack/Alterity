@@ -204,8 +204,8 @@ export function stillHere(message, { kind = '', actions = [], before = '', any =
   const care = kind === 'care';
   if (SOON.test(said)) return DANGER;
   if (danger) return DID.test(said) ? DANGER : null;
-  // These two have an answer of their own when someone's sad (js/nadir.js).
-  if (care && /^(?:idk|i don't know)$|\bwhat (?:do|should|can) i\b|^(?:now what|what now)$/.test(said)) return null;
+  // These have an answer of their own when someone's sad (js/nadir.js).
+  if (care && /^(?:idk|i don't know)$|\bhelp\b|\bwhat (?:do|should|can) i\b|^(?:now what|what now)$/.test(said)) return null;
   const sort = DID.test(said) ? 'did' : TOLD.test(said) ? 'told' : FINE.test(said) ? 'fine' : NOPE.test(said) ? 'nope' : HEARD.test(said) || (any && !care) ? 'heard' : '';
   if (!sort) return null;
   if (kind === 'crisis' && sort === 'did') return DANGER;

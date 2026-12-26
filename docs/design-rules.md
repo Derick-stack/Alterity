@@ -3,6 +3,7 @@
 What Apple, Google, Microsoft, GitHub, Duolingo and the research on interfaces say, and what Alterity does about it.
 Looked up in December 2026; links are at the end. `tests/e2e/uxlaws.cjs` and `tests/e2e/opening.cjs` check these rules on
 every page, on a phone, on a computer and for someone brand new, so a change that breaks one fails the tests.
+`tests/e2e/chat.cjs` and `tests/e2e/cards.cjs` do the same for Meridian’s chat.
 
 | Rule | Where it comes from | What Alterity does |
 | --- | --- | --- |
@@ -16,7 +17,8 @@ every page, on a phone, on a computer and for someone brand new, so a change tha
 | **Try first, sign up later** | Duolingo: letting people try a lesson before signing up raised daily users by about a fifth. Apple: onboarding is short and optional. | Everything works without an account. “Sign in” is there but quiet, and Account says what an account is for instead of showing forms that do nothing. |
 | **No dead ends** | Nielsen Norman Group: prevent mistakes, help people recover. Shopify and eBay: an empty screen explains itself and offers one action. | An empty page says what goes there, with one button. No empty charts. A button that would do nothing isn’t shown, like “Today” while you’re looking at today. |
 | **Kind to a missed day** | Duolingo: streaks bring people back, and a spare day keeps them from quitting. | One missed day a month is covered by itself, and rest days don’t count against you. |
-| **Familiar** | Jakob’s law; Apple’s “familiarity”; Google: people do better when well-known patterns stay. | Tabs at the bottom with words under the icons, a round +, search in the same place everywhere, and × to remove. |
+| **Familiar** | Jakob’s law; Apple’s “familiarity”; Google: people do better when well-known patterns stay. | Tabs at the bottom with words under the icons, a round +, search in the same place everywhere, and × to remove. The chat fits one phone screen like a messaging app: the talk, one row of suggestions, the message box. |
+| **Say it the way they’ll do it** | Nielsen Norman Group: match the words people use; Jakob’s law. | The line over a card names its button (“tap “Add to calendar” or say “yes””), because people type whatever it tells them to. Any way of saying yes, no, wait or “wrong day” is understood, and a finished card only says what happened. |
 
 ## When you add something
 
@@ -26,8 +28,9 @@ every page, on a phone, on a computer and for someone brand new, so a change tha
 4. New list? Write its empty state: what goes here, and one button (`emptyState` in `js/ui.js`).
 5. Tell people what happened with `toast` or `saved`, with Undo when something was removed.
 6. Data that arrives after the page: return the promise from the page’s `init…` function, so the page shows when it’s finished.
-7. After adding or removing an `import`, run `node scripts/preloads.mjs`. It lists every file a page needs at the top of that page.
-8. Run `node tests/run.mjs uxlaws opening`.
+7. A new kind of card in Meridian’s chat: `summary` says what will happen, `confirm` is the button in two or three words, and `apply()` returns `{ text, undo }`. The rest (answers in words, Undo, still working after you leave the page) comes by itself.
+8. After adding or removing an `import`, run `node scripts/preloads.mjs`. It lists every file a page needs at the top of that page.
+9. Run `node tests/run.mjs uxlaws opening`, and `chat cards` when you touched the chat.
 
 ## Sources
 

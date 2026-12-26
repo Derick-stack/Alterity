@@ -2175,7 +2175,7 @@ html.touring .dock,html.touring .plus-menu{visibility:hidden}
 /* A card: what it will do is the clearest thing on it, with one gold button under it. The message itself is the box. */
 .nadir-bot:has([data-proposal=pending]){border-color:color-mix(in srgb,var(--gold) 55%,var(--line));background:color-mix(in srgb,var(--gold) 6%,var(--card))}
 .nadir-proposal{margin-top:.35rem}
-.nadir-text:not(.nadir-lead)+.nadir-proposal,.nadir-actions+.nadir-proposal{margin-top:.7rem;padding-top:.7rem;border-top:1px solid var(--line)}
+.nadir-text:not(.nadir-lead)+.nadir-proposal,.nadir-proposal+.nadir-actions{margin-top:.7rem;padding-top:.7rem;border-top:1px solid var(--line)}
 .nadir-lead{color:var(--muted);font-size:.92rem}
 .nadir-actions+.nadir-text{display:block;margin-top:.6rem}
 .nadir-proposal>p{white-space:pre-line}
@@ -2331,6 +2331,8 @@ html.app-locked body>*:not(.lock-screen){visibility:hidden}
 	.nadir-form button[type=submit]{padding-inline:.9rem}
 	/* The box gets the row. Photo and voice while it's empty, Send once there's something to send. */
 	.nadir-form:has(>textarea:placeholder-shown)>button[type=submit]:not(.is-stop),.nadir-form:has(>textarea:not(:placeholder-shown))>:is(.nadir-photo,.nadir-mic):not([aria-pressed=true]){display:none}
+	/* A message comes in under the top bar instead of over the box you're typing in. */
+	html[data-chatting] #toast-region{top:calc(var(--header-h) + .5rem);bottom:auto}
 	html[data-chatting] .plus-menu:not([data-open=true]) .plus-fab{opacity:0;scale:.6;visibility:hidden;pointer-events:none}
 }
 @media(max-width:350px){.nadir-chip{padding-inline:.7rem;font-size:.84rem}.card .nadir-head h2{font-size:1.1rem}.nadir-tutor-btn{padding-inline:.6rem}}

@@ -603,7 +603,11 @@ async function reportBadAnswer(question, answer, tutor) {
 
 function loadHistory() {
   // The coach was called NADIR before; show older saved messages with its current name.
-  try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]').filter(item => typeof item?.text === 'string').map(item => ({ ...item, text: item.text.replace(/\bNADIR\b/g, 'Meridian') })); } catch { return []; }
+  try {
+    return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]').filter(item => typeof item?.text === 'string').map(item => ({ ...item, text: item.text.replace(/\bNADIR\b/g, 'Meridian'),
+      // An undone card used to be saved as a finished one ("Undone: Add “Dentist”…").
+      ...(item.proposal?.status === 'done' && /^Undone: /.test(item.proposal.result) ? { proposal: { ...item.proposal, status: 'undone', result: takenBack(item.proposal.summary) } } : {}) }));
+  } catch { return []; }
 }
 function saveHistory(history) {
   try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-MAX_HISTORY))); } catch { /* History is a convenience; the chat still works without it. */ }
@@ -639,6 +643,7 @@ function stillAhead({ parsed, options }, now) {
   if (parsed.repeat && parsed.repeat !== 'none') return !parsed.until || parsed.until >= today;
   return options?.remind && parsed.time ? new Date(`${parsed.date}T${parsed.time}`) > now : parsed.date >= today;
 }
+const CHANGE_IT = /^(?:(?:no|ok|actually|please|can you) )*(?:make|move|change|push|bump|shift|reschedule) (?:it|that|this) (?!happen|work|stop|so\b|fun|better|easier|quick)\S.{0,30}$/i;
 const PAGE_NAMES = { 'calendar.html': 'calendar', 'future.html': 'goals', 'habits.html': 'habits', 'focus.html': 'Study', 'progress.html': 'Progress', 'workouts.html': 'workouts', 'faith.html': 'Faith', 'journal.html': 'journal', 'settings.html': 'Settings' };
 const openPage = href => `Open ${PAGE_NAMES[String(href).split('#')[0]] || 'it'}`;
 
@@ -733,8 +738,8 @@ export function mountNadir(root) {
   const leftOver = item => {
     const { proposal } = item; const { event } = proposal;
     const gone = event && !stillAhead(event, new Date());
-    const card = h('div', { class: 'nadir-proposal', 'data-proposal': 'expired', 'data-pid': proposal.id }, h('p', {}, proposal.summary), h('p', { class: 'field-note' }, gone ? 'That day has passed, so nothing was added.' : 'This card is from before, so nothing was changed.'));
-    if (!gone && (item.ai ? askedFor(item) : remake(item))) {
+    const card = h('div', { class: 'nadir-proposal', 'data-proposal': 'expired', 'data-pid': proposal.id }, h('p', {}, proposal.summary), h('p', { class: 'field-note' }, gone ? 'That day has passed, so nothing was changed.' : 'This card is from before, so nothing was changed.'));
+    if (!gone && item === history.findLast(entry => entry.proposal) && (item.ai ? askedFor(item) : remake(item))) {
       const again = h('button', { type: 'button', class: 'nadir-action ghost', 'data-again': '' }, 'Ask again');
       again.addEventListener('click', () => { if (!busy) askAgain(item); });
       card.append(h('div', { class: 'nadir-actions' }, again));
@@ -787,7 +792,8 @@ export function mountNadir(root) {
   /** A card left waiting on an earlier visit works again, as long as it still means exactly what it says. */
   const revive = item => {
     const { proposal } = item; const made = new Date(item.at || 0); const dated = proposal.event && !proposal.was;
-    if (!dated && getDayKey(made) !== getDayKey()) return null;
+    // Reading your words again takes a moment, so only for the last few messages.
+    if (!dated && (getDayKey(made) !== getDayKey() || history.length - history.indexOf(item) > 12)) return null;
     const command = remake(item, dated ? new Date() : made);
     if (!command || (command.summary !== proposal.summary && !(dated && !proposal.event.options?.early))) return null;
     command.revived = true;
@@ -829,10 +835,11 @@ export function mountNadir(root) {
       const calls = item.actions?.some(action => /^(?:tel|sms):/.test(action.href || ''));
       const first = (calls && /^[^\n]{5,140}?[.!?](?=\s)/.exec(item.text)?.[0]) || item.text;
       if (live || !onlyLead(item)) bubble.append(richText(first, 'span', onlyLead(item) ? 'nadir-text nadir-lead' : 'nadir-text'));
+      // A card comes before other things you could do next.
+      if (item.proposal) bubble.append(live ? cardFor(item, live) : item.proposal.status ? outcome(item) : leftOver(item));
       if (item.actions?.length) bubble.append(actionRow(item.actions, calls));
       if (first !== item.text) bubble.append(richText(item.text.slice(first.length).trim(), 'span', 'nadir-text'));
     }
-    if (item.proposal) bubble.append(live ? cardFor(item, live) : item.proposal.status ? outcome(item) : leftOver(item));
     if (item.blocked) bubble.append(h('p', { class: 'field-note', 'data-blocked': '' }, `I suggested a change the app didn’t allow: ${item.blocked} Nothing was changed.`));
     if (item.aiError) bubble.append(h('p', { class: 'field-note', 'data-ai-error': '' }, `Why: ${item.aiError}`));
     if (item.stopped) bubble.append(h('p', { class: 'field-note' }, 'Stopped.'));
@@ -973,7 +980,9 @@ export function mountNadir(root) {
     logAction(command.tool || command.kind, command.summary, 'proposed');
     // What the card is about is saved with it, so it can still be used after you leave the page and come back.
     const event = command.followable; const changes = command.kind === 'event-change';
-    const was = changes && lastEvent?.eventId ? { parsed: lastEvent.parsed, options: lastEvent.options, eventId: lastEvent.eventId } : null;
+    // Changed again before you said yes: "before" is still the event as it is on the calendar.
+    const earlier = lastEvent?.proposalId && history.find(entry => entry.proposal?.id === lastEvent.proposalId)?.proposal.was;
+    const was = changes && (earlier || (lastEvent?.eventId && { parsed: lastEvent.parsed, options: lastEvent.options, eventId: lastEvent.eventId }));
     lastEvent = event ? { ...event, proposalId: id } : null; // "make it 7" is about the newest card
     return { proposal: { id, summary: command.summary, confirm: command.confirm, tool: command.tool || command.kind, ...(command.href ? { href: command.href } : {}), ...(event ? { event: { ...event } } : {}), ...(was ? { was } : {}), ...(command.sessions ? { sessions: command.sessions } : {}) } };
   };
@@ -998,8 +1007,7 @@ export function mountNadir(root) {
     // With the AI on, only the card right above: anything later is a conversation it follows better.
     const item = near || (ai ? null : history.findLast(entry => entry.proposal));
     const told = aboutCard(plain, item ? { button: item.proposal.confirm, title: titleIn(item.proposal.summary) } : {});
-    // "Make it 5", with nothing here it could be about.
-    if (!told) return Boolean(!ai && !item && !lastEvent && /^(?:(?:no|ok|actually|please|can you) )*(?:make|move|change|push|bump|shift|reschedule) (?:it|that|this) (?!happen|work|stop|so\b|fun|better|easier|quick)\S.{0,30}$/i.test(plain.trim()) && (add('assistant', 'Which one? Say its name, like “move dentist to 5” or “move chem test to Friday”.'), true));
+    if (!told) return false;
     const { does, clear, weak } = told;
     const say = (words, links = [], extra = {}) => { add('assistant', words, links, extra); return true; };
     if (!item || !(near || clear)) {
@@ -1150,6 +1158,8 @@ export function mountNadir(root) {
       setBusy(false);
       return;
     }
+    // "Make it 5", with nothing left it could be about. (The AI can work it out from the talk.)
+    if (!ai && CHANGE_IT.test(plain.trim())) { add('assistant', 'Which one? Say its name, like “move dentist to 5” or “move chem test to Friday”.'); setBusy(false); return; }
     // "What's my workout today?" gets your real plan (the same answer as the Workouts coach), AI or not.
     const planned = tutorChatOn() ? null : planWorkoutReply(text) || planWorkoutReply(fixTypos(text));
     if (planned) { add('assistant', planned.text, planned.actions); chime(false); setBusy(false); return; }
@@ -1304,7 +1314,7 @@ export function mountNadir(root) {
   showChips();
   input.addEventListener('input', event => { if (event.inputType) talkBack = false; });
   // The box grows with what you type (its border counts too, or it would shrink by two pixels at the first letter).
-  input.addEventListener('input', () => { input.style.height = ''; if (input.value) input.style.height = `${Math.min(input.scrollHeight + input.offsetHeight - input.clientHeight, 160)}px`; });
+  input.addEventListener('input', () => { const was = input.style.height; input.style.height = ''; if (input.value) input.style.height = `${Math.min(input.scrollHeight + input.offsetHeight - input.clientHeight, 160)}px`; if (input.style.height !== was) measure(); });
   keepDraft(input, 'chat', { keep: TODAY_ONLY });
   form.addEventListener('submit', event => {
     event.preventDefault();

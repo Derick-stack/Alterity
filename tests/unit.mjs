@@ -2473,6 +2473,14 @@ test('Meridian: everyday things with just a time, and several in one sentence', 
   for (const said of ['soccer', 'i like soccer', 'i love piano', 'the ratio is 4 to 1', 'my brother is 4 and my sister is 6', 'i got a 92 at school and an 88 at home', 'is soccer at 4', 'math is hard at 9', 'my mom said we have church sunday at 10 and lunch at 1 and practice monday at 5 so i am busy', 'we were at 4 and they were at 6']) { const got = card(said); assert.ok(!/^Add /.test(got), `${said} → ${got}`); }
 });
 
+test('Meridian: the chat you save as a file says what each card was about', async () => {
+  const nadir = await import(new URL('js/nadir.js', root)); localStorage.clear();
+  const card = more => ({ role: 'assistant', text: 'Here’s what I’d do. Check it, then tap “Add to calendar” or say “yes”.', lead: true, at: 2, proposal: { id: 'p', summary: 'Add “Dentist” to your calendar on Friday.', confirm: 'Add to calendar', ...more } });
+  const file = more => { localStorage.setItem('lassitude-nadir-chat', JSON.stringify([{ role: 'user', text: 'dentist friday', at: 1 }, card(more)])); return nadir.chatTranscript(); };
+  assert.match(file({}), /say “yes”\. Add “Dentist” to your calendar on Friday\./); assert.match(file({ status: 'done', result: 'Added “Dentist” on Friday.' }), /Meridian: Added “Dentist” on Friday\.$/);
+  assert.match(file({ status: 'cancelled', result: 'Cancelled. Nothing was changed.' }), /Meridian: Cancelled\. Nothing was changed\.$/); localStorage.clear();
+});
+
 test('Meridian: more plain talk without the AI', async () => {
   const { parseCommand } = await import(new URL('js/commands.js', root));
   const { understand } = await import(new URL('js/meridian-answers.js', root));

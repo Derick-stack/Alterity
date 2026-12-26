@@ -130,6 +130,14 @@ const errors = [];
     // The change before that: undoing it goes back to the event as it was.
     await chat.fresh(); await chat.ask('dentist friday at 4'); await chat.ask('yes'); await chat.ask('make it 6'); await chat.ask('no'); said = await chat.ask('make it an hour later');
     ok(/Change “Dentist”.*5:00\sPM/.test(said), 'after a change you turned down, “an hour later” counts from the real time', said);
+    // Two changes in a row, both turned down: still from the real time.
+    await chat.fresh(); await chat.ask('dentist friday at 4'); await chat.ask('yes'); await chat.ask('make it 6'); await chat.ask('make it an hour later'); await chat.ask('no'); said = await chat.ask('make it an hour later');
+    ok(/Change “Dentist”.*5:00\sPM/.test(said), 'also after two changes in a row', said);
+    for (const text of ['good morning', 'whats left today', 'what time is it', 'tell me a joke', 'how many cups in a gallon']) await chat.ask(text); said = await chat.ask('make it 5'); ok(/Which one\?/.test(said), '“make it 5” long after says to name it', said);
+    // Saved by the version before this one: the card that was undone, and the one that still said “then confirm”.
+    await chat.page.evaluate(() => localStorage.setItem('lassitude-nadir-chat', JSON.stringify([{ role: 'user', text: 'dentist friday at 4', at: Date.now() - 1000 }, { role: 'assistant', text: 'Here’s what I’d do. Check it, then confirm.', at: Date.now() - 900, actions: [], proposal: { id: 'p-old', summary: 'Add “Dentist” to your calendar on Friday, Mar 12 at 4:00 PM.', confirm: 'Add to calendar', tool: 'event', status: 'done', result: 'Undone: Add “Dentist” to your calendar on Friday, Mar 12 at 4:00 PM.' } }])));
+    await chat.visit(); said = await chat.words(); ok(/^Undone: “Dentist” is off your calendar\./.test(said) && !/Check it/.test(said), 'an undone card from the version before reads right too', said);
+    said = await chat.ask('confirm'); ok(/Add “Dentist”/.test(said) && await chat.waiting() === 1, 'and “confirm” there shows it again', said);
     await chat.ctx.close();
   }
 
@@ -142,7 +150,8 @@ const errors = [];
       if (/did/.test(text)) ok(await chat.bot().getByRole('link', { name: 'Call 911' }).getAttribute('href') === 'tel:911', 'with a button to call 911', said);
     }
     for (const text of ['no', 'ok', 'i did']) { await chat.ask('my stepdad hits me'); const said = await chat.ask(text); ok(/911/.test(said) && !NOT_AI.test(said) && await chat.bot().getByRole('link', { name: 'Call Childhelp' }).count() === 1, `after “my stepdad hits me”, “${text}” keeps the numbers in reach`, said); }
-    await chat.ask('my dog died'); let said = await chat.ask('no'); ok(/988/.test(said) && !NOT_AI.test(said), 'after a loss, “no” (there’s nobody) gets someone to talk to', said);
+    await chat.ask('my dog died'); let said = await chat.ask('help'); ok(/what I can do|988/.test(said) && !/Take your time/.test(said), '“help” still helps', said);
+    await chat.ask('my dog died'); said = await chat.ask('no'); ok(/988/.test(said) && !NOT_AI.test(said), 'after a loss, “no” (there’s nobody) gets someone to talk to', said);
     said = await chat.ask('dentist friday at 4'); ok(await chat.waiting() > 0 && /Add “Dentist”/.test(said), 'and a plain request afterwards works as always', said);
     await chat.ctx.close();
   }
@@ -153,6 +162,43 @@ const errors = [];
     const button = chat.page.locator('#nadir [data-confirm]'); await button.scrollIntoViewIfNeeded(); await chat.page.waitForTimeout(150); const box = await button.boundingBox();
     const at = [box.x + box.width / 2, box.y + box.height / 2]; await chat.page.touchscreen.tap(...at); await chat.page.waitForTimeout(90); await chat.page.touchscreen.tap(...at); await chat.page.waitForTimeout(150);
     ok(await chat.page.locator('#nadir [data-undo]').count() === 1 && !/^Undone/.test(await chat.words()), `a double tap on “${words}” isn’t taken as Undo`, await chat.words()); await chat.ctx.close();
+  }
+
+  // With the AI on (a stand-in): cards are answered the same way, and everything that isn't about one still reaches the AI.
+  {
+    const ME = { id: '00000000-0000-4000-8000-000000000001', email: 'me@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: { provider: 'email' } };
+    const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
+    await ctx.addInitScript(me => { if (!location.host || localStorage.getItem('lassitude')) return; localStorage.setItem('alterity-whats-new', '9999'); localStorage.setItem('lassitude', JSON.stringify({ name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 }, reminders: { enabled: false }, accountSync: { migratedUserId: me.id } })); localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: me })); }, ME);
+    await ctx.route('**/auth/v1/user**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ME) })); await ctx.route('**/rest/v1/**', route => route.fulfill({ status: 201, contentType: 'application/json', body: '[]' }));
+    let reply = { body: 'From the AI.' }; const heard = [];
+    await ctx.route('**/functions/v1/nadir-coach', async route => { heard.push(JSON.parse(route.request().postData() || '{}').messages?.at(-1)?.content); const now = reply; if (now.wait) await new Promise(done => setTimeout(done, now.wait)); await route.fulfill({ status: now.status || 200, contentType: now.status ? 'application/json' : 'text/plain; charset=utf-8', body: now.status ? '{"error":"x"}' : now.body }).catch(() => {}); });
+    const page = await ctx.newPage(); page.on('pageerror', error => { if (!/^Transition was/.test(error.message)) errors.push(error.message); });
+    const visit = async () => { await page.goto(BASE + 'about.txt').catch(() => {}); await page.goto(BASE + 'index.html#nadir'); await page.waitForSelector('[data-nadir-mode][data-mode="ai"]', { state: 'attached' }); };
+    await visit();
+    const bot = () => page.locator('#nadir .nadir-bot').last(); const words = async () => (await bot().innerText()).replace(/\s+/g, ' ').trim();
+    const ask = async text => { const before = await page.locator('#nadir .nadir-msg').count(); const calls = heard.length; await page.fill('#chatInput', text); await page.press('#chatInput', 'Enter'); await page.waitForFunction(count => document.querySelectorAll('#nadir .nadir-msg:not(.is-live)').length >= count + 2 && !document.querySelector('#nadir .ai-typing-indicator') && document.querySelector('[data-nadir-form] button[type=submit]').textContent === 'Send', before); return { said: await words(), toAi: heard.length > calls }; };
+    const goals = () => page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')).goals?.map(goal => goal.title).join() || '');
+
+    let got = await ask('confirm'); ok(got.toAi, 'AI on, no card: “confirm” goes to the AI, which knows what it asked', got.said);
+    got = await ask('dentist friday at 4'); ok(!got.toAi && /Add “Dentist”/.test(got.said), 'AI on: a plain event is still read on this device');
+    got = await ask('what does that mean'); ok(!got.toAi && /Tap “Add to calendar”/.test(got.said), 'AI on: “what does that mean” right under that card is about the card', got.said);
+    got = await ask('yess'); ok(!got.toAi && /Added “Dentist”/.test(got.said), 'AI on: “yess” adds it', got.said);
+    reply = { body: 'I’d save that as a goal, because **small steps** add up:\n- run twice a week\n- add a minute each time\nACTION: {"tool":"add_goal","args":{"title":"Run a 5k"}}' };
+    got = await ask('I keep saying I will run a 5k someday, help me actually do it'); ok(got.toAi && await page.locator('#nadir [data-confirm]').count() === 1 && !/\*\*/.test(got.said) && await bot().locator('strong', { hasText: 'small steps' }).count() === 1 && await bot().locator('.rich-item').count() === 2, 'an AI answer with a list and a card reads cleanly', got.said);
+    reply = { body: 'It means a little at a time.' };
+    got = await ask('what does that mean'); ok(got.toAi, 'under an AI answer, “what does that mean” is a question for the AI', got.said);
+    got = await ask('no'); ok(got.toAi, 'and so is “no” to what it said since', got.said);
+    reply = { body: 'Saved as a goal is best.\nACTION: {"tool":"add_goal","args":{"title":"Run a 5k"}}' }; await ask('ok suggest that goal again'); got = await ask('confrim'); ok(!got.toAi && await goals() === 'Run a 5k', '“confrim” under an AI card saves it', `${got.said} / ${await goals()}`);
+    // Left waiting on another visit: only the AI can suggest it again.
+    reply = { body: 'Then this one.\nACTION: {"tool":"add_goal","args":{"title":"Read 12 books"}}' }; await ask('what else could i aim for this year'); await visit(); const again = page.locator('#nadir [data-again]').last(); ok(await again.count() === 1, 'an AI card from before offers “Ask again”', await words());
+    const calls = heard.length; await again.click(); await page.waitForFunction(count => document.querySelectorAll('#nadir [data-confirm]').length === count, 1); ok(heard.length === calls + 1 && heard.at(-1) === 'what else could i aim for this year', 'which asks the same thing', String(heard.at(-1)));
+    // Something serious: the AI answers what comes next; if it can't be reached, there's real help, not an error.
+    await ask('i want to die'); reply = { body: 'I’m here. Are you safe right now?' }; got = await ask('no'); ok(got.toAi && /Are you safe/.test(got.said), 'AI on: the next words after something serious go to the AI', got.said);
+    await ask('i want to die'); reply = { status: 500 }; got = await ask('i did it'); ok(/911 right now/.test(got.said) && await bot().getByRole('link', { name: 'Call 911' }).count() === 1, 'and if the AI can’t be reached, real help comes up', got.said);
+    // While an answer is on its way, Stop is there, with nothing typed.
+    reply = { body: 'Late.', wait: 900 }; await page.fill('#chatInput', 'tell me about the moon landing'); await page.press('#chatInput', 'Enter'); await page.waitForTimeout(300);
+    ok(await page.getByRole('button', { name: 'Stop the reply' }).isVisible(), 'Stop is there while an answer is written'); await page.waitForFunction(() => document.querySelector('[data-nadir-form] button[type=submit]').textContent === 'Send');
+    await ctx.close();
   }
 
   ok(!errors.length, 'no page errors', errors.join(' | '));

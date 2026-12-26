@@ -88,6 +88,9 @@ const errors = [];
     ok(after[1] !== before[1] && Math.abs(after[0] - before[0]) <= 2 && await seen('.nadir-proposal-result') === 'yes', 'when Today grows above it, the chat stays where your finger is', `${before} → ${after}`);
     await page.evaluate(() => { document.activeElement?.blur(); scrollTo({ top: 0, behavior: 'instant' }); }); await page.waitForTimeout(200);
     ok(await page.evaluate(() => scrollY) === 0 && await page.locator('.plus-fab').evaluate(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true })), 'up at the top of Today the + button is there as always');
+    // A message from the app never covers the box you're typing in.
+    await page.locator('#chatInput').scrollIntoViewIfNeeded(); await say('hello'); await page.evaluate(() => import('./js/ui.js').then(({ toast }) => toast('Updated with changes from your other device.', { actionLabel: 'Refresh', onAction() {} }))); await page.waitForTimeout(400);
+    ok(await seen('#chatInput') === 'yes' && await page.locator('.toast').isVisible(), 'a message from the app doesn’t cover the message box', await seen('#chatInput'));
     // Send turns into Stop while an answer is written, with nothing typed; the microphone stays while it listens.
     const parts = await page.evaluate(() => { const form = document.querySelector('.nadir-form'); const send = form.querySelector('button[type=submit]'); const field = form.querySelector('textarea'); field.value = ''; send.classList.add('is-stop'); const stop = send.checkVisibility(); send.classList.remove('is-stop'); const photo = form.querySelector('.nadir-photo')?.checkVisibility(); field.value = 'hello'; return { stop, photo, away: !form.querySelector('.nadir-photo')?.checkVisibility(), send: send.checkVisibility() }; });
     ok(parts.stop && parts.photo && parts.away && parts.send, 'the photo button gives its place to Send once you type, and Stop is always there', JSON.stringify(parts));
