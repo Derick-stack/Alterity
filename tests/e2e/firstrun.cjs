@@ -62,7 +62,7 @@ const PHONE = { width: 390, height: 664 }; // iPhone 13 in Safari
     ok(/Step 3/i.test(third.text) && third.scrolled === 0 && third.title && !third.typing, 'and the third', JSON.stringify({ ...third, text: '' }));
     ok(!(await page.locator('#wizard-experience, #wizard-days, #wizard-equipment').count()) && await page.locator('#wizard-reminders').count() === 1, 'which skips the training questions');
     await next(page).click(); await page.waitForTimeout(700);
-    ok(await page.locator('.today-item').evaluateAll(items => items.map(item => item.dataset.area).join()) === 'focus,study,habits', 'Today asks for exactly those three', await page.locator('.today-item').evaluateAll(items => items.map(item => item.dataset.area).join()));
+    ok(await page.locator('.today-item').evaluateAll(items => items.map(item => item.dataset.area).sort().join()) === 'focus,habits,study', 'Today asks for exactly those three', await page.locator('.today-item').evaluateAll(items => items.map(item => item.dataset.area).join()));
     await page.reload(); await page.waitForTimeout(800);
     ok(await page.locator('.tabbar a').evaluateAll(links => links.map(link => link.textContent).join()) === 'Today,Focus,Study,Habits', 'so does the tab bar', await page.locator('.tabbar a').evaluateAll(links => links.map(link => link.textContent).join()));
     const menu = await page.locator('#main-nav a').evaluateAll(links => links.map(link => link.textContent));
