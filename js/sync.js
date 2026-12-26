@@ -272,7 +272,7 @@ function buildRows(userId, state) {
   const base = { user_id: userId };
   return {
     profiles: [{ ...base, display_name: state.name, avatar: state.avatar || '' }],
-    settings: [{ ...base, data: { name: state.name, xp: state.xp, theme: state.theme, light: state.light, appPrefs: state.appPrefs, reminders: state.reminders, focusPrefs: state.focusPrefs, workoutPrefs: state.workoutPrefs, workoutExperience: state.workoutExperience, workoutDays: state.workoutDays, profileGoals: state.profileGoals, starterHabits: state.starterHabits, onboarding: state.onboarding, firstWeek: state.firstWeek, habitXP: state.habitXP, focusXP: state.focusXP, habitFreezeWeeks: state.habitFreezeWeeks, habits: state.habits, custom: state.custom, devotionalRead: state.devotionalRead, chal: state.chal, plant: state.plant, workoutLogs: state.workoutLogs, miles: state.miles, vision: state.vision, faithPlan: state.faithPlan, worshipSeries: state.worshipSeries, studyNotes: state.studyNotes, studyNotebooks: state.studyNotebooks, studyCards: state.studyCards, studyExams: state.studyExams, dailyPicks: state.dailyPicks, dailyChecks: state.dailyChecks, studyDays: state.studyDays, dailyDone: state.dailyDone, biblePlan: state.biblePlan, restDay: state.restDay, hiddenSections: state.hiddenSections, studyTests: state.studyTests, studyMissed: state.studyMissed, studyGrades: state.studyGrades, floorLogs: state.floorLogs, studyWeights: state.studyWeights, studyPrefs: state.studyPrefs, studyMemory: state.studyMemory, glossary: state.glossary, meridianCorrections: state.meridianCorrections, cardioLogs: state.cardioLogs, musicPlaylists: state.musicPlaylists, musicPrefs: state.musicPrefs, futureLetters: state.futureLetters, tomorrowPlan: state.tomorrowPlan, buildProfile: state.buildProfile } }],
+    settings: [{ ...base, data: { name: state.name, xp: state.xp, theme: state.theme, light: state.light, appPrefs: state.appPrefs, reminders: state.reminders, focusPrefs: state.focusPrefs, workoutPrefs: state.workoutPrefs, workoutExperience: state.workoutExperience, workoutDays: state.workoutDays, profileGoals: state.profileGoals, starterHabits: state.starterHabits, onboarding: state.onboarding, firstWeek: state.firstWeek, habitXP: state.habitXP, focusXP: state.focusXP, habitFreezeWeeks: state.habitFreezeWeeks, habits: state.habits, custom: state.custom, devotionalRead: state.devotionalRead, chal: state.chal, plant: state.plant, workoutLogs: state.workoutLogs, miles: state.miles, vision: state.vision, faithPlan: state.faithPlan, worshipSeries: state.worshipSeries, studyNotes: state.studyNotes, studyNotebooks: state.studyNotebooks, studyCards: state.studyCards, studyExams: state.studyExams, dailyPicks: state.dailyPicks, dailyChecks: state.dailyChecks, studyDays: state.studyDays, dailyDone: state.dailyDone, biblePlan: state.biblePlan, restDay: state.restDay, hiddenSections: state.hiddenSections, studyTests: state.studyTests, studyMissed: state.studyMissed, studyGrades: state.studyGrades, floorLogs: state.floorLogs, studyWeights: state.studyWeights, studyPrefs: state.studyPrefs, studyMemory: state.studyMemory, glossary: state.glossary, meridianCorrections: state.meridianCorrections, cardioLogs: state.cardioLogs, musicPlaylists: state.musicPlaylists, musicPrefs: state.musicPrefs, sleepLogs: state.sleepLogs, yearWord: state.yearWord, lifeWheel: state.lifeWheel, futureLetters: state.futureLetters, tomorrowPlan: state.tomorrowPlan, buildProfile: state.buildProfile } }],
     habits: state.habitDefinitions.map(habit => ({ ...base, habit_id: habit.id, title: habit.title, schedule: habit.schedule, archived: habit.archived, sort_order: habit.order })),
     habit_logs: Object.entries(state.habitLogs).flatMap(([date, logs]) => Object.entries(logs).map(([habitId, log]) => ({ ...base, habit_id: habitId, log_date: date, status: log.status, note: log.note || '', frozen: Boolean(log.freeze), updated_at: toTimestamp(log.updatedAt) }))),
     workouts: state.workoutRoutines.map((routine, index) => ({ ...base, routine_id: routine.id, title: routine.title, schedule_days: routine.days, data: placed(routine, index) })),
@@ -332,7 +332,7 @@ function rowKeys(userId, state) {
   return Object.fromEntries(Object.entries(keyFields).map(([table, fields]) => [table, rows[table].map(row => rowKey(fields, row))]));
 }
 
-const MAP_SETTINGS = ['habitXP', 'focusXP', 'habitFreezeWeeks', 'habits', 'devotionalRead', 'chal', 'studyCards', 'studyExams', 'dailyChecks', 'studyDays', 'dailyDone', 'floorLogs', 'studyWeights', 'studyGrades'];
+const MAP_SETTINGS = ['habitXP', 'focusXP', 'habitFreezeWeeks', 'habits', 'devotionalRead', 'chal', 'studyCards', 'studyExams', 'dailyChecks', 'studyDays', 'dailyDone', 'floorLogs', 'studyWeights', 'studyGrades', 'sleepLogs'];
 const LIST_SETTINGS = ['custom', 'workoutLogs', 'miles', 'vision', 'studyNotes', 'studyNotebooks', 'profileGoals', 'starterHabits', 'futureLetters'];
 
 function unionList(account, guest) {
@@ -617,7 +617,10 @@ function mergeCloudState(cloud, userId) {
       musicPrefs: settings.musicPrefs ?? state.musicPrefs,
       futureLetters: settings.futureLetters ?? state.futureLetters,
       tomorrowPlan: settings.tomorrowPlan ?? state.tomorrowPlan,
-      buildProfile: settings.buildProfile ?? state.buildProfile
+      buildProfile: settings.buildProfile ?? state.buildProfile,
+      sleepLogs: settings.sleepLogs ?? state.sleepLogs,
+      yearWord: settings.yearWord ?? state.yearWord,
+      lifeWheel: settings.lifeWheel ?? state.lifeWheel
     });
     state.workoutRoutines = inOrder(cloud.workouts);
     state.workoutSessions = inOrder(cloud.workout_sessions, true);

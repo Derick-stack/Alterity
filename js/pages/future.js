@@ -3,11 +3,13 @@ import { $, h, saved, toast } from '../ui.js';
 import { dayText } from '../calendar-utils.js';
 import { habitWeek } from '../habit-utils.js';
 import { mountVision } from '../vision.js';
+import { mountYearWord } from '../year-word.js';
 import { QUARTER_NAMES, paceOf, percentOf, planYear, progressOf, yearPlan } from '../goals.js';
 
 const habitProgress = (habit, state) => { const { text } = habitWeek(habit, state.habitLogs); return text ? `${habit.title} (${text})` : habit.title; };
 
 export function initFuture() {
+  mountYearWord();
   mountGoals();
   bindList('miles', '#mileForm', '#mileList', { date: true });
   mountVision();

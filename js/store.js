@@ -5,6 +5,8 @@ const STORAGE_KEY = 'lassitude';
 const SCHEMA_VERSION = 6;
 const listeners = new Set();
 export const DAILY_AREAS = ['faith', 'fitness', 'focus', 'study', 'habits'];
+// The life wheel's areas (Goals page): each scored 1 to 10 now and then, to see where life feels out of balance.
+export const LIFE_AREAS = [{ id: 'faith', label: 'Faith' }, { id: 'health', label: 'Health' }, { id: 'school', label: 'School or work' }, { id: 'family', label: 'Family' }, { id: 'friends', label: 'Friends' }, { id: 'rest', label: 'Rest and fun' }, { id: 'growth', label: 'Growth' }, { id: 'money', label: 'Money' }];
 // Sections a person can hide in Settings when they never use them.
 export const HIDEABLE = ['faith', 'workouts', 'music', 'calendar', 'future', 'challenge', 'motivation', 'partners', 'groups'];
 // Pages that belong to one area. Setup hides the ones you don't pick, and picking the area brings its page back.
@@ -94,6 +96,9 @@ const defaults = () => ({
   chal: {},
   restDay: -1,
   tomorrowPlan: { date: '', text: '' },
+  sleepLogs: {}, // { 'YYYY-MM-DD' (the morning you woke up): hours }
+  yearWord: { year: 0, word: '', why: '' },
+  lifeWheel: [], // [{ date, scores: { body: 7, … } }], newest first
   buildProfile: {},
   hiddenSections: [],
   floorLogs: {},
@@ -426,6 +431,10 @@ function migrate(value) {
     height: typeof body.height === 'string' ? body.height.slice(0, 12) : '', weight: typeof body.weight === 'string' ? body.weight.slice(0, 12) : '',
     days: Math.min(6, Math.max(2, Number(body.days) || 3)), minutes: [30, 45, 60].includes(Number(body.minutes)) ? Number(body.minutes) : 45
   };
+  next.sleepLogs = Object.fromEntries(Object.entries(objectOrEmpty(next.sleepLogs)).filter(([day, hours]) => /^\d{4}-\d{2}-\d{2}$/.test(day) && Number(hours) > 0 && Number(hours) <= 24).map(([day, hours]) => [day, Math.round(Number(hours) * 4) / 4]).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 800));
+  const word = objectOrEmpty(next.yearWord);
+  next.yearWord = { year: Number.isInteger(Number(word.year)) ? Number(word.year) : 0, word: typeof word.word === 'string' ? word.word.trim().slice(0, 30) : '', why: typeof word.why === 'string' ? word.why.trim().slice(0, 200) : '' };
+  next.lifeWheel = arrayOrEmpty(next.lifeWheel).filter(entry => entry && /^\d{4}-\d{2}-\d{2}$/.test(entry.date || '')).map(entry => ({ date: entry.date, scores: Object.fromEntries(Object.entries(objectOrEmpty(entry.scores)).filter(([area, value]) => LIFE_AREAS.some(item => item.id === area) && Number(value) >= 1 && Number(value) <= 10).map(([area, value]) => [area, Math.round(Number(value))])) })).filter(entry => Object.keys(entry.scores).length).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 60);
   const plan = objectOrEmpty(next.tomorrowPlan);
   next.tomorrowPlan = { date: /^\d{4}-\d{2}-\d{2}$/.test(plan.date || '') ? plan.date : '', text: typeof plan.text === 'string' ? plan.text.slice(0, 120) : '' };
   const note = objectOrEmpty(next.weeklyNote);

@@ -12,6 +12,7 @@ import { weatherAsk, weatherReply } from './weather.js';
 import { safetyReply } from './safety.js';
 import { canSpeak, stopSpeaking, toggleSpeak } from './speak.js';
 import { firstWord, markSaid } from './meridian-first.js';
+import { saveThoughts, sortThoughts } from './brain-dump.js';
 import { allChatKeys, deleteOpenChat, everyChat, listChats, newChat, switchChat } from './chats.js';
 import { fixTypos, understand } from './meridian-answers.js';
 import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
@@ -20,6 +21,19 @@ import { allowedTools, buildAction, connections, earlierSummary, logAction, rele
 import { playCue } from './sounds.js';
 import { dueCount } from './study.js';
 import { TODAY_ONLY, clearDraft, keepDraft } from './drafts.js';
+
+/** Several lines at once ("dentist tue 4pm / gym every mon 7pm / buy flowers"): one card that adds them all. */
+function severalThoughts(text) {
+  const lines = String(text).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (lines.length < 2 || lines.length > 15 || lines.some(line => line.length > 100 || /[?:]$/.test(line))) return null;
+  const items = sortThoughts(lines.join('\n'));
+  if (items.length < 2 || !items.some(item => item.kind !== 'todo')) return null;
+  return {
+    kind: 'thoughts', confirm: `Add all ${items.length}`, href: 'calendar.html',
+    summary: `Here’s where each one goes:\n${items.map(item => `${item.icon} ${item.summary}`).join('\n')}`,
+    apply() { const undo = saveThoughts(items); return { text: `Added ${items.length}. Your head is clear.`, undo }; }
+  };
+}
 
 // Meridian works offline from the visitor's own Alterity data. When accounts are configured and the
 // visitor is signed in, it asks the `nadir-coach` Edge Function (Groq, or Claude) instead and falls back to
@@ -904,7 +918,7 @@ export function mountNadir(root) {
     // Talking something through (with the AI, or a hard moment): a bare "what should I do?" is about that.
     const before = history.slice(0, -1).findLast(entry => entry.role === 'assistant');
     const talking = Boolean(before && (before.ai || before.care) && Date.now() - before.at < 30 * 60000);
-    const command = yours(!tutorChatOn() ? parseCommand(reading) || understand(reading, new Date(), { ai, talking })
+    const command = (!tutorChatOn() && severalThoughts(text)) || yours(!tutorChatOn() ? parseCommand(reading) || understand(reading, new Date(), { ai, talking })
       : /^(?:please\s+|can you\s+)?(?:remind|schedule|move|reschedule|push|delete|cancel|add\s.*\b(?:calendar|reminder)\b)/i.test(reading.trim()) ? parseCommand(reading) : null);
     if (command) {
       if (command.kind === 'show') add('assistant', lang ? `${SAID[lang].note} ${command.text}` : command.text, command.links || []);
@@ -1133,7 +1147,7 @@ export function mountNadir(root) {
       const shared = [['goals', 'goals'], ['progress', 'today’s progress'], ['study', 'test dates and study counts'], ['workouts', 'workouts'], ['calendar', 'calendar']].filter(([id]) => access[id] !== false).map(([, label]) => label);
       note.replaceChildren('AI replies on. ', h('details', { class: 'ai-sees' }, h('summary', {}, 'What the AI sees'),
         h('p', {}, `Your messages here, recent chat, and ${shared.length ? shared.join(', ') : 'nothing else'}. Sent to the AI service (Groq, or Claude as a backup) only to write each reply.`),
-        h('p', {}, 'Never sent: your journal, prayers, gratitude, the words of your study notes, your vision board, or height and weight.'),
+        h('p', {}, 'Never sent: your journal, prayers, gratitude, the words of your study notes, your vision board, your sleep, your life wheel, or height and weight.'),
         h('a', { href: 'settings.html#chat' }, 'Change what Meridian can see')));
     }
     else if (supabaseConfigured) note.replaceChildren('Guest mode: basic built-in replies. ', h('a', { href: 'login.html' }, 'Sign in free for full AI answers'), '. Typed requests like “add a goal” work either way.');

@@ -1547,7 +1547,12 @@ test('Meridian: moving something that repeats moves its weekday too, and says so
   assert.match(ask('move choir to 5').summary, /every Monday and Wednesday at 5:00\sPM/);
   // Things the app doesn't keep are said plainly, never pretended.
   assert.match(ask('i weigh 150').text, /doesn’t keep body weight/);
-  assert.match(ask('i slept 7 hours').text, /sleep/);
+  const slept = ask('i slept 7 hours');
+  assert.equal(slept.kind, 'sleep');
+  const back = slept.apply();
+  assert.equal(store.getState().sleepLogs[store.getDayKey(NOW)], 7);
+  back.undo();
+  assert.equal(store.getState().sleepLogs[store.getDayKey(NOW)], undefined);
 });
 
 test('Meridian: several days, two things at once, date ranges, and other everyday turns of phrase', async () => {
@@ -2515,6 +2520,85 @@ test('Meridian: several chats, read-aloud text and speaking first', async () => 
   assert.equal(firstWord({ ...base, calendarEvents: [{ ...base.calendarEvents[0], date: '2027-03-20' }] }, NOW), null, 'quiet when the test is far off');
   assert.equal(firstWord({ ...base, studyExams: { Biology: '2027-03-11' }, calendarEvents: [] }, NOW).text, 'Biology test is tomorrow. Study today?');
   assert.equal(firstWord(base, new Date(2027, 2, 10, 22, 0)), null, 'not late at night');
+});
+
+test('Clear your head: each line goes where it belongs, and one undo takes them all back', async () => {
+  usedApp();
+  const { sortThoughts, saveThoughts } = await import(new URL('js/brain-dump.js', root));
+  const items = sortThoughts('dentist tue 4pm\n- gym every mon wed fri 7pm\nbuy flowers\n\nremind me to pay the phone bill friday\n1. email Mr. Lee about the project', NOW);
+  assert.deepEqual(items.map(item => item.kind), ['event', 'event', 'todo', 'event', 'todo']);
+  assert.match(items[0].summary, /“Dentist”.*Tuesday, Mar 16 at 4:00\sPM/);
+  assert.match(items[1].summary, /every Monday, Wednesday and Friday at 7:00\sPM/);
+  assert.equal(items[1].icon, '🔁');
+  assert.equal(items[3].icon, '⏰');
+  assert.match(items[4].summary, /“Email Mr\. Lee about the project” to your to-do list/, 'the list number is dropped');
+  const before = JSON.stringify([store.getState().calendarEvents, store.getState().focusTasks]);
+  const undo = saveThoughts(items);
+  assert.ok(store.getState().calendarEvents.some(event => event.title === 'Dentist'));
+  assert.ok(store.getState().focusTasks.some(task => task.title === 'Buy flowers'));
+  undo();
+  assert.equal(JSON.stringify([store.getState().calendarEvents, store.getState().focusTasks]), before);
+  assert.equal(sortThoughts('\n \n').length, 0);
+  assert.equal(sortThoughts(Array.from({ length: 40 }, (_, index) => `thing ${index}`).join('\n')).length, 30, 'at most 30 lines');
+});
+
+test('Sleep: hours read the way people say them, a week to look back on, and the day-percent', async () => {
+  usedApp();
+  const { readHours, sleepWeek, logSleep, hoursText } = await import(new URL('js/sleep.js', root));
+  assert.equal(readHours('7 hours'), 7);
+  assert.equal(readHours('6 and a half hours'), 6.5);
+  assert.equal(readHours('8h 30m'), 8.5);
+  assert.equal(readHours('7.5'), 7.5);
+  assert.ok(Number.isNaN(readHours('a lot')));
+  assert.equal(hoursText(7.75), '7h 45m');
+  const day = back => store.getDayKey(new Date(NOW.getTime() - back * 864e5));
+  logSleep(8, day(0)); logSleep(6, day(2)); logSleep(30, day(1));
+  const week = sleepWeek(store.getState(), NOW);
+  assert.equal(week.nights.length, 7);
+  assert.deepEqual([week.count, week.average], [2, 7], '30 hours is not a night');
+  assert.equal(week.nights.at(-1).hours, 8, 'oldest first, last night last');
+  const ask = await meridian();
+  assert.match(ask('how did i sleep this week').text, /Average 7h over 2 nights/);
+  const { dayPercent } = await import(new URL('js/day-percent.js', root));
+  const result = dayPercent(store.getState(), NOW);
+  assert.ok(result.percent >= 0 && result.percent <= 100);
+  assert.equal(result.percent, Math.round((result.three + result.habitsDone) / (3 + result.habits) * 100));
+});
+
+test('Planner data is cleaned on load: sleep, word of the year, life wheel, one line a day', async () => {
+  usedApp();
+  store.restoreData({ ...store.getState(), sleepLogs: { '2027-03-09': 7.3, bad: 5, '2027-03-08': -1, '2027-03-07': '6' }, yearWord: { year: 2027, word: `  ${'x'.repeat(50)}`, why: 4 }, lifeWheel: [{ date: '2027-03-01', scores: { faith: 8, health: 11, made_up: 5, rest: '3' } }, { date: 'nope', scores: { faith: 1 } }, { date: '2027-02-01', scores: {} }] });
+  const state = store.getState();
+  assert.deepEqual(state.sleepLogs, { '2027-03-09': 7.25, '2027-03-07': 6 });
+  assert.equal(state.yearWord.word.length, 30);
+  assert.equal(state.yearWord.why, '');
+  assert.deepEqual(state.lifeWheel, [{ date: '2027-03-01', scores: { faith: 8, rest: 3 } }]);
+  const { saveLine, lineDays } = await import(new URL('js/one-line.js', root));
+  store.update(draft => { draft.journal.unshift({ id: 'old-line', date: '2026-03-10', at: 1, text: 'A year ago today', type: 'line' }); });
+  const undo = saveLine('Aced the quiz', NOW);
+  saveLine('Aced the chem quiz', NOW);
+  const days = lineDays(store.getState(), NOW);
+  assert.equal(days.mine.text, 'Aced the chem quiz', 'writing again changes the line, not a second one');
+  assert.equal(store.getState().journal.filter(entry => entry.type === 'line' && entry.date === store.getDayKey(NOW)).length, 1);
+  assert.equal(days.sameDay[0].text, 'A year ago today');
+  const { wordYear } = await import(new URL('js/year-word.js', root));
+  assert.equal(wordYear(new Date(2026, 11, 20)), 2027, 'late December picks next year’s word');
+  assert.equal(wordYear(new Date(2027, 5, 1)), 2027);
+  const { glanceData } = await import(new URL('js/glance.js', root));
+  const glance = glanceData(store.getState(), NOW);
+  assert.equal(glance.line, 'Aced the chem quiz');
+  assert.equal(glance.daysLeft, 297);
+  assert.ok(Array.isArray(glance.plan.morning) && glance.three.length === 3);
+  assert.match((await meridian())('show me my day').links[0].href, /#glance/);
+  void undo;
+});
+
+test('A weekday said on that same weekday keeps a bare hour in the morning', async () => {
+  const { readWhen } = await import(new URL('js/study-plan.js', root));
+  const saturdayEvening = new Date(2027, 2, 13, 19, 0);
+  assert.equal(readWhen('call grandma saturday at 11', saturdayEvening).time, '11:00');
+  assert.equal(readWhen('call grandma at 11', saturdayEvening).time, '23:00', 'with no day, the next 11 is tonight');
+  assert.equal(readWhen('call grandma today at 11', saturdayEvening).time, '23:00');
 });
 
 test('languages: English stays English, even with “as”, “8h” or a Spanish name in it', async () => {

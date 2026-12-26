@@ -231,6 +231,7 @@ export function readWhen(text, now = new Date()) {
   const whole = rest;
   const take = pattern => { const match = rest.match(pattern); if (match) rest = rest.replace(match[0], ' '); return match; };
   let date = null;
+  let namedToday = false; // a weekday name that is today ("Saturday", said on a Saturday)
   let time = '';
   let endTime = '';
   let repeat = 'none';
@@ -448,6 +449,7 @@ export function readWhen(text, now = new Date()) {
     const thisWeek = today.getDay() > 0 && (target === 0 || target > today.getDay());
     if (match[1]?.toLowerCase() === 'next' && (thisWeek || ahead < 2)) ahead += 7;
     date = addDays(today, ahead);
+    namedToday = !ahead && !match[1];
     take(/\b(?:of\s+)?this\s+week\b/i); // "this week on Friday"
   } else if ((match = take(new RegExp(`\\b(?:on\\s+)?the\\s+(3[01]|[12]?\\d)(?:st|nd|rd|th)\\b${NOT_A_DATE}|\\b(?:on\\s+)?(3[01]|[12]?\\d)(?:st|nd|rd|th)\\b${NOT_A_DATE}`, 'i')))) {
     date = new Date(today.getFullYear(), today.getMonth(), Number(match[1] || match[2]));
@@ -460,7 +462,8 @@ export function readWhen(text, now = new Date()) {
   // A weekly thing starts on one of its own days: "every Monday starting April 1" is April 5.
   if (repeat === 'weekly' && days.length && date) while (!days.includes(CODES[date.getDay()])) date = addDays(date, 1);
   // Only for something today: "every Sunday at 10" is 10 in the morning, whatever time it is now.
-  const isToday = date ? date.getTime() === today.getTime() : !days.length && repeat === 'none';
+  // "Saturday at 11" said on a Saturday is about a Saturday (often next week's), so it stays 11 in the morning.
+  const isToday = date ? date.getTime() === today.getTime() && !namedToday : !days.length && repeat === 'none';
   if (hourOnly && bare && !evening && !morning && isToday && Number(time.slice(0, 2)) < 12) {
     const [hour, minute] = time.split(':').map(Number);
     if (hour * 60 + minute <= now.getHours() * 60 + now.getMinutes()) time = `${pad(hour + 12)}:${pad(minute)}`;
