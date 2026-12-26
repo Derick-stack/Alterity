@@ -6,7 +6,7 @@ import { $, h, toast } from './ui.js';
 import { richText } from './rich-text.js';
 import { evaluate, resolveCalc } from './calc.js';
 import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
-import { eventProposal, followUp, mayNeedHelp, nextDay, parseCommand } from './commands.js';
+import { eventProposal, followUp, mayNeedHelp, nextDay, parseCommand, withEarly } from './commands.js';
 import { SAID, languageOf, restoreTitle, smallTalk, toEnglish, translate, withoutAi } from './languages.js';
 import { weatherAsk, weatherReply } from './weather.js';
 import { safetyReply } from './safety.js';
@@ -841,7 +841,7 @@ export function mountNadir(root) {
     // Anything not understood goes to the AI as you wrote it.
     const { text: english, lang, swaps } = translate(text);
     const reading = lang ? english : text;
-    const yours = command => (lang && command?.followable && command.kind === 'event' ? eventProposal({ ...command.followable.parsed, title: restoreTitle(command.followable.parsed.title, swaps) }, command.followable.options) : command);
+    const yours = command => (lang && command?.followable && command.kind === 'event' ? withEarly(eventProposal({ ...command.followable.parsed, title: restoreTitle(command.followable.parsed.title, swaps) }, command.followable.options), command.followable.options?.early) : command);
     const intro = (fallback) => (lang ? SAID[lang].intro : fallback);
     // "Make it 7 instead", "actually Thursday", "call it chem review": a change to the last event.
     const follow = lastEvent ? followUp(reading, lastEvent) : null;

@@ -178,7 +178,7 @@ function beforeEvent(event, howMany, unit, now, todo = '') {
   else {
     const days = count * (/^week/i.test(unit) ? 7 : 1);
     at.setDate(at.getDate() - days);
-    at.setHours(days > 1 ? 9 : /^night/i.test(unit) ? 20 : 18, 0, 0, 0); // the evening before, or the morning when it's further ahead
+    at.setHours(days > 1 || /^morning/i.test(unit) ? 9 : /^night/i.test(unit) ? 20 : 18, 0, 0, 0); // the evening before, or the morning when it's further ahead
     title = `${event.title} is ${days === 1 ? 'tomorrow' : `in ${days === 7 ? 'a week' : `${days} days`}`}`;
   }
   if (todo) title = todo;
@@ -186,19 +186,40 @@ function beforeEvent(event, howMany, unit, now, todo = '') {
   return eventProposal({ title, date: key(at), time: `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`, minutes: 0, type: 'custom', repeat: 'none', days: [], exam: false, weight: '' }, { remind: true });
 }
 
-const EARLY = /[,\s]+(?:and\s+|&\s+|then\s+|also\s+)*remind me\s+(?:(the)\s+(night|evening|day|morning)|(an?|half an|\d{1,3}|one|two|three|five|ten|fifteen|thirty)\s*(hours?|hrs?|min(?:ute)?s?|days?|weeks?))\s+(?:before(?:\s*hand)?|earlier|early|ahead)(?:\s+(?:it|that|it starts))?[.!]?$/i;
+const EARLY = new RegExp('[,;\\s]+(?:and\\s+|&\\s+|then\\s+|also\\s+)*(?:(?:can|could|will|would)\\s+(?:you|u)\\s+)?(?:please\\s+|pls\\s+)?remind me\\s+'
+  + '(?:(?:(the)\\s+(night|evening|day|morning)|(an?|half an|\\d{1,3}|one|two|three|five|ten|fifteen|thirty)\\s*(hours?|hrs?|min(?:ute)?s?|days?|weeks?))\\s+(?:before(?:\\s*hand)?|earlier|early|ahead)(?:\\s+(?:it|that|it starts))?'
+  + '|at\\s+(\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)?))(?:\\s+(?:please|pls))?\\s*[.?!]?$', 'i');
+const WEEK = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 /** "Dentist Tuesday at 4 and remind me an hour before": the event and its early reminder on one card. `read` understands the first half. */
 export function withEarlyReminder(said, now, read) {
   const match = EARLY.exec(said);
-  if (!match) return null;
-  const card = read(said.slice(0, match.index).trim());
-  const event = card?.kind === 'event' && card.followable?.parsed;
-  if (!event || event.repeat !== 'none') return card;
+  const card = match ? read(said.slice(0, match.index).trim()) : null;
+  if (card?.kind === 'events') return { ...card, summary: `${card.summary}\nFor an early reminder, add these first, then ask for one at a time, like “remind me an hour before…”.` };
+  if (card?.kind !== 'event' || !card.followable?.parsed) return null;
   const word = { five: 5, ten: 10, fifteen: 15, thirty: 30 }[(match[3] || '').toLowerCase()];
-  const early = beforeEvent({ ...event, recurrence: { frequency: 'none', interval: 1, days: [], until: '' } }, word ? String(word) : match[3], match[2] === 'evening' ? 'night' : match[2] || match[4], now);
-  if (early.kind !== 'event') return card;
-  return { ...card, summary: `${card.summary} And I’ll remind you ${early.summary.replace(/^Remind you: “[^”]*” /, '')}`,
-    apply() { const done = card.apply(); const ring = early.apply(); return { ...done, text: `${done.text} Your reminder is set too.`, undo: () => { ring.undo?.(); done.undo?.(); } }; } };
+  return withEarly(card, match[5] ? { at: match[5] } : { count: word ? String(word) : match[3], unit: match[2] === 'evening' ? 'night' : match[2] || match[4] }, now);
+}
+/** An event's card with an early reminder on it: { count, unit } before it, or { at: '3pm' } on its day. */
+export function withEarly(card, early, now = new Date()) {
+  const event = card?.kind === 'event' && card.followable?.parsed;
+  if (!event || !early) return card;
+  const followable = { ...card.followable, options: { ...card.followable.options, early } }; // "make it 5" moves the reminder too
+  const once = { ...event, recurrence: { frequency: 'none', interval: 1, days: [], until: '' } };
+  const one = early.at ? sameDay(event, readWhen(`at ${early.at}`, now).time, now) : beforeEvent(once, early.count, early.unit, now);
+  if (one.kind !== 'event') return { ...card, followable, summary: `${card.summary} No early reminder: that time has already passed.` };
+  // Something weekly (or daily, at a time) is worth a reminder each time, on the day it falls.
+  const first = one.followable.parsed;
+  const ahead = Math.round((fromKey(event.date) - fromKey(first.date)) / 864e5);
+  const each = event.repeat === 'weekly' || (event.repeat === 'daily' && event.time && !ahead);
+  const back = day => { const date = fromKey(day); date.setDate(date.getDate() - ahead); return key(date); };
+  const ring = each ? eventProposal({ ...first, repeat: event.repeat, interval: event.interval, until: event.until ? back(event.until) : event.until, days: (event.days || []).map(code => WEEK[(WEEK.indexOf(code) - ahead % 7 + 7) % 7]) }, { remind: true }) : one;
+  return { ...card, followable, summary: `${card.summary} And I’ll remind you ${ring.summary.replace(/^Remind you: “[^”]*” /, '')}`,
+    apply() { const done = card.apply(); const set = ring.apply(); return { ...done, text: `${done.text} Your reminder is set too.`, undo: () => { set.undo?.(); done.undo?.(); } }; } };
+}
+/** "…and remind me at 3": that time, on the day itself. */
+function sameDay(event, time, now) {
+  if (!time || new Date(`${event.date}T${time}`) <= now) return { kind: 'show' };
+  return eventProposal({ title: event.time ? `${event.title} at ${clock(event.time)}` : `${event.title} is today`, date: event.date, time, minutes: 0, type: 'custom', repeat: 'none', days: [], exam: false, weight: '' }, { remind: true });
 }
 
 // ---------- Changing calendar events: "move chem to 5", "push dentist to Friday", "delete chem test" ----------
@@ -797,7 +818,7 @@ export function followUp(input, last, now = new Date()) {
     return read.remove ? (event ? deleteProposal(event) : gone) : null;
   }
   if (read.before) {
-    if (!last.eventId) return { kind: 'show', text: `Add it first (tap “${last.options?.remind ? 'Set reminder' : 'Add to calendar'}”), and then say “remind me an hour before”.`, links: [] };
+    if (!last.eventId) return withEarly(eventProposal(last.parsed, last.options), { count: read.before[0], unit: read.before[1] }, now); // not added yet: on the same card
     return event ? beforeEvent(event, read.before[0], read.before[1], now) : gone;
   }
   const { changes } = read; const ring = read.ring || last.options?.ring || false;
@@ -807,7 +828,7 @@ export function followUp(input, last, now = new Date()) {
   if (changes.repeat === 'weekly' && !changes.days?.length) parsed.days = [dayCodes[fromKey(parsed.date).getDay()]];
   if (changes.repeat && !changes.nth) delete parsed.nth;
   // Not saved yet: a fresh card, with the change in it.
-  if (!last.eventId) return eventProposal(parsed, { remind: last.options?.remind, ring });
+  if (!last.eventId) return withEarly(eventProposal(parsed, { remind: last.options?.remind, ring }), last.options?.early, now);
   // Saved already: change that event.
   if (!event) return gone;
   const before = JSON.parse(JSON.stringify(event));

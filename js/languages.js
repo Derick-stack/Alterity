@@ -124,6 +124,15 @@ export function toEnglish(text, lang = languageOf(text)) {
   return translate(text, lang).text;
 }
 
+// "…y recuérdame una hora antes", "…et rappelle-moi la veille", "…e me avise 15 minutos antes": an early reminder.
+const EARLY = {
+  es: /(?:\s*,)?\s+(?:y\s+)?(?:recu[eé]rdame(?:lo)?|av[ií]same|recordarme)\s+(?:(una?|media|dos|tres|cinco|diez|quince|treinta|\d+)\s+(horas?|min(?:utos?)?|d[ií]as?|semanas?)\s+antes|la\s+(noche)\s+(?:antes|anterior)|el\s+(d[ií]a)\s+(?:antes|anterior))/iu,
+  fr: /(?:\s*,)?\s+(?:et\s+)?(?:rappelle|rappelez|préviens)[- ]?(?:le[- ])?moi\s+(?:(une demi|une?|deux|trois|cinq|dix|quinze|trente|\d+)[- ]\s*(heures?|min(?:utes?)?|jours?|semaines?)\s+avant|(la veille)(?:\s+au\s+soir)?|le\s+(jour)\s+(?:d')?avant)/iu,
+  pt: /(?:\s*,)?\s+(?:e\s+)?(?:me\s+(?:lembr[ae]|avis[ae])|(?:lembr[ae]|avis[ae])-me)\s+(?:(uma?|meia|duas|dois|tr[eê]s|cinco|dez|quinze|trinta|\d+)\s+(horas?|min(?:utos?)?|dias?|semanas?)\s+antes|na\s+(v[eé]spera|noite)(?:\s+anterior)?|no\s+(dia)\s+anterior)/iu
+};
+const HOW_MANY = { media: 'half an', meia: 'half an', 'une demi': 'half an', dos: 2, deux: 2, dois: 2, duas: 2, tres: 3, 'três': 3, trois: 3, cinco: 5, cinq: 5, diez: 10, dix: 10, dez: 10, quince: 15, quinze: 15, treinta: 30, trente: 30, trinta: 30 };
+const earlier = (all, count, unit, night) => ` and remind me ${count ? `${Number(count) || HOW_MANY[count.toLowerCase()] || 1} ${/^h/i.test(unit) ? 'hour' : /^m/i.test(unit) ? 'minutes' : /^s/i.test(unit) ? 'week' : 'day'}` : night ? 'the night' : 'the day'} before`;
+
 /** { text, lang, swaps }: swaps are the [English, yours] names it changed, to put back in titles. */
 export function translate(text, lang = languageOf(text)) {
   const swaps = [];
@@ -131,6 +140,7 @@ export function translate(text, lang = languageOf(text)) {
   let said = ` ${String(text).trim().replace(/[¿¡]/g, '').replace(/[\u2018\u2019]/g, "'")} `;
   // "8h30", "20h": times written the French way.
   said = said.replace(/(^|\s)(\d{1,2})h(\d{2})?(?=\s|$|[,.!?])/giu, (all, space, hour, minutes) => `${space}${hour}:${minutes || '00'}`);
+  said = said.replace(EARLY[lang], earlier);
   // "12 de enero", "12 janvier", "1er mai": dates.
   MONTHS[lang].forEach((month, index) => {
     said = said.replace(new RegExp(`(^|[^\\p{L}\\d])(?:el\\s+|le\\s+|o\\s+|dia\\s+)?(\\d{1,2})(?:er|º)?\\s+(?:de\\s+)?${month.split('').map(ch => FOLD[ch] || ch).join('')}(?=$|[^\\p{L}])`, 'giu'), (all, before, day) => `${before}${ENGLISH_MONTHS[index]} ${day}`);

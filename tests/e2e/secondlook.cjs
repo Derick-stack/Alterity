@@ -55,6 +55,16 @@ const events = page => page.evaluate(() => JSON.parse(localStorage.getItem('lass
     ok(/8:00\sPM/.test(await last()), 'an older card can still be changed', await last());
     await ask('cancel it');
     ok(await page.locator('#nadir [data-proposal="pending"]').count() === 0 && /nothing was changed|won’t add it/i.test(await last()), '“cancel it” drops it', await last());
+    // The event and its early reminder, together, in English and in Spanish; changing the card moves both.
+    const had = (await events(page)).length;
+    await ask('orthodontist friday at 4 and remind me an hour before'); await ask('make it 5');
+    ok(/5:00\sPM/.test(await last()) && /remind you.*4:00\sPM/.test(await last()), '“…and remind me an hour before”, then “make it 5”: both move', await last());
+    await ask('yes'); saved = (await events(page)).filter(event => /orthodontist/i.test(event.title)).map(event => `${event.title} ${event.time}${event.reminder ? ' rings' : ''}`).sort();
+    ok((await events(page)).length === had + 2 && saved.join() === 'Orthodontist 17:00,Orthodontist at 5:00 PM 16:00 rings', 'both are saved', saved.join());
+    await ask('undo'); ok((await events(page)).length === had, 'one undo takes both back');
+    await ask('dentista el viernes a las 4 y recuérdame una hora antes');
+    ok(/Add “Dentista”/.test(await last()) && /remind you.*3:00\sPM/.test(await last()) && !/hora antes/.test(await last()), 'in Spanish too, with the name as you wrote it', await last());
+    await ask('cancel it');
     // Someone who may not be safe: a calm answer with real help, never a joke, a card or a workout.
     for (const [said, about, call, number] of [
       ['my stepdad hits me', /deserve to be safe/, 'Call Childhelp', 'tel:18004224453'],

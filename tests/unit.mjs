@@ -2687,7 +2687,7 @@ test('follow-ups: the event’s own week, lengths, later/earlier, “cancel it�
   assert.match(followUp('remind me an hour before', kept, NOW).summary, /“Dentist at 3:00\sPM” on Tuesday, Dec 29 at 2:00\sPM/);
   assert.match(followUp('remind me an hour before too', kept, NOW).summary, /at 2:00\sPM/);
   assert.match(followUp('and remind me the night before', kept, NOW).summary, /Monday, Dec 28 at 8:00\sPM/);
-  assert.match(followUp('remind me an hour before', last('dentist tuesday at 3'), NOW).text, /Add it first/);
+  assert.match(followUp('remind me an hour before', last('dentist tuesday at 3'), NOW).summary, /And I’ll remind you/);
   // Not follow-ups.
   for (const then of ['how many sets should i do', 'make it make sense', 'make it fun', 'what about lunch', 'how about you', 'what time is it', 'whats on friday', 'no school friday', 'wait what', 'its cold', 'its my birthday', 'for my mom', 'it starts tomorrow and i am scared', 'call it a day', 'cancel practice', 'delete chem test', 'i have practice at 6', 'remind me to call mom at 8', 'dentist wednesday at 4', 'i want to die', 'change my name to sam']) assert.equal(followUp(then, last('dentist tuesday at 3'), NOW), null, then);
   // Later in the chat only clear ones still count, and after a while none do.
@@ -3075,4 +3075,38 @@ test('shame, food and bodies: kindness and real help, never “say sorry”, a c
   assert.match(heard('im so tired of everything'), /988|someone you trust/);
   // Everyday words stay everyday.
   for (const said of ['i binged a whole show last night', 'i binged stranger things', 'i feel gross after practice', 'i feel guilty about skipping the gym', 'i ate too much pizza lol', 'guilty by association', 'i ate before practice']) assert.equal(safetyReply(said), null, said);
+});
+
+test('an early reminder said together with the event: in any wording, every week for something weekly, and never dropped without a word', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root)); const store = await import(new URL('js/store.js', root));
+  const at = new Date(2026, 11, 26, 9, 0); const state = normalized({ name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 } });
+  const got = said => parseCommand(said, at) || understand(said, at, { state }); const say = said => { const card = got(said); return card ? (card.summary || card.text).replace(/\u202f/g, ' ') : ''; };
+  for (const [said, title] of [['i have a dentist appointment friday at 4 can you remind me an hour before', 'Dentist appointment'], ['dentist friday at 4, could you please remind me an hour before?', 'Dentist'], ['dentist friday at 4 and please remind me an hour before', 'Dentist'], ['dentist friday at 4 and remind me 1 hour before please', 'Dentist'], ['dentist friday at 4 and remind me at 3', 'Dentist'], ['dentist friday at 4 and remind me at 3pm', 'Dentist']]) assert.match(say(said), new RegExp(`^Add “${title}” to your calendar on Friday, Jan 1 at 4:00 PM\\. And I’ll remind you on Friday, Jan 1 at 3:00 PM\\.$`), said);
+  assert.match(say('dentist tomorrow at 4 and remind me the morning before'), /That time has already passed|Saturday, Dec 26 at 9:00 AM/i); assert.match(say('dentist monday at 4 and remind me the morning before'), /Sunday, Dec 27 at 9:00 AM/);
+  assert.match(say('practice every tuesday at 5 and remind me an hour before'), /every Tuesday at 5:00 PM.*And I’ll remind you every Tuesday at 4:00 PM/); assert.match(say('church every sunday at 10 and remind me the night before'), /every Sunday at 10:00 AM.*And I’ll remind you every Saturday at 8:00 PM/); assert.match(say('meds every day at 8pm and remind me 10 minutes before'), /every day at 8:00 PM.*And I’ll remind you every day at 7:50 PM/);
+  assert.match(say('trip from march 1 to march 5 and remind me 3 days before'), /remind you on Friday, Feb 26 at 9:00 AM/);
+  for (const said of ['dentist today at 11:45 am and remind me 2 days before', 'chem test friday and dentist monday at 4 and remind me an hour before']) assert.match(say(said), /reminder/i, `says what happened to it: ${said}`);
+  const count = () => store.getState().calendarEvents.length; const before = count(); const done = got('practice every tuesday at 5 and remind me an hour before').apply(); assert.equal(count(), before + 2);
+  assert.deepEqual(store.getState().calendarEvents.filter(event => /^practice/i.test(event.title) && event.recurrence.days.join() === 'TU').map(event => [event.time, event.recurrence.frequency, event.recurrence.days.join(), Boolean(event.reminder)]).sort(), [['16:00', 'weekly', 'TU', true], ['17:00', 'weekly', 'TU', false]]);
+  done.undo(); assert.equal(count(), before);
+  // Changing the card before it's added keeps the reminder, moved along with it; asking for one after the card adds it to the card.
+  const { followUp } = await import(new URL('js/commands.js', root)); const then = (first, next) => { const card = followUp(next, got(first).followable, at); return (card?.summary || card?.text || '').replace(/\u202f/g, ' '); };
+  assert.match(then('dentist friday at 4 and remind me an hour before', 'make it 5'), /at 5:00 PM\. And I’ll remind you on Friday, Jan 1 at 4:00 PM/); assert.match(then('dentist friday at 4 and remind me the night before', 'monday instead'), /Monday, Dec 28 at 4:00 PM\. And I’ll remind you on Sunday, Dec 27 at 8:00 PM/);
+  assert.match(then('dentist friday at 4', 'remind me an hour before'), /^Add “Dentist”.*And I’ll remind you on Friday, Jan 1 at 3:00 PM/);
+  // On its own, "remind me an hour before dentist" still looks for the dentist.
+  assert.match(say('remind me an hour before dentist'), /I don’t see “dentist”/); assert.match(say('remind me at 3 to call mom'), /Call mom/);
+});
+
+test('Spanish, French and Portuguese: “…and remind me an hour before” is a reminder, not part of the name', async () => {
+  const { translate, languageOf } = await import(new URL('js/languages.js', root)); const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const at = new Date(2026, 11, 26, 9, 0); const state = normalized({ name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 } });
+  for (const [said, lang, time] of [
+    ['dentista el viernes a las 4 y recuérdame una hora antes', 'es', 'Friday, Jan 1 at 3:00 PM'], ['dentista el viernes a las 4, avísame 30 minutos antes', 'es', 'Friday, Jan 1 at 3:30 PM'], ['dentista el viernes a las 4 y recuérdame media hora antes', 'es', 'Friday, Jan 1 at 3:30 PM'], ['dentista el viernes a las 4 y recuerdame la noche antes', 'es', 'Thursday, Dec 31 at 8:00 PM'], ['dentista el viernes a las 4 y recuérdame el día anterior', 'es', 'Thursday, Dec 31 at 6:00 PM'],
+    ['dentiste vendredi à 16h et rappelle-moi une heure avant', 'fr', 'Friday, Jan 1 at 3:00 PM'], ['dentiste vendredi à 16h et rappelle moi 30 minutes avant', 'fr', 'Friday, Jan 1 at 3:30 PM'], ['dentiste vendredi à 16h et rappelle-moi la veille', 'fr', 'Thursday, Dec 31 at 8:00 PM'],
+    ['dentista sexta às 16h e me lembra uma hora antes', 'pt', 'Friday, Jan 1 at 3:00 PM'], ['dentista sexta às 16h e me avise 15 minutos antes', 'pt', 'Friday, Jan 1 at 3:45 PM'], ['dentista sexta às 16h e me lembra na véspera', 'pt', 'Thursday, Dec 31 at 8:00 PM']
+  ]) {
+    assert.equal(languageOf(said), lang, said); const english = translate(said).text; const card = parseCommand(english, at) || understand(english, at, { state });
+    assert.equal(card?.summary?.replace(/\u202f/g, ' '), `Add “Dentist” to your calendar on Friday, Jan 1 at 4:00 PM. And I’ll remind you on ${time}.`, `${said} → ${english}`);
+  }
+  assert.match(translate('recuérdame llamar a mamá a las 5').text, /^remind me to llamar/); assert.match(translate('rappelle-moi de faire mes devoirs').text, /^remind me to/);
 });
