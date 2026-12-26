@@ -1,14 +1,11 @@
 // Home's "Today" card: the Daily Three, the full-day streak and the day-complete celebration.
 import { getDayKey, getState, markDayComplete, subscribe, toggleDailyCheck, update } from './store.js';
 import { AREA_INFO, doneCount, isDone, autoDone, isRestDay, streakInfo, suggestion, threeStreak } from './daily-three.js';
+import { leadFirst, partOfDay } from './lead.js';
 import { $, h, icon, toast } from './ui.js';
 
 const CIRCUMFERENCE = 2 * Math.PI * 15.9;
 
-// Morning and evening: the Today card leads with what fits the time of day.
-// Before noon, prayer and movement; from 5 pm, focus or study, and a short evening wrap-up.
-export const partOfDay = (hour = new Date().getHours()) => (hour >= 4 && hour < 12 ? 'morning' : hour >= 17 || hour < 4 ? 'evening' : 'day');
-const LEAD_ORDER = { morning: ['faith', 'fitness', 'habits', 'focus', 'study'], day: ['focus', 'study', 'habits', 'fitness', 'faith'], evening: ['study', 'focus', 'habits', 'faith', 'fitness'] };
 const shortDay = key => { const [year, month, day] = key.split('-').map(Number); return new Date(year, month - 1, day).toLocaleDateString(undefined, { weekday: 'long' }); };
 
 export function mountToday() {
@@ -16,6 +13,16 @@ export function mountToday() {
   if (!card) return;
   const list = $('[data-today-list]', card);
   let lastCount = null;
+  // What comes next is on top. The order is set when the page opens, so nothing swaps places under your finger.
+  let order = [];
+  const inOrder = (state, day) => {
+    const picks = state.dailyPicks;
+    if (order.length !== picks.length || picks.some(area => !order.includes(area))) {
+      const lead = leadFirst(picks).find(area => !isDone(area, state, day));
+      order = lead ? [lead, ...picks.filter(area => area !== lead)] : [...picks];
+    }
+    return order;
+  };
 
   // Links to "#devotional" or "#workout" point inside "More for today": open it before scrolling there.
   card.addEventListener('click', event => {
@@ -33,8 +40,8 @@ export function mountToday() {
   const render = () => {
     const state = getState();
     const day = getDayKey();
-    const firstOpen = LEAD_ORDER[partOfDay()].find(area => state.dailyPicks.includes(area) && !isDone(area, state, day));
-    list.replaceChildren(...state.dailyPicks.map(area => {
+    const firstOpen = leadFirst(state.dailyPicks).find(area => !isDone(area, state, day));
+    list.replaceChildren(...inOrder(state, day).map(area => {
       const info = AREA_INFO[area];
       const done = isDone(area, state, day);
       const auto = autoDone(area, state, day);

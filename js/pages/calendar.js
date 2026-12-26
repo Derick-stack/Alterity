@@ -58,6 +58,8 @@ export function initCalendar() {
     const count = view === 'month' ? 42 : view === 'week' ? 7 : 1;
     const last = addDays(first, count - 1);
     range.textContent = view === 'month' ? '' : count === 1 ? first.getFullYear() : `${first.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${last.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+    // Already there? Then the button would do nothing.
+    $('#calendar-today').hidden = selected === getDayKey() && fromKey(getDayKey()) >= first && fromKey(getDayKey()) <= last && (view !== 'month' || cursor.getMonth() === new Date().getMonth());
     $('#calendar-prev').setAttribute('aria-label', `Previous ${view}`);
     $('#calendar-next').setAttribute('aria-label', `Next ${view}`);
     grid.className = `calendar-grid calendar-view-${view}`;
@@ -68,7 +70,7 @@ export function initCalendar() {
       grid.append(renderDay(date));
     }
     const eventCount = getState().calendarEvents.length;
-    eventStatus.textContent = `${eventCount} saved event${eventCount === 1 ? '' : 's'}. On a computer, drag an event to another day to move it.`;
+    eventStatus.textContent = `${eventCount} saved event${eventCount === 1 ? '' : 's'}.${eventCount && matchMedia('(hover:hover) and (pointer:fine)').matches ? ' Drag an event to another day to move it.' : ''}`;
     renderAgenda();
   }
 

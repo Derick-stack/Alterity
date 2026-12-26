@@ -1,7 +1,7 @@
 // Offline support. Network first, so a fresh deploy is picked up on the next
 // load; the cache is used when the network fails or takes over 3.5s, and serves images first. Bump VERSION when the
 // file list below changes.
-const VERSION = 'lassitude-v50';
+const VERSION = 'lassitude-v51';
 const PUSHED = 'alterity-pushed'; // see notePushed
 const PRECACHE = [
   './',
@@ -52,6 +52,7 @@ const PRECACHE = [
   'js/build-planner.js',
   'js/report.js',
   'js/daily-three.js',
+  'js/lead.js',
   'js/charts.js',
   'js/auth-ui.js',
   'js/plain-errors.js',

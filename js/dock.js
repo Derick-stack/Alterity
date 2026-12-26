@@ -160,7 +160,7 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   const items = [...tabLinks, more];
 
   // 5 + highlight: a pill slides under the current tab (or wherever your finger is while swiping).
-  const placeIndicator = (target = more.getAttribute('aria-expanded') === 'true' ? more : items.find(item => item.getAttribute('aria-current') === 'page')) => {
+  const placeIndicator = (target = more.getAttribute('aria-expanded') === 'true' ? more : items.find(item => 'going' in item.dataset) || items.find(item => item.getAttribute('aria-current') === 'page')) => {
     if (!target) { indicator.style.opacity = '0'; return; }
     indicator.style.opacity = '1';
     indicator.style.width = `${target.offsetWidth}px`;
@@ -171,7 +171,15 @@ export function mountDock({ tabbar, tabLinks, tabs, more, header, pages }) {
   addEventListener('resize', () => placeIndicator());
   // The bar gets smaller as you scroll: the highlight stays on its icon the whole way, with or without animations.
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => placeIndicator()).observe(tabbar);
-  addEventListener('hashchange', () => requestAnimationFrame(() => placeIndicator()));
+  // The tab you tap lights up at once; its page follows when it's drawn.
+  const setGoing = item => { items.forEach(tab => tab.toggleAttribute('data-going', tab === item)); tabbar.toggleAttribute('data-going', Boolean(item)); placeIndicator(); };
+  tabLinks.forEach(link => link.addEventListener('click', event => {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link.getAttribute('aria-current') === 'page') return;
+    setGoing(link);
+    setTimeout(() => setGoing(null), 9000); // it never came
+  }));
+  addEventListener('pageshow', event => { if (event.persisted) setGoing(null); });
+  addEventListener('hashchange', () => { setGoing(null); requestAnimationFrame(() => placeIndicator()); });
   tabbar.addEventListener('transitionend', () => placeIndicator());
   new MutationObserver(() => placeIndicator()).observe(more, { attributes: true, attributeFilter: ['aria-expanded'] });
   items.forEach(item => item.addEventListener('click', () => pop(item)));

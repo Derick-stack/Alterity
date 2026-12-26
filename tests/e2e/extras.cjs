@@ -15,7 +15,9 @@ const key = days => { const d = new Date(); d.setDate(d.getDate() - days); retur
   const state = () => p.evaluate(() => JSON.parse(localStorage.getItem('lassitude')));
 
   await p.goto(BASE + 'index.html', { waitUntil: 'networkidle' });
-  ok(/devotional/i.test(await p.locator('#greet-line').innerText()), 'greeting follows your priority (faith → devotional)', await p.locator('#greet-line').innerText());
+  // The line under your name and the first card of Today point at the same thing, at any time of day.
+  const lead = await p.locator('.today-item').first().getAttribute('data-area');
+  ok(({ faith: /devotional/i, fitness: /move today|walk/i, focus: /focus block/i })[lead].test(await p.locator('#greet-line').innerText()), 'the greeting names what Today asks for first', `${lead}: ${await p.locator('#greet-line').innerText()}`);
   ok(/A month ago today, you finished “Run a 5K”/.test(await p.locator('#memory-card').innerText()), 'a milestone memory from a month ago');
   await p.waitForSelector('.toast:has-text("Read 10 pages")', { timeout: 8000 }).then(() => ok(true, 'smart reminder: habit still open'), () => ok(false, 'smart reminder: habit still open'));
   await p.reload({ waitUntil: 'networkidle' });

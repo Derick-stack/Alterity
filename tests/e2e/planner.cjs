@@ -34,6 +34,8 @@ async function setup(browser, { signedIn = false, plan = null, buildProfile = un
     ok(goals.slice(0, 2).join() === 'Get stronger,Play a sport' && await card.locator('#build-strength').isChecked(), 'goals start with what you can do: strength, then a sport', goals.join());
     ok(!/v-taper|hourglass|toned|waist|hips|slim|physique|body shape|the build|your frame|genetic/i.test(await card.innerText()), 'and none is about how a body looks', await card.innerText());
     ok(!(await card.locator('#plan-sport').isVisible()), 'no sport question until you pick one');
+    ok(!(await card.locator('#plan-height').isVisible()), 'height and weight wait until you ask for them');
+    await card.getByText('Add height and weight').click();
     await page.setViewportSize({ width: 360, height: 800 });
     const cut = await card.locator('#plan-height, #plan-weight').evaluateAll(boxes => boxes.filter(box => { const ruler = document.createElement('canvas').getContext('2d'); const style = getComputedStyle(box); ruler.font = style.font; return ruler.measureText(box.placeholder).width > box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight); }).map(box => box.placeholder));
     ok(!cut.length, 'the examples in the boxes fit on a phone', cut.join(' | '));
@@ -74,6 +76,7 @@ async function setup(browser, { signedIn = false, plan = null, buildProfile = un
     const { ctx, page, calls, errors } = await setup(browser, { signedIn: true, plan, buildProfile: { build: 'v-taper', age: '18-29', height: '', weight: '', days: 3, minutes: 45 } });
     await page.goto(BASE + 'workouts.html', { waitUntil: 'networkidle' });
     const card = page.locator('#goal-plan');
+    await card.getByText('Add height and weight').click();
     await card.getByLabel('Weight (optional)').fill('150 lb');
     await card.getByRole('button', { name: 'Build my plan' }).click();
     await card.locator('[data-plan-result] h3').waitFor();

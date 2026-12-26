@@ -48,7 +48,9 @@ export async function initAuthHeader() {
   bar.append(area);
   // Other modules (save toasts, Meridian) read this to say where data goes.
   // notice: only once we know this device really is signed out (not while the session is still loading).
-  const renderGuest = (notice = false) => { delete document.documentElement.dataset.account; showSync = null; area.replaceChildren(h('a', { class: 'btn auth-link', href: 'login.html' }, 'Sign in / Sync')); if (notice) { document.dispatchEvent(new CustomEvent('signed-out')); standaloneNotice(); } };
+  // Quiet on purpose: signing in is optional, and the page's own next step is the gold one. The sign-in page itself needs no link to it.
+  const signIn = () => (document.body.dataset.page === 'loginPage' ? [] : [h('a', { class: 'btn quiet auth-link', href: 'login.html' }, 'Sign in')]);
+  const renderGuest = (notice = false) => { delete document.documentElement.dataset.account; showSync = null; area.replaceChildren(...signIn()); if (notice) { document.dispatchEvent(new CustomEvent('signed-out')); standaloneNotice(); } };
   document.addEventListener('sync-status', event => showSync?.(event.detail));
   const renderSignedIn = user => {
     currentUser = user;
@@ -73,8 +75,9 @@ export async function initAuthHeader() {
     area.replaceChildren(chip, signout);
     document.querySelector('.standalone-signin')?.remove();
   };
-  renderGuest();
   if (!supabaseConfigured || !mayHaveSession()) { renderGuest(supabaseConfigured); return; }
+  // Probably signed in: your badge's empty place until we know, never "Sign in" to someone who already is.
+  area.replaceChildren(h('a', { class: 'account-wait', href: 'account.html', 'aria-label': 'Your account' }, h('span', { class: 'avatar-initial', 'aria-hidden': 'true' })));
   try {
     const auth = await import('./auth.js');
     client = auth.supabase;
@@ -90,7 +93,7 @@ export async function initAuthHeader() {
       else { loadedUsers.clear(); renderGuest(true); void import('./sync.js').then(module => module.stopAutoSync()); }
     });
   } catch {
-    area.replaceChildren(h('a', { class: 'btn auth-link', href: 'login.html' }, 'Sign in / Sync'));
+    area.replaceChildren(...signIn());
   }
 }
 

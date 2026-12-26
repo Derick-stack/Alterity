@@ -552,8 +552,8 @@ function setupExtras() {
       const locked = signedIn();
       list.replaceChildren(...all.list.map(item => {
         const active = item.id === activeProfile().id;
-        const open = h('button', { type: 'button', class: active ? '' : 'ghost', disabled: active || locked, 'data-profile': item.id }, active ? 'Open now' : 'Switch');
-        open.addEventListener('click', () => switchProfile(item.id));
+        const open = active ? null : h('button', { type: 'button', class: 'ghost', disabled: locked, 'data-profile': item.id }, 'Switch');
+        open?.addEventListener('click', () => switchProfile(item.id));
         const rename = h('button', { type: 'button', class: 'link-btn', 'aria-label': `Rename ${item.name}` }, 'Rename');
         rename.addEventListener('click', () => {
           const field = h('input', { type: 'text', maxlength: '30', value: item.name, 'aria-label': `New name for ${item.name}` });
@@ -567,7 +567,7 @@ function setupExtras() {
         remove?.addEventListener('click', async () => {
           if (await confirmDialog({ title: `Delete ${item.name}?`, message: 'Its habits, notes and settings on this device are deleted. This can’t be undone.', confirmLabel: 'Delete', danger: true })) { deleteProfile(item.id); render(); toast(`${item.name} deleted`); }
         });
-        return h('li', {}, h('span', { class: 'profile-name' }, item.name, active ? h('small', {}, ' · open') : null), h('span', { class: 'setting-buttons' }, rename, remove, open));
+        return h('li', {}, h('span', { class: 'profile-name' }, item.name, active ? h('small', {}, ' · open now') : null), h('span', { class: 'setting-buttons' }, rename, remove, open));
       }));
       $('#profile-form button').disabled = locked || all.list.length >= 5;
       $('#profile-name').disabled = locked;

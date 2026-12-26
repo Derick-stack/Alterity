@@ -72,12 +72,15 @@ export function initFaith() {
     const reference = formatRanges(status.ranges);
     const version = getState().appPrefs.bibleVersion;
     const inApp = readsInApp(version);
-    const open = h('a', { class: inApp ? 'link-btn' : 'btn ghost', href: passageUrl(status.ranges, version), target: '_blank', rel: 'noopener noreferrer' }, inApp ? 'Open on BibleGateway' : `Open passage (${version})`);
+    // The gold button is whichever comes next: reading it, then marking it read. Read ahead already? Then neither shouts.
+    const later = status.readToday ? 'ghost' : '';
+    const open = h('a', { class: inApp ? 'link-btn' : `btn ${later || 'read-next'}`, href: passageUrl(status.ranges, version), target: '_blank', rel: 'noopener noreferrer' }, inApp ? 'Open on BibleGateway' : `Open passage (${version})`);
     // Public-domain translations read right here; the text loads when you ask for it.
     const reader = h('div', { class: 'bible-reader', 'data-bible-reader': '', 'aria-live': 'polite' });
-    const read = inApp ? h('button', { type: 'button', class: 'ghost', 'data-bible-read': '' }, `Read here (${version})`) : null;
-    read?.addEventListener('click', async () => { read.disabled = true; await readPassage(reader, status.ranges, version); read.remove(); });
-    const mark = h('button', { type: 'button', 'data-bible-mark': '' }, `Mark day ${status.next} read`);
+    const read = inApp ? h('button', { type: 'button', class: later, 'data-bible-read': '' }, `Read here (${version})`) : null;
+    const mark = h('button', { type: 'button', class: 'ghost', 'data-bible-mark': '' }, `Mark day ${status.next} read`);
+    read?.addEventListener('click', async () => { read.disabled = true; await readPassage(reader, status.ranges, version); read.remove(); mark.classList.remove('ghost'); });
+    open.addEventListener('click', () => { open.classList.replace('read-next', 'ghost'); mark.classList.remove('ghost'); });
     mark.addEventListener('click', () => {
       const day = status.next;
       update(draft => { draft.biblePlan.done[day] = getDayKey(); });

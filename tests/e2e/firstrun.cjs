@@ -62,7 +62,7 @@ const PHONE = { width: 390, height: 664 }; // iPhone 13 in Safari
     ok(/Step 3/i.test(third.text) && third.scrolled === 0 && third.title && !third.typing, 'and the third', JSON.stringify({ ...third, text: '' }));
     ok(!(await page.locator('#wizard-experience, #wizard-days, #wizard-equipment').count()) && await page.locator('#wizard-reminders').count() === 1, 'which skips the training questions');
     await next(page).click(); await page.waitForTimeout(700);
-    ok(await page.locator('.today-item').evaluateAll(items => items.map(item => item.dataset.area).join()) === 'focus,study,habits', 'Today asks for exactly those three', await page.locator('.today-item').evaluateAll(items => items.map(item => item.dataset.area).join()));
+    ok(await page.locator('.today-item').evaluateAll(items => items.map(item => item.dataset.area).sort().join()) === 'focus,habits,study', 'Today asks for exactly those three', await page.locator('.today-item').evaluateAll(items => items.map(item => item.dataset.area).join()));
     await page.reload(); await page.waitForTimeout(800);
     ok(await page.locator('.tabbar a').evaluateAll(links => links.map(link => link.textContent).join()) === 'Today,Focus,Study,Habits', 'so does the tab bar', await page.locator('.tabbar a').evaluateAll(links => links.map(link => link.textContent).join()));
     const menu = await page.locator('#main-nav a').evaluateAll(links => links.map(link => link.textContent));
@@ -127,6 +127,8 @@ const PHONE = { width: 390, height: 664 }; // iPhone 13 in Safari
     await page.goto(BASE + 'index.html'); await page.waitForTimeout(900);
     await page.evaluate(() => { document.querySelector('#more-today')?.setAttribute('open', ''); });
     const news = page.locator('#whats-new'); await news.waitFor({ timeout: 8000 }).catch(() => {});
+    ok(await news.count() === 1 && (await news.boundingBox()).height < 90 && !(await news.locator('li').first().isVisible()), 'the news is one line until you ask', JSON.stringify(await news.boundingBox()));
+    await news.getByRole('button', { name: 'See' }).click();
     ok(await news.count() === 1 && await news.locator('li').count() <= 6 && /timer|workout/i.test(await news.innerText()) && /Journal/.test(await news.innerText()) && /remind/i.test(await news.innerText()), 'people who already use it are told what changed, briefly', await news.count() ? await news.innerText() : 'missing');
     await ctx.close();
   }

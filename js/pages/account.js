@@ -25,7 +25,15 @@ export async function initAccount() {
   try {
     const { supabase } = await import('../auth.js');
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) { $('#account-status').textContent = 'Sign in to manage account settings. Guest mode is available without an account.'; bindExport(); return; }
+    if (!user) {
+      bindExport();
+      // Signed in, but the account can't be reached: that's not the same as having no account.
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session) $('#account-status').textContent = 'Couldn’t reach your account just now. Check your connection, then open this page again.';
+      else $('#account-guest').hidden = false;
+      return;
+    }
+    document.querySelectorAll('[data-account-only]').forEach(part => { part.hidden = false; });
     $('#account-email').textContent = user.email || 'Signed in';
     // Sign out lives here (on phones the header only shows your avatar, which links to this page).
     const signOut = $('#account-signout');

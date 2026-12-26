@@ -1,5 +1,5 @@
 import { clearHabitLog, completeWorkoutHabit, getDayKey, getState, update } from '../store.js';
-import { $, $$, confirmDialog, h, saved, toast, unfold, emptyState } from '../ui.js';
+import { $, $$, confirmDialog, h, saved, toast, unfold, emptyState, makeFold } from '../ui.js';
 import { glide, growInto, holdToConfirm } from '../interactions.js';
 import { clearWorkoutRun, isStaleWorkout, readWorkoutRun, resumedWorkout, saveWorkoutRun, setsLabel, setsLogged, trainingSeconds } from '../in-progress.js';
 import { initWorship } from '../worship.js';
@@ -68,8 +68,10 @@ export function initWorkouts() {
   mountMusic();
   const coach = initWorkoutCoach({ getLibrary: () => library, programs, startRoutine, showGroup, onPlanChanged, quickStart });
   mountBuildPlanner({ container: $('#goal-plan'), getLibrary: () => library, equip: program => coach.equipProgram(program) });
+  // With a plan already in place, the form for making one folds away like the other tools.
+  if (getState().workoutRoutines.some(routine => routine.active !== false && routine.exercises.length)) { const maker = $('#goal-plan'); maker.dataset.fold = 'wk-goal'; maker.dataset.foldDefault = 'closed'; makeFold(maker); }
   renderMuscleGroups();
-  loadLibrary();
+  const loaded = loadLibrary();
   renderPrograms();
   renderRoutineSelect();
   renderHistory();
@@ -607,6 +609,7 @@ export function initWorkouts() {
     $('#active-workout').hidden = true;
     stopMusic($('#active-workout'));
     renderHistory();
+    coach.renderWeek(); // today's card says it's done
     const habit = announceWorkout(done < planned ? 'Workout saved.' : 'Workout complete.', session.date);
     renderSummary(session, { done, planned, habit });
   }
@@ -621,10 +624,12 @@ export function initWorkouts() {
     if (habit) clearHabitLog(habit.id, session.date);
     $('#session-summary').hidden = true;
     renderHistory();
+    coach.renderWeek();
     toast('Workout deleted.', { actionLabel: 'Undo', duration: 6000, onAction: () => {
       update(state => { state.workoutSessions.unshift(session); if (log) state.workoutLogs.unshift(log); });
       if (habit) completeWorkoutHabit(session.date);
       renderHistory();
+      coach.renderWeek();
     } });
   }
 
@@ -687,4 +692,5 @@ export function initWorkouts() {
   function formatClock(seconds) {
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   }
+  return loaded; // the page shows once your week is drawn (see boot.js)
 }

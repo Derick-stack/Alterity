@@ -46,7 +46,7 @@ export function mountGroups() {
   // Without a pending invite, the partners card already carries a one-line pointer for guests.
   const renderGuest = () => { card.hidden = !localStorage.getItem(GROUP_KEY); body.replaceChildren(
     h('p', {}, localStorage.getItem(GROUP_KEY) ? 'You were invited to a group. Sign in or create a free account to join.' : 'A youth group, Bible study or church of up to 150. You’ll see how many finished their Daily Three today, never who, plus prayer requests shared with the group.'),
-    h('a', { class: 'btn small', href: 'login.html' }, localStorage.getItem(GROUP_KEY) ? 'Sign in to join' : 'Sign in to start or join')); };
+    h('a', { class: 'btn small quiet', href: 'login.html' }, localStorage.getItem(GROUP_KEY) ? 'Sign in to join' : 'Sign in to start or join')); };
 
   const render = () => {
     if (!session) { renderGuest(); return; }

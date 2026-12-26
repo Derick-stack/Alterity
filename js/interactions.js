@@ -357,7 +357,8 @@ export function initInteractions() {
   // Skeleton → content: whatever replaces a skeleton fades and rises in.
   new MutationObserver(records => {
     for (const record of records) {
-      if (![...record.removedNodes].some(node => node.classList?.contains('skeleton'))) continue;
+      // Before the page is shown (js/vt.js) there's nothing to see change.
+      if (document.documentElement.classList.contains('opening') || ![...record.removedNodes].some(node => node.classList?.contains('skeleton'))) continue;
       [...record.addedNodes].forEach(node => { if (node.nodeType === 1) replay(node, 'content-in'); });
     }
   }).observe(document.body, { childList: true, subtree: true });

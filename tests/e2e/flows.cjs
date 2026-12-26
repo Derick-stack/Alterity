@@ -38,6 +38,8 @@ const ok = (label, cond, extra = '') => console.log(`${cond ? 'PASS' : 'FAIL'} $
   await page.waitForTimeout(300);
   const summary = await page.textContent('#session-summary');
   ok('Workouts: bodyweight session gets a personal best', /New personal best/.test(summary), summary.slice(0, 160));
+  const top = await page.evaluate(() => ({ title: document.querySelector('.week-empty-title')?.textContent, gold: [...document.querySelectorAll('.week-empty button')].filter(button => getComputedStyle(button).backgroundImage !== 'none').map(button => button.textContent).join() }));
+  ok('Workouts: the top says it’s done, and points at planning the week next', /done today/i.test(top.title) && top.gold === 'Equip a program', JSON.stringify(top));
   ok('Workouts: history shows bodyweight reps', /reps/.test(await page.textContent('#history-summary')));
   ok('Workouts: personal bests list filled', !(await page.textContent('#personal-records')).includes('appear after'));
   const s = await state();
@@ -62,6 +64,8 @@ const ok = (label, cond, extra = '') => console.log(`${cond ? 'PASS' : 'FAIL'} $
   if (tab) { await tab.click(); await page.waitForTimeout(300); }
   ok('Focus: Study panel has no literal "null"', !(await page.evaluate(() => [...document.querySelectorAll('main *')].some(el => [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim() === 'null')))));
   await page.click('#ftab-timer'); await page.waitForTimeout(200);
+  ok('Focus: the sounds wait behind one line that says what is on', !(await page.isVisible('#sound-preview')) && /Off/.test(await page.textContent('#sound-fold summary')));
+  await page.click('#sound-fold summary');
   ok('Focus: preview button present', await page.isVisible('#sound-preview'));
 
   // Sign-up age gate

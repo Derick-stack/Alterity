@@ -96,7 +96,8 @@ export function initHome() {
   openChat();
   addEventListener('hashchange', openChat);
   document.addEventListener('click', event => { if (event.target.closest('a[href="#nadir"]') && location.hash === '#nadir') setTimeout(openChat, 0); });
-  void import('../extras.js').then(module => module.mountHomeExtras());
+  // The greeting line and the note about an update sit above other things: the page shows once they're in (see boot.js).
+  const extras = import('../extras.js').then(module => module.mountHomeExtras()).catch(() => {});
   mountPartners();
   mountWeeklyNote();
   mountGroups();
@@ -196,6 +197,7 @@ export function initHome() {
   mountAskBox(meridian);
   renderRing();
   subscribe(renderRing);
+  return extras;
 }
 
 function todaysHabits(state) {
@@ -226,11 +228,12 @@ function renderQuickHabits(items) {
     return button;
   });
   const remaining = items.filter(item => !item.done);
-  const all = h('button', { type: 'button', class: 'ghost quick-habit-all', 'data-habit': '__all', disabled: !remaining.length }, remaining.length ? 'Mark all done' : 'All done today');
-  all.addEventListener('click', () => { remaining.forEach(({ habit }) => logHabit(habit.id, 'yes')); toast('All of today’s habits are checked off.'); });
+  // Done? Then it says so. A button that can't be pressed only makes you wonder why.
+  const all = remaining.length ? h('button', { type: 'button', class: 'ghost quick-habit-all', 'data-habit': '__all' }, 'Mark all done') : h('span', { class: 'quick-habit-done', role: 'status' }, '✓ All done today');
+  if (remaining.length) all.addEventListener('click', () => { remaining.forEach(({ habit }) => logHabit(habit.id, 'yes')); toast('All of today’s habits are checked off.'); });
   box.replaceChildren(h('p', { class: 'quick-habits-title' }, 'Check off today'), h('div', { class: 'quick-habit-list' }, buttons, all));
   // Re-rendering replaces the buttons; keep keyboard focus where it was.
-  if (focused) box.querySelector(`[data-habit="${CSS.escape(focused)}"]`)?.focus();
+  if (focused) (box.querySelector(`[data-habit="${CSS.escape(focused)}"]`) || buttons.at(-1))?.focus();
 }
 
 function renderRing() {
