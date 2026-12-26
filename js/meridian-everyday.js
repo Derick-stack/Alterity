@@ -83,7 +83,7 @@ function planDay(said, now, state, { ai }) {
   if (!match || ai) return null;
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const wanted = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].indexOf(match[1].toLowerCase());
-  const date = addDays(today, wanted < 0 ? 1 : (wanted - today.getDay() + 7) % 7 || 7);
+  const date = addDays(today, wanted < 0 ? 1 : (wanted - today.getDay() + 7) % 7 || (now.getHours() < 18 ? 0 : 7));
   const key = dateKey(date); const name = date.toLocaleDateString(undefined, { weekday: 'long' });
   const events = state.calendarEvents.filter(event => occursOn(event, date)).map(event => [event.time || '', event.title]);
   const study = (sessionsFor(state, now).byDate[key] || []).map(block => [block.time, `${block.kind}: ${block.name}`]);
@@ -149,4 +149,10 @@ function timeThere(said, now) {
   try { return show(`It’s ${now.toLocaleString(undefined, { timeZone: zone, weekday: 'long', hour: 'numeric', minute: '2-digit' })} in ${name}.`); } catch { return null; }
 }
 
-export const EVERYDAY_READERS = [studied, kindly, exercises, races, timeThere, tomorrow, yesterday, streaks, privateWriting, behind, goalStanding, equipment, planDay, meals];
+/** "No practice this week", when there's no practice on the calendar (js/commands.js skips the ones that are). */
+function nothingToSkip(said) {
+  const match = /^no (?:more )?(?!school\b)([\w' ]{3,30}?) (?:this|next) week[.!]?$/i.exec(said);
+  return match ? show(`I don’t see “${match[1]}” on your calendar, so there’s nothing to take off.`, [to('Open calendar', 'calendar.html')]) : null;
+}
+
+export const EVERYDAY_READERS = [studied, nothingToSkip, kindly, exercises, races, timeThere, tomorrow, yesterday, streaks, privateWriting, behind, goalStanding, equipment, planDay, meals];

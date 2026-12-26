@@ -469,9 +469,11 @@ export function initWorkouts() {
     stage.replaceChildren();
     const previousText = prior?.sets?.length ? `Last time (${dayText(previous.date)}): ${prior.sets.map(formatSet).join(', ')}` : 'No previous sets logged for this exercise.';
     const cues = formCues(exercise || { id: entry.id, name: entry.name });
-    stage.append(...[h('p', { class: 'eyebrow' }, `${entry.section ? `${entry.section} · ` : ''}Exercise ${activeRun.index + 1} of ${activeRun.exercises.length}`), h('h3', {}, entry.name || exercise?.name || entry.id), h('p', {}, exercise?.instructions || ''),
-      cues.length ? h('details', { class: 'form-cue-box', open: activeRun.index === 0 && !entry.sets.length }, h('summary', {}, 'Form cues'), h('ul', { class: 'form-cues' }, cues.map(cue => h('li', {}, cue)))) : null,
-      h('p', { class: 'previous-set' }, previousText), h('p', {}, `Set ${entry.sets.length + 1} of ${entry.plannedSets} · Target ${entry.reps} ${entry.unit === 'seconds' ? 'seconds' : 'reps'}`)].filter(Boolean));
+    stage.append(...[h('p', { class: 'eyebrow' }, `${entry.section ? `${entry.section} · ` : ''}Exercise ${activeRun.index + 1} of ${activeRun.exercises.length}`), h('h3', {}, entry.name || exercise?.name || entry.id),
+      h('p', { class: 'set-now' }, `Set ${entry.sets.length + 1} of ${entry.plannedSets} · Target ${entry.reps} ${entry.unit === 'seconds' ? 'seconds' : 'reps'}`), h('p', { class: 'previous-set' }, previousText)]);
+    // What you do every set comes first; how to do it, and the rest settings, are right below.
+    const how = [exercise?.instructions ? h('p', {}, exercise.instructions) : null,
+      cues.length ? h('details', { class: 'form-cue-box', open: activeRun.index === 0 && !entry.sets.length }, h('summary', {}, 'Form cues'), h('ul', { class: 'form-cues' }, cues.map(cue => h('li', {}, cue)))) : null].filter(Boolean);
     const sound = h('input', { type: 'checkbox', checked: getState().workoutPrefs.sound });
     const vibration = h('input', { type: 'checkbox', checked: getState().workoutPrefs.vibration });
     sound.addEventListener('change', () => update(state => { state.workoutPrefs.sound = sound.checked; }));
@@ -482,9 +484,9 @@ export function initWorkouts() {
       select.addEventListener('change', () => update(state => { state.workoutPrefs[key] = Number(select.value); }));
       return h('label', { class: 'rest-choice' }, h('span', {}, label), select);
     };
-    stage.append(h('div', { class: 'session-options' }, h('label', { class: 'choice' }, sound, h('span', {}, 'Rest sound')), h('label', { class: 'choice' }, vibration, h('span', {}, 'Vibrate')),
+    const options = h('div', { class: 'session-options' }, h('label', { class: 'choice' }, sound, h('span', {}, 'Rest sound')), h('label', { class: 'choice' }, vibration, h('span', {}, 'Vibrate')),
       restChoice('setRest', 'Rest between sets', [0, 30, 45, 60, 75, 90, 120, 150, 180]),
-      restChoice('exerciseRest', 'Rest between exercises', [0, 60, 90, 120, 150, 180, 240])));
+      restChoice('exerciseRest', 'Rest between exercises', [0, 60, 90, 120, 150, 180, 240]));
     if (entry.sets.length < entry.plannedSets) {
       const form = h('form', { class: 'set-log-form' });
       // Start from what was done in the same set last time, so progress is one small change away.
@@ -494,7 +496,7 @@ export function initWorkouts() {
       // The weight stays where you last left it for this exercise (this workout, then last time, then the routine) until you change it.
       const keptWeight = justDone ? justDone.weight : prior?.sets?.length ? prior.sets.at(-1).weight : entry.weight;
       const weight = h('input', { type: 'number', min: '0', max: '2000', step: '0.5', value: toDisplayWeight(keptWeight || 0), required: true, 'data-set-weight': '' });
-      form.append(h('label', {}, h('span', {}, entry.unit === 'seconds' ? 'Seconds completed' : 'Reps completed'), reps), h('label', {}, h('span', {}, `Weight (${weightUnit()}, 0 for bodyweight)`), weight), h('button', { type: 'submit' }, 'Log set'));
+      form.append(h('label', {}, h('span', {}, entry.unit === 'seconds' ? 'Seconds done' : 'Reps done'), reps), h('label', { title: '0 for bodyweight' }, h('span', {}, `Weight (${weightUnit()})`, h('span', { class: 'sr' }, ', 0 for bodyweight')), weight), h('button', { type: 'submit' }, 'Log set'));
       form.addEventListener('submit', event => {
         event.preventDefault();
         const repsValue = Number.parseInt(reps.value, 10);
@@ -524,6 +526,7 @@ export function initWorkouts() {
       });
       stage.append(h('p', { class: 'field-note' }, 'All planned sets are logged for this exercise.'), next);
     }
+    stage.append(...how, options);
   }
 
   function startRest(seconds, { next = null } = {}) {

@@ -156,6 +156,16 @@ async function open(browser, path, { state = {}, when = '2027-03-10T10:00:00', v
     await ctx.close();
   }
 
+  // In the gym: which set, last time, reps, weight and “Log set” are all there without scrolling, even with tips and rest settings below.
+  for (const [width, height] of [[390, 740], [375, 667]]) {
+    const { ctx, page } = await open(browser, 'workouts.html', { state: { ...filled(), reminders: { enabled: false } }, when: null, viewport: { width, height } });
+    await page.getByRole('button', { name: 'Start', exact: true }).first().click(); await page.locator('.set-log-form').waitFor(); await page.waitForTimeout(700);
+    const see = await page.evaluate(() => { const floor = document.querySelector('.dock').getBoundingClientRect().top; const roof = document.querySelector('#site-header').getBoundingClientRect().bottom; const at = el => { const box = el.getBoundingClientRect(); return { top: Math.round(box.top), bottom: Math.round(box.bottom), shown: box.top >= roof - 1 && box.bottom <= floor + 1 }; }; const form = document.querySelector('.set-log-form'); return { name: at(document.querySelector('#session-stage h3')), last: at(document.querySelector('.previous-set')), inputs: [...form.querySelectorAll('input')].map(at), log: at(form.querySelector('button')), order: Boolean(form.compareDocumentPosition(document.querySelector('.form-cue-box')) & 4) }; });
+    ok(see.name.shown && see.last.shown && see.inputs.every(box => box.shown) && see.log.shown, `${width}×${height}: everything to log a set is on the screen at once`, JSON.stringify(see));
+    ok(see.order && see.inputs[0].top === see.inputs[1].top, `${width}×${height}: reps and weight side by side, tips after them`, JSON.stringify(see));
+    await ctx.close();
+  }
+
   // The gold highlight in the bottom bar stays on the page you're on when the bar shrinks.
   {
     const { ctx, page } = await open(browser, 'focus.html', { state: filled(), when: null });

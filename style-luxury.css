@@ -223,7 +223,8 @@ fieldset.wizard-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr
 	.routine-actions button{flex:1}
 	.exercise-item{grid-template-columns:minmax(0,1fr)}
 	.exercise-add{justify-self:start}
-	.set-log-form{grid-template-columns:minmax(0,1fr)}
+	.set-log-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+	.set-log-form button{grid-column:1/-1;width:100%;min-height:54px;margin:.2rem 0 .9rem;font-size:1.05rem}
 	.history-layout{grid-template-columns:minmax(0,1fr)}
 	.post-fields{grid-template-columns:minmax(0,1fr)}
 }
@@ -2527,3 +2528,7 @@ fieldset.wizard-three{border:0;padding:0;margin:.4rem 0 0}
 /* A hint too long for its box ends in "…" instead of mid-letter. */
 input:placeholder-shown{text-overflow:ellipsis}
 textarea[rows="1"]::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.set-now{margin:.1rem 0 .5rem;font-weight:600}
+.set-log-form{margin-top:.9rem}#session-stage .set-log-form~p{margin-top:.6rem}
+/* The + stays with the page when the side menu slides it away. */
+html.drawer-open .plus-menu{opacity:0;pointer-events:none}

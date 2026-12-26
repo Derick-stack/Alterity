@@ -2959,6 +2959,9 @@ test('Meridian, brand-new messages: tomorrow’s date, yesterday’s habits, mea
   for (const said of ["what's on my calendar this weekend", 'what do i have this weekend', 'what do i have tomorrow', 'am i free tomorrow']) assert.match(say(said), /4:00\sPM (?:Review|Learn|Practice test): Chemistry/, said);
   assert.match(say('plan my saturday'), /Saturday/); assert.match(say('plan my saturday'), /Chemistry/);
   assert.match(say('how many days until summer'), /first day of summer/i);
+  // Said on that very day, "my Friday" is today (until the evening); and a week off from something that isn't there gets an answer.
+  assert.match(say('plan my friday'), /December 25/); assert.match((understand('plan my friday', new Date(2026, 11, 25, 21, 0), { state }) || {}).text, /January 1/);
+  assert.match(say('no practice this week'), /don’t see “practice”/);
   assert.match(say('how much did i bench last time'), /(?:135 lb|61 kg) × 8/); assert.match(say('what did i bench last time'), /(?:135 lb|61 kg) × 8/);
   assert.match(say('i only have dumbbells'), /equipment/i);
   // One named goal stays about that goal; feeling overwhelmed gets care, not a to-do; and "night" means the night.

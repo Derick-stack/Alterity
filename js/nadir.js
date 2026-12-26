@@ -59,15 +59,15 @@ export const isHelp = text => /^\s*(help|\?|commands|what (else )?can you (do|he
 const HELP = [
   ['Calendar', '“Chem test Friday at 8”, “Practice every Tuesday at 5”, “Move practice to 6 this week only”, “No practice this week”, “What’s due this week?”'],
   ['Reminders', '“Remind me to call mom tonight at 8”, “Remind me an hour before practice”'],
-  ['Goals and habits', '“Add learning guitar to my goals”, “Add a habit: read 10 pages”, “I read 2 books”, “Show my goals”'],
-  ['Your day', '“Plan my day”, “What’s left today?”, “I drank 2 glasses of water”, “What did I do yesterday?”'],
+  ['Goals and habits', '“Set a goal to run a 5k by April”, “Add a habit: read 10 pages”, “I read 2 books”, “Show my goals”'],
+  ['Your day', '“Plan my day”, “Plan my Saturday”, “What’s left today?”, “I drank 2 glasses of water”, “What did I do yesterday?”'],
   ['Workouts', '“What’s my workout today?”, “I ran 3 miles in 28 minutes”, “Skip my workout today”, “How much did I squat last time?”'],
-  ['School', '“I got a 92 on my chem test”, “What should I study?”, “Make a note: ask about the lab”, “Start a 25 minute timer”. For lessons and essay feedback, turn on Tutor mode or paste it in'],
+  ['School', '“I got a 92 on my chem test”, “Study chem 2 hours tomorrow” (I find a free spot), “I studied for 45 minutes”, “Make a note: ask about the lab”, “Start a 25 minute timer”. For lessons and essay feedback, turn on Tutor mode or paste it in'],
   ['Faith', '“Verse about strength”, “What should I read today?”'],
-  ['Math', '“18% of 240”, “Solve 2x + 3 = 11”, “5 miles to km”'],
+  ['Math', '“18% of 240”, “3/4 + 2/3”, “Solve 2x + 3 = 11”, “5 miles to km”'],
   ['Finding things', '“How do I turn on dark mode?”, “Where are my notes?”']
 ];
-export const helpText = (state = getState()) => `Here’s what I can do. Type it the way you’d say it:\n\n${HELP.filter(([name]) => name !== 'Faith' || !(state.hiddenSections || []).includes('faith')).map(([name, examples]) => `- **${name}:** ${examples}`).join('\n')}\n\nI always show you a change first, and nothing happens until you tap to confirm. Changed your mind? Say “undo”.`;
+export const helpText = (state = getState()) => `Here’s what I can do. Type it the way you’d say it:\n\n${HELP.filter(([name]) => name !== 'Faith' || !(state.hiddenSections || []).includes('faith')).map(([name, examples]) => `- **${name}:** ${examples}`).join('\n')}\n\nI always show you a change first, and nothing happens until you tap to confirm or say “yes”. Changed your mind? Say “undo”.\n\nNot safe, or worried about someone? Tell me. I’ll answer right away with people who can help.`;
 const TUTOR_KEY = 'alterity-tutor-chat';
 const TUTOR_SUGGESTIONS = ['Teach me a topic', 'Teach-back', 'Quiz me', 'Check my work', 'I still don’t get it'].map(label => ({ label, send: label }));
 const FEEDBACK_KEY = 'alterity-ai-feedback';
