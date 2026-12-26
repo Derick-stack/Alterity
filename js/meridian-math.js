@@ -100,10 +100,12 @@ function lists(said) {
 
 // ---------- Shapes ----------
 const named = (said, words) => { const match = new RegExp(`\\b(?:${words})\\b\\s*(?:=|is|of|:)?\\s*(\\d+(?:\\.\\d+)?)`, 'i').exec(said); return match ? Number(match[1]) : null; };
+// Part of a shape, or several of them: not the plain formula.
+const TRICKY = /\b(?:half\w*|quarter|third|semi\w*|sector|shaded|regions?|inside|outside|inscribed|circumscribed|between|ring|annulus|arc|segment|remaining|minus|less|without|twice|doubled?|tripled?|combined|composite|both|each|if|when|two|three|four|several|hollow|filled)\b/i;
 const SHAPE = ask('(area|circumference|perimeter|volume|hypotenuse)\\s+(?:of|for)\\s+(.+)');
 function shapes(said) {
   const match = SHAPE.exec(said);
-  if (!match) return null;
+  if (!match || TRICKY.test(match[2])) return null;
   const [want, about] = [match[1].toLowerCase(), match[2]];
   const across = named(about, 'diameter|d'); const r = named(about, 'radius|r') ?? (across === null ? null : across / 2);
   const h = named(about, 'height|h|tall'); const pair = /(\d+(?:\.\d+)?)\s*(?:by|x|×|and)\s*(\d+(?:\.\d+)?)/i.exec(about);
@@ -145,7 +147,7 @@ function clockSums(said) {
   const from = onClock(match[1], match[2], match[3]);
   let until = onClock(match[4], match[5], match[6] || (match[3] && Number(match[4]) < 12 && onClock(match[4], match[5], match[3]) > from ? match[3] : ''));
   while (until <= from) until += match[3] && match[6] ? 1440 : 720;
-  return show(`From ${said12(from, match[3])} to ${said12(until, match[3] || match[6])} is ${inWords(until - from)}.`);
+  return show(`From ${said12(from, match[3])} to ${said12(until, match[3] || match[6])} is ${/\bminutes\b/i.test(said) ? plural(until - from, 'minute') : inWords(until - from)}.`);
 }
 function sum(hour, minute, half, sign, span) {
   const from = onClock(hour, minute, half);
