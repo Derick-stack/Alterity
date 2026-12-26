@@ -1,6 +1,8 @@
 import { mayHaveSession, supabaseConfigured } from './config.js';
 import { $, confirmDialog, h, toast } from './ui.js';
 import { showFresh } from './fresh.js';
+import { plainError } from './plain-errors.js';
+import { getState } from './store.js';
 
 let currentUser = null;
 let showSync = null;
@@ -27,7 +29,7 @@ export async function askToSignOut(auth) {
     if (!sent.ok) { toast('Not everything has reached your account yet, so nothing was removed and you’re still signed in. Check your connection and try again.', { duration: 8000 }); return false; }
   }
   const { error } = await auth.auth.signOut();
-  if (error) { toast(error.message); return false; }
+  if (error) { toast(plainError(error)); return false; }
   sync.stopAutoSync();
   if (!shared.checked) return true;
   const [{ clearData }, { clearPersonal }] = await Promise.all([import('./store.js'), import('./device-data.js')]);
@@ -51,7 +53,7 @@ export async function initAuthHeader() {
   const renderSignedIn = user => {
     currentUser = user;
     document.documentElement.dataset.account = 'signed-in';
-    const name = user.user_metadata?.display_name || user.email || 'Account';
+    const name = user.user_metadata?.display_name || getState().name || user.email || 'Account';
     const initial = name.trim().charAt(0).toUpperCase() || 'A';
     const signout = h('button', { type: 'button', class: 'ghost auth-signout' }, 'Sign out');
     signout.addEventListener('click', async () => {

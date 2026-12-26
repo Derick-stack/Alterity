@@ -2926,3 +2926,11 @@ test('no style name is laid out two different ways', () => {
   walk(css);
   assert.ok(layouts.size > 200, 'the stylesheet was read'); assert.deepEqual([...layouts].filter(([, kinds]) => kinds.size > 1).map(([name, kinds]) => `${name}: ${[...kinds].join(' and ')}`), []);
 });
+
+test('account errors are in plain words, and no page talks to developers', async () => {
+  const { plainError } = await import(new URL('js/plain-errors.js', root));
+  for (const [error, words] of [['Invalid login credentials', /do not match/], ['TypeError: Failed to fetch', /Check your connection/], ['Load failed', /Check your connection/], ['Edge Function returned a non-2xx status code', /couldn’t do that just now/], ['Auth session missing!', /Sign in again/], ['invalid JWT: token is expired', /Sign in again/], ['New password should be different from the old password.', /must be different/], ['Unable to validate email address: invalid format', /email address doesn’t look right/]]) assert.match(plainError({ message: error }), words, error);
+  assert.match(plainError({ status: 429, message: 'x' }), /Too many attempts/); assert.equal(plainError(null), 'Something went wrong. Please try again.'); assert.equal(plainError({ message: 'You already have 3 partners.' }), 'You already have 3 partners.');
+  for (const page of ['index', 'calendar', 'habits', 'workouts', 'focus', 'faith', 'journal', 'progress', 'future', 'settings', 'account', 'start', 'login']) { const seen = readFileSync(new URL(`${page}.html`, root), 'utf8').replace(/<(script|style)[\s\S]*?<\/\1>|<[^>]+>/g, ' '); assert.doesNotMatch(seen, /\bSupabase\b|\bJSON\b|\bdeployed\b|\bAPI\b|\blocalStorage\b/, page); }
+  for (const file of ['js/pages/account.js', 'js/auth-ui.js', 'js/sync.js']) assert.doesNotMatch(readFileSync(new URL(file, root), 'utf8').replace(/\/\/.*$/gm, ''), /'[^'\n]*(?:Supabase (?:account|project|is not)|Deploy the|its rows)[^'\n]*'/, file);
+});

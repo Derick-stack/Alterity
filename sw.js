@@ -54,6 +54,7 @@ const PRECACHE = [
   'js/daily-three.js',
   'js/charts.js',
   'js/auth-ui.js',
+  'js/plain-errors.js',
   'js/auth.js',
   'js/calendar-utils.js',
   'js/card-maker.js',

@@ -222,6 +222,39 @@ const events = page => page.evaluate(() => JSON.parse(localStorage.getItem('lass
     await ctx.close();
   }
 
+  // The Account page: answers next to what you pressed, in plain words, and the badge has your name's letter.
+  {
+    const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
+    const me = { id: '00000000-0000-4000-8000-000000000001', email: 'zed@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: { provider: 'email' } };
+    await ctx.addInitScript(([user, saved]) => { if (!location.host || localStorage.getItem('lassitude')) return; localStorage.setItem('lassitude', saved); localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user })); }, [me, JSON.stringify({ name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 }, accountSync: { migratedUserId: me.id } })]);
+    const cloud = require('../fake-database.cjs')(); cloud.db = { settings: [{ user_id: me.id, data: { name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 } } }] };
+    let refuse = '';
+    await ctx.route('**/auth/v1/**', route => (route.request().method() === 'PUT' && refuse ? (refuse === 'offline' ? route.abort() : route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ code: 422, msg: refuse, message: refuse }) })) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(me) })));
+    await ctx.route('**/rest/v1/**', cloud.rest); await ctx.route('**/functions/v1/**', route => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
+    const page = await ctx.newPage(); await page.goto(BASE + 'account.html');
+    await page.locator('#account-email', { hasText: 'zed@example.com' }).waitFor();
+    ok((await page.locator('.account-chip .avatar-initial').innerText()).trim() === 'S', 'the round badge has your name’s letter, not your email’s', await page.locator('.account-chip .avatar-initial').innerText());
+    const words = async () => (await page.locator('#password-form').innerText()).replace(/\s+/g, ' ');
+    refuse = 'New password should be different from the old password.';
+    await page.fill('#new-password', 'a long enough one'); await page.getByRole('button', { name: 'Update password' }).click();
+    await page.locator('#password-form', { hasText: /must be different/ }).waitFor({ timeout: 5000 }).catch(() => {});
+    ok(/must be different from your old one/.test(await words()) && await page.inputValue('#new-password') === 'a long enough one', 'a password that isn’t accepted says why, right there, and keeps what you typed', await words());
+    refuse = 'offline'; await page.waitForTimeout(700); // the same press within 0.6 s counts as a double tap
+    await page.getByRole('button', { name: 'Update password' }).click();
+    await page.locator('#password-form', { hasText: /connection/ }).waitFor({ timeout: 9000 }).catch(() => {});
+    ok(/Check your connection/.test(await words()), 'no connection is said in plain words', await words());
+    refuse = ''; await page.waitForTimeout(700);
+    await page.getByRole('button', { name: 'Update password' }).click();
+    await page.locator('#password-form', { hasText: 'Password updated' }).waitFor({ timeout: 5000 }).catch(() => {});
+    ok(/Password updated/.test(await words()) && await page.inputValue('#new-password') === '', 'and it says when it worked', await words());
+    await page.getByRole('button', { name: 'Delete account and cloud data' }).click(); await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.locator('dialog[open] input').fill('DELETE'); await page.getByRole('button', { name: 'Delete account', exact: true }).click();
+    const data = page.locator('section', { has: page.locator('#delete-account') });
+    await data.filter({ hasText: /wasn’t deleted/ }).waitFor({ timeout: 6000 }).catch(() => {});
+    ok(/wasn’t deleted/.test(await data.innerText()) && !/Supabase|deploy|non-2xx|function/i.test(await page.locator('main').innerText()), 'if deleting the account fails it says nothing was deleted, without developer words', (await data.innerText()).replace(/\s+/g, ' '));
+    await ctx.close();
+  }
+
   ok(!errors.length, 'no errors on any page', errors.join(' | '));
   await browser.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASS');

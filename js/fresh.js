@@ -14,9 +14,12 @@ export function pageBusy(doc = document) {
 }
 
 const LOADED = 'alterity-shown-fresh';
+let waiting = 0;
 /** Shows the new data: right away when nothing is going on, otherwise with a Refresh button. */
 export function showFresh(message = 'Updated with changes from your other device.') {
   if (document.body.dataset.page === 'loginPage') return; // it moves on by itself
+  // A message is on screen (“That is your own invite link.”): it's read first, for 15 seconds at most.
+  if (!pageBusy() && waiting < 15 && document.querySelector('.toast')) { if (!waiting) { const look = () => { waiting += 1; if (waiting < 15 && document.querySelector('.toast')) { setTimeout(look, 1000); return; } showFresh(message); waiting = 0; }; waiting = 1; setTimeout(look, 1000); } return; }
   // Three times a minute at most: if something kept changing, the page would keep loading.
   let recent = [];
   try { recent = JSON.parse(sessionStorage.getItem(LOADED) || '[]').filter(at => Date.now() - at < 60_000); } catch { /* none */ }

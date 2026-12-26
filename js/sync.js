@@ -42,8 +42,8 @@ export async function syncOnSignIn(user, confirmDialog, toast) {
   let sync = state.accountSync || {};
   if (sync.migratedUserId && sync.migratedUserId !== user.id) {
     const confirmed = await confirmDialog({
-      title: 'Switch Supabase account?',
-      message: 'This browser is linked to another account. Local changes are never sent to the new account automatically. Export any un-synced work first; continuing clears this local cache and loads the account you just signed into.',
+      title: 'Switch accounts?',
+      message: 'This browser has another account’s things in it. They are never added to the one you just signed in to. If something hasn’t synced yet, export it first: switching clears this browser and loads your account.',
       confirmLabel: 'Switch account',
       danger: true
     });
@@ -649,7 +649,7 @@ function mergeCloudState(cloud, userId) {
 
 export async function syncNow(toast = () => {}, confirmDialog) {
   const client = await getClient();
-  if (!client) return { ok: false, message: 'Supabase is not configured.' };
+  if (!client) return { ok: false, message: 'Accounts are off on this copy of Alterity.' };
   const { data: { session } } = await client.auth.getSession();
   if (!session?.user) return { ok: false, message: 'Sign in to sync.' };
   return syncOnSignIn(session.user, confirmDialog, toast);

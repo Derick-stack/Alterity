@@ -1334,7 +1334,8 @@ section[data-folded]{padding-bottom:.4rem}
 .resend-row{margin:.6rem 0 0;color:var(--muted);font-size:.92rem;display:flex;flex-wrap:wrap;align-items:center;gap:.3rem}
 
 /* Accountability partners */
-.partners-card{margin:0 0 1.2rem}
+.partners-card,.groups-card{margin:0 0 1.2rem}
+:is(.partners-card,.groups-card) button+:is(p,small,label,form,.field-note){margin-top:.7rem}
 .partners-card .section-heading h2{margin:.1rem 0 0}
 .partner-list{list-style:none;margin:.6rem 0;padding:0;display:grid;gap:.6rem}
 .partner{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:.7rem;padding:.7rem .8rem;border:1px solid var(--line);border-radius:14px;background:var(--card)}
@@ -2513,6 +2514,8 @@ fieldset.wizard-three{border:0;padding:0;margin:.4rem 0 0}
 .auth-tabs [role=tab]{padding-inline:.5rem;white-space:nowrap}
 .letter-form button,#account-profile-form>button,#email-form>button,#password-form>button{margin-top:.7rem}
 .letter-form button+*{margin-top:.6rem}
+@media(max-width:360px){.goal-form-row>:has([type=date]){grid-column:1/-1}}
+#shared-audience+button{margin-top:.7rem}
 .planner-grid+.field-note,.shared-open .field-note,.shared-open+.field-note,#habit-floor-note,.sound-preview-row small{display:block;margin-top:.5rem}
 #calendar-status{margin-top:.9rem}
 .vision-section .field-note+form{margin-top:.8rem}
