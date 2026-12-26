@@ -13,12 +13,12 @@ const shared = (a, b) => (b ? shared(b, a % b) : Math.abs(a));
 const listed = list => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : `${list[0]}`);
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-const PART = [ask(`${NUM}\\s+is\\s+what\\s+(?:percent(?:age)?|%)\\s+of\\s+${NUM}`), ask(`(?:percent(?:age)?|%)\\s+is\\s+${NUM}\\s+(?:out\\s+)?of\\s+${NUM}`)];
+const PART = [ask(`${NUM}\\s+is\\s+what\\s+(?:percent(?:age)?|%)\\s+of\\s+${NUM}`), ask(`(?:percent(?:age)?|%)\\s+is\\s+${NUM}\\s*(?:(?:out\\s+)?of\\s|/)\\s*${NUM}`), ask(`${NUM}\\s+out\\s+of\\s+${NUM}\\s+(?:as|to|in|into)\\s+(?:a\\s+)?(?:percent(?:age)?|%)`)];
 const PART_BACK = ask(`(?:percent(?:age)?|%)\\s+of\\s+${NUM}\\s+is\\s+${NUM}`);
 const CHANGE_BY = ask(`(increase|raise|decrease|reduce|lower)\\s+${NUM}\\s+by\\s+${NUM}\\s*(?:%|percent)`);
 const CHANGE = ask(`(?:percent(?:age)?|%)\\s+(?:of\\s+)?(?:change|increase|decrease|difference)\\s+(?:from|between)\\s+${NUM}\\s+(?:to|and)\\s+${NUM}`);
 function percents(said) {
-  let match = PART[0].exec(said) || PART[1].exec(said);
+  let match = PART.map(pattern => pattern.exec(said)).find(Boolean);
   if (!match && (match = PART_BACK.exec(said))) match = [match[0], match[2], match[1]];
   if (match) return Number(match[2]) ? show(`${match[1]} is ${round(Number(match[1]) / Number(match[2]) * 100)}% of ${match[2]}.`) : null;
   if ((match = CHANGE_BY.exec(said))) { const up = /^(?:increase|raise)$/i.test(match[1]); return show(`${match[2]} ${up ? '+' : '−'} ${match[3]}% = ${exact(Number(match[2]) * (1 + (up ? 1 : -1) * Number(match[3]) / 100))}`); }
@@ -84,6 +84,20 @@ function factors(said) {
   return null;
 }
 
+const LIST_OF = ask('(median|mode|range)\\s+(?:of|for)\\s+((?:-?\\d+(?:\\.\\d+)?(?:\\s*,\\s*|\\s+))+(?:and\\s+)?-?\\d+(?:\\.\\d+)?)');
+function lists(said) {
+  const match = LIST_OF.exec(said);
+  if (!match) return null;
+  const list = match[2].match(/-?\d+(?:\.\d+)?/g).map(Number).sort((a, b) => a - b);
+  const want = match[1][0].toUpperCase() + match[1].slice(1).toLowerCase();
+  const start = `${want} of ${list.join(', ')}`;
+  if (want === 'Range') return show(`${start} = ${exact(list[list.length - 1] - list[0])}`);
+  if (want === 'Median') { const half = list.length / 2; return show(`${start} = ${exact(list.length % 2 ? list[Math.floor(half)] : (list[half - 1] + list[half]) / 2)}`); }
+  const times = value => list.filter(one => one === value).length;
+  const most = Math.max(...list.map(times));
+  return show(most === 1 ? `${start}: none, each comes up once` : `${start} = ${listed([...new Set(list.filter(value => times(value) === most))])}`);
+}
+
 // ---------- Shapes ----------
 const named = (said, words) => { const match = new RegExp(`\\b(?:${words})\\b\\s*(?:=|is|of|:)?\\s*(\\d+(?:\\.\\d+)?)`, 'i').exec(said); return match ? Number(match[1]) : null; };
 const SHAPE = ask('(area|circumference|perimeter|volume|hypotenuse)\\s+(?:of|for)\\s+(.+)');
@@ -113,6 +127,7 @@ const SPAN = '(?:(\\d+(?:\\.\\d+)?|an?|half an)\\s*(hours?|hrs?|h)(?:\\s*(?:and\
 const ADDING = ask(`(?:time (?:is|was|will) (?:it )?)?${TIME}\\s*(plus|\\+|minus|-|−)\\s*${SPAN}`);
 const AFTER = ask(`(?:time (?:is|was|will)\\s+(?:it\\s+)?(?:be\\s+)?)?${SPAN}\\s+(after|past|from|before)\\s+${TIME}`);
 const BETWEEN = new RegExp(`^(?:how (?:long|much time|many (?:hours|minutes)) (?:is it |is there |is |are there )?(?:from |between )?)${TIME}\\s*(?:-|–|to|until|till|and)\\s*${TIME}[?.\\s]*$`, 'i');
+const BETWEEN_BACK = new RegExp(`^(?:from |between )?${TIME}\\s*(?:-|–|to|until|till|and)\\s*${TIME}\\s*(?:is\\s+)?how (?:long|much time|many (?:hours|minutes))(?: is (?:it|that))?[?.\\s]*$`, 'i');
 const onClock = (hour, minute, half) => (half ? (Number(hour) % 12) + (/^p/i.test(half) ? 12 : 0) : Number(hour)) * 60 + Number(minute || 0);
 const spanOf = (hours, minutes, alone) => (alone ? Number(alone) : Math.round((/^half/i.test(hours) ? 0.5 : /^a/i.test(hours) ? 1 : Number(hours)) * 60) + Number(minutes || 0));
 const inWords = minutes => [Math.floor(minutes / 60) && plural(Math.floor(minutes / 60), 'hour'), minutes % 60 && plural(minutes % 60, 'minute')].filter(Boolean).join(' ') || '0 minutes';
@@ -124,7 +139,7 @@ function clockSums(said) {
   if (match && (match[2] || match[3]) && Number(match[1]) <= 23) return sum(match[1], match[2], match[3], /^(?:plus|\+)$/i.test(match[4]) ? 1 : -1, spanOf(match[5], match[7], match[8]));
   match = AFTER.exec(said);
   if (match && (match[7] || match[8]) && Number(match[6]) <= 23) return sum(match[6], match[7], match[8], /^before$/i.test(match[5]) ? -1 : 1, spanOf(match[1], match[3], match[4]));
-  match = BETWEEN.exec(said);
+  match = BETWEEN.exec(said) || BETWEEN_BACK.exec(said);
   if (!match || Number(match[1]) > 23 || Number(match[4]) > 23) return null;
   // "10:30 am to 2" and "8 to 3": the next time the clock shows it.
   const from = onClock(match[1], match[2], match[3]);
@@ -170,9 +185,9 @@ const FORMULAS = [
   [/molarity/, 'Molarity (M) = moles of solute ÷ liters of solution'], [/\bmoles?\b/, 'Moles = grams ÷ molar mass'], [/percent error/, 'Percent error = |measured − real| ÷ real × 100'], [/percent yield/, 'Percent yield = actual ÷ theoretical × 100'], [/ideal gas/, 'Ideal gas law: PV = nRT'], [/(?:celsius|fahrenheit)/, '°F = °C × 9/5 + 32\n°C = (°F − 32) × 5/9'], [/simple interest/, 'Simple interest = principal × rate × time'],
 ];
 function formulas(said, now, state, { ai }) {
-  if (ai || !/\b(?:formula|equation|theorem|law|form)\b|^how do (?:you|i|we) (?:find|calculate|get|work out)\b/i.test(said) || said.split(' ').length > 12) return null;
+  if (ai || !/\b(?:formula|equation|theorem|law|form)\b|^(?:what(?:'s| is|s)\s+)?(?:the\s+)?(?:area|volume|circumference|slope|midpoint|density|molarity)\s+of\s+(?:an?\s+)?\w+[?.]*$|^how do (?:you|i|we) (?:find|calculate|get|work out)\b/i.test(said) || said.split(' ').length > 12) return null;
   const found = FORMULAS.find(([pattern]) => pattern.test(said.toLowerCase()));
   return found ? show(found[1], [{ label: 'Open Study', href: 'focus.html#study' }]) : null;
 }
 
-export const MATH_READERS = [percents, fractions, factors, shapes, clockSums, daysBetween, formulas];
+export const MATH_READERS = [percents, fractions, factors, lists, shapes, clockSums, daysBetween, formulas];
