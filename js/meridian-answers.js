@@ -145,7 +145,7 @@ function cantDo(said, now, state) {
     return show(`I can’t tell when that happens, so give me a time, like “Remind me at 5pm${what ? ` to ${what}` : ''}”.`, [{ label: 'Pick a time', fill: `Remind me at 5pm${what ? ` to ${what}` : ' to '}` }]);
   }
   if (/^(?:please\s+)?(?:i weigh|my weight is|(?:log|track|record|add) my (?:body ?)?weight)\b/i.test(said)) return show('Alterity doesn’t keep body weight. It follows what you can do instead: your lifts, your runs and your habits.', [to('Open Progress', 'progress.html')]);
-  if (/^(?:please\s+)?(?:i (?:only )?slept|(?:log|track|record) my sleep)\b/i.test(said) && !state.habitDefinitions.some(habit => !habit.archived && /sleep|bed/i.test(habit.title))) return show('There’s no sleep log here, but a habit works well for it. Try “Add a habit: in bed by 10:30”.', [{ label: 'Add that habit', ask: 'Add a habit: in bed by 10:30' }]);
+  if (/^(?:please\s+)?(?:log|track|record) my sleep\b(?!.*\d)/i.test(said)) return show('Tell me the hours, like “I slept 7 and a half hours”, or log it on Progress.', [to('Open sleep', 'progress.html#sleep')]);
   // With a time these are reminders (js/commands.js); without one, there's nothing here that can do it.
   const contact = /^(?:please\s+)?(?:text|call|message|email|facetime|dm|snap)\s+(?!me\b|of\b|it\b|about\b|for\b|to\b|is\b|was\b|and\b|or\b|out\b)((?:my\s+)?[a-z]+)\b/i.exec(said);
   if (contact && !/\?$/.test(said) && said.split(' ').length <= 12) return show('I can’t send texts or make calls, but I can remind you to.', [{ label: 'Remind me', fill: `Remind me to ${said.split(' ')[0].toLowerCase()} ${contact[1].replace(/^my\s+/i, '')} at ` }]);

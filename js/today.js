@@ -2,6 +2,8 @@
 import { getDayKey, getState, markDayComplete, subscribe, toggleDailyCheck, update } from './store.js';
 import { AREA_INFO, doneCount, isDone, autoDone, isRestDay, streakInfo, suggestion, threeStreak } from './daily-three.js';
 import { $, h, icon, toast } from './ui.js';
+import { hoursText, sleepQuestion } from './sleep.js';
+import { dayPercent } from './day-percent.js';
 
 const CIRCUMFERENCE = 2 * Math.PI * 15.9;
 
@@ -68,6 +70,15 @@ export function mountToday() {
     arc.style.strokeDasharray = `${CIRCUMFERENCE * count / 3} ${CIRCUMFERENCE}`;
     arc.style.opacity = count ? '1' : '0';
     card.classList.toggle('is-complete', count === 3);
+    const day100 = dayPercent(state);
+    const meter = $('[data-day-percent]', card);
+    if (meter) {
+      meter.hidden = !day100.habits;
+      meter.setAttribute('aria-valuenow', String(day100.percent));
+      meter.setAttribute('aria-valuetext', `${day100.percent}% of today done: ${day100.three} of 3, and ${day100.habitsDone} of ${day100.habits} habits`);
+      $('[data-day-percent-bar]', meter).style.width = `${day100.percent}%`;
+      $('[data-day-percent-text]', meter).textContent = `${day100.percent}% of today · ${day100.habitsDone} of ${day100.habits} ${day100.habits === 1 ? 'habit' : 'habits'}`;
+    }
     $('[data-today-foot]', card).textContent = count === 3
       ? `Day complete. ${streak > 1 ? `${streak} full days in a row.` : state.appPrefs.grace ? 'See you tomorrow.' : 'Day 1 of a new run. See you tomorrow.'}`
       : `${3 - count} to go.${streak ? ` Full-day streak: ${streak}.` : ' Small counts: any one action checks it off.'}${grace}`;
@@ -93,8 +104,10 @@ function renderMoment(card) {
   const when = partOfDay();
   const plan = state.tomorrowPlan;
   if (when === 'morning') {
-    box.hidden = !(plan.date === today && plan.text);
-    box.replaceChildren(h('p', { class: 'eyebrow' }, 'This morning'), h('p', {}, h('strong', {}, 'Your plan from last night: '), plan.text || ''));
+    const planned = plan.date === today && plan.text;
+    const ask = sleepQuestion(hours => { toast(`${hoursText(Number(hours))} of sleep saved. See the week on Progress.`); renderMoment(card); });
+    box.hidden = !planned && !ask;
+    box.replaceChildren(h('p', { class: 'eyebrow' }, 'This morning'), planned ? h('p', {}, h('strong', {}, 'Your plan from last night: '), plan.text) : null, ask);
     return;
   }
   if (when !== 'evening') { box.hidden = true; box.replaceChildren(); return; }

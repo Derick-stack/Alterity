@@ -11,6 +11,20 @@ import { SAID, restoreTitle, toEnglish, translate } from './languages.js';
 import { weatherAsk, weatherReply } from './weather.js';
 import { canSpeak, stopSpeaking, toggleSpeak } from './speak.js';
 import { firstWord, markSaid } from './meridian-first.js';
+import { saveThoughts, sortThoughts } from './brain-dump.js';
+
+/** Several lines at once ("dentist tue 4pm / gym every mon 7pm / buy flowers"): one card that adds them all. */
+function severalThoughts(text) {
+  const lines = String(text).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (lines.length < 2 || lines.length > 15 || lines.some(line => line.length > 100 || /[?:]$/.test(line))) return null;
+  const items = sortThoughts(lines.join('\n'));
+  if (items.length < 2 || !items.some(item => item.kind !== 'todo')) return null;
+  return {
+    kind: 'thoughts', confirm: `Add all ${items.length}`, href: 'calendar.html',
+    summary: `Here’s where each one goes:\n${items.map(item => `${item.icon} ${item.summary}`).join('\n')}`,
+    apply() { const undo = saveThoughts(items); return { text: `Added ${items.length}. Your head is clear.`, undo }; }
+  };
+}
 import { allChatKeys, deleteOpenChat, listChats, newChat, switchChat } from './chats.js';
 import { fixTypos, understand } from './meridian-answers.js';
 import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
@@ -771,7 +785,7 @@ export function mountNadir(root) {
       setBusy(false);
       return;
     }
-    const command = yours(!tutorChatOn() ? parseCommand(reading) || understand(reading, new Date(), { ai })
+    const command = (!tutorChatOn() && severalThoughts(text)) || yours(!tutorChatOn() ? parseCommand(reading) || understand(reading, new Date(), { ai })
       : /^(?:please\s+|can you\s+)?(?:remind|schedule|move|reschedule|push|delete|cancel|add\s.*\b(?:calendar|reminder)\b)/i.test(reading.trim()) ? parseCommand(reading) : null);
     if (command) {
       if (command.kind === 'show') add('assistant', lang ? `${SAID[lang].note} ${command.text}` : command.text, command.links || []);
@@ -998,7 +1012,7 @@ export function mountNadir(root) {
       const shared = [['goals', 'goals'], ['progress', 'today’s progress'], ['study', 'test dates and study counts'], ['workouts', 'workouts'], ['calendar', 'calendar']].filter(([id]) => access[id] !== false).map(([, label]) => label);
       note.replaceChildren('AI replies on. ', h('details', { class: 'ai-sees' }, h('summary', {}, 'What the AI sees'),
         h('p', {}, `Your messages here, recent chat, and ${shared.length ? shared.join(', ') : 'nothing else'}. Sent to the AI service (Groq, or Claude as a backup) only to write each reply.`),
-        h('p', {}, 'Never sent: your journal, prayers, gratitude, the words of your study notes, your vision board, or height and weight.'),
+        h('p', {}, 'Never sent: your journal, prayers, gratitude, the words of your study notes, your vision board, your sleep, your life wheel, or height and weight.'),
         h('a', { href: 'settings.html#chat' }, 'Change what Meridian can see')));
     }
     else if (supabaseConfigured) note.replaceChildren('Guest mode: basic built-in replies. ', h('a', { href: 'login.html' }, 'Sign in free for full AI answers'), '. Typed requests like “add a goal” work either way.');

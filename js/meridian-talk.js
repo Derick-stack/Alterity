@@ -6,6 +6,7 @@ import { AREA_INFO, isDone } from './daily-three.js';
 import { isScheduled } from './habit-utils.js';
 import { getDayKey } from './store.js';
 import { streakInfo } from './streak.js';
+import { hoursText, logSleep, readHours, sleepWeek } from './sleep.js';
 
 const show = (text, links = []) => ({ kind: 'show', text, links });
 const to = (label, href) => ({ label, href });
@@ -80,4 +81,31 @@ function otherCalendar(said) {
 }
 
 /** In this order, at the front of js/meridian-answers.js's readers. */
-export const TALK_READERS = [otherCalendar, todoList, streak, notesList, habitList, water, whatNow, thanks];
+// "I slept 7 hours", "got 6 and a half hours of sleep last night", "slept 8h 30m": saved for this morning.
+// "How did I sleep this week": the week's nights and average.
+function sleep(said, now, state) {
+  if (/^(?:how (?:did|have) i (?:been )?sle(?:pt|ep)|how much (?:did i sleep|sleep (?:did i get|have i (?:had|gotten|got)))|(?:what(?:'s| is|s)|show(?: me)?)\s+my\s+sleep)(?:\s+(?:this|last|the past)\s+(?:week|7 days|few nights))?(?:\s+(?:lately|recently))?\??$/i.test(said)) {
+    const { nights, average, count } = sleepWeek(state, now);
+    if (!count) return show('No sleep logged this week yet. Say “I slept 7 hours” in the morning.', [to('Open sleep', 'progress.html#sleep')]);
+    const lines = nights.filter(night => night.hours).map(night => `• ${new Date(`${night.day}T12:00`).toLocaleDateString([], { weekday: 'long' })}: ${hoursText(night.hours)}`);
+    return show(`Average ${hoursText(average)} over ${count} ${count === 1 ? 'night' : 'nights'}:\n${lines.join('\n')}`, [to('Open sleep', 'progress.html#sleep')]);
+  }
+  const match = /^(?:i\s+)?(?:slept|got|had)\s+(?:about\s+|around\s+|like\s+|only\s+|maybe\s+)?(.+?)(?:\s+(?:of\s+)?sleep)?(?:\s+(?:last night|tonight|today))?[.!]?$/i.exec(said);
+  if (!match || (!/\bslept\b/i.test(said) && !/\bsleep\b/i.test(said))) return null;
+  const hours = readHours(match[1].replace(/\s+(?:of\s+)?sleep$/i, ''));
+  if (!(hours > 0 && hours <= 24)) return null;
+  const day = getDayKey(now);
+  const value = Math.round(hours * 4) / 4;
+  return {
+    kind: 'sleep', summary: `Log ${hoursText(value)} of sleep for last night.`, confirm: 'Log it', href: 'progress.html#sleep',
+    apply() { const undo = logSleep(value, day); return { text: `${hoursText(value)} of sleep saved.${value < 7 ? ' A bit short. An earlier night tonight would help.' : ''}`, undo }; }
+  };
+}
+
+// "show me my day", "my day at a glance", "what does my day look like": the one-page view.
+function glance(said) {
+  if (!/^(?:show(?: me)?|open|see|give me)\s+(?:my\s+)?(?:whole\s+|full\s+)?day(?:\s+at a glance)?\??$|^(?:my\s+)?day at a glance\??$|^what does (?:my|today'?s?) day look like\??$|^(?:show(?: me)?|open)\s+(?:everything|it all) (?:for|on) one (?:page|screen)\??$/i.test(said)) return null;
+  return show('Here’s everything for today on one screen.', [to('Open your day at a glance', 'index.html#glance')]);
+}
+
+export const TALK_READERS = [glance, otherCalendar, todoList, streak, notesList, habitList, water, sleep, whatNow, thanks];

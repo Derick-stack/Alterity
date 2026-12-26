@@ -8,6 +8,7 @@ import { mountNadir, STARTERS } from '../nadir.js';
 import { announceWorkout } from '../workout-habit.js';
 import { celebrate } from '../milestones.js';
 import { mountToday } from '../today.js';
+import { mountClearHead } from '../clear-head.js';
 import { mountPartners } from '../partners.js';
 import { mountWeeklyNote } from '../weekly-note.js';
 import { mountGroups } from '../groups.js';
@@ -85,6 +86,11 @@ export function initHome() {
   const off = page => getState().hiddenSections.includes(page);
   plusMenu([['💬 Ask Meridian', '#nadir'], ['✓ Check in a habit', 'habits.html'], ['📓 Write in your journal', 'journal.html'], ['✎ New note', 'focus.html#notes'], ...(off('calendar') ? [] : [['📅 Add an event', 'calendar.html#quick-add']]), ...(off('workouts') ? [] : [['🏋 Log a workout', 'workouts.html#plan']])]);
   mountToday();
+  mountClearHead();
+  const glance = () => import('../glance.js').then(module => module.openGlance());
+  document.querySelector('[data-glance]')?.addEventListener('click', glance);
+  if (location.hash === '#glance') glance();
+  window.addEventListener('hashchange', () => { if (location.hash === '#glance') { glance(); history.replaceState(null, '', location.pathname + location.search); } });
   // "Ask Meridian" (the + menu, the menu drawer, or a #nadir link) opens the fold and puts the cursor in the chat.
   const openChat = () => {
     if (location.hash !== '#nadir') return;

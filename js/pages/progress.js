@@ -6,9 +6,11 @@ import { mountLevels } from '../levels.js';
 import { activeDayCount, doneCount, threeStreak } from '../streak.js';
 import { $, emptyState, h, saved, toast } from '../ui.js';
 import { MONTHS, reviewYears, yearReview } from '../year-review.js';
+import { renderSleepCard } from '../sleep.js';
 
 export function initProgress() {
   mountYearReview();
+  if ($('#sleep')) renderSleepCard($('#sleep'));
   mountLevels($('#levels'));
   renderDays();
   subscribe(renderDays);

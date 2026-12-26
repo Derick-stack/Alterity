@@ -5,6 +5,7 @@ import { clearDraft, draftOf, saveDraft } from '../drafts.js';
 import { shareWorkoutCard } from '../workout-card.js';
 import { formatSet } from '../fitness.js';
 import { $, $$, emptyState, h, saved, toast } from '../ui.js';
+import { renderOneLine } from '../one-line.js';
 
 const KINDS = {
   reflection: { label: 'Reflection', list: 'journal', prompts: ['What happened today, and how did it feel?', 'What moved you closer to your goals today?', 'What challenged you today, and how did you respond?', 'What do you want to do differently tomorrow?'] },
@@ -12,7 +13,7 @@ const KINDS = {
   prayer: { label: 'Prayer', list: 'prayerEntries', prompts: ['What do you want to say to God today?', 'Who are you praying for?', 'What do you need help with?'] },
   workout: { label: 'Workout', list: 'workoutPosts', prompts: ['How did training feel today?', 'What got easier? What was hard?'] }
 };
-const NAMES = { devotional: 'Devotional', evening: 'Evening' };
+const NAMES = { devotional: 'Devotional', evening: 'Evening', line: 'One line' };
 const DRAFT = 'journal';
 const PAGE = 40;
 // Browser storage holds about 5 MB for the whole app, so photos share a fixed budget.
@@ -27,6 +28,7 @@ export function journalEntries(state = getState()) {
 }
 
 export function initJournal() {
+  if ($('#one-line')) renderOneLine($('#one-line'));
   let photo = '';
   let prompt = 0;
   let shown = PAGE;
