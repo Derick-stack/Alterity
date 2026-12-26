@@ -23,10 +23,10 @@ import { dueCount } from './study.js';
 import { TODAY_ONLY, clearDraft, keepDraft } from './drafts.js';
 
 /** Several lines at once ("dentist tue 4pm / gym every mon 7pm / buy flowers"): one card that adds them all. */
-function severalThoughts(text) {
+function severalThoughts(text, now = new Date()) {
   const lines = String(text).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   if (lines.length < 2 || lines.length > 15 || lines.some(line => line.length > 100 || /[?:]$/.test(line))) return null;
-  const items = sortThoughts(lines.join('\n'));
+  const items = sortThoughts(lines.join('\n'), now);
   if (items.length < 2 || !items.some(item => item.kind !== 'todo')) return null;
   return {
     kind: 'thoughts', confirm: `Add all ${items.length}`, href: 'calendar.html',
@@ -677,11 +677,13 @@ export function mountNadir(root) {
   let busy = false;
 
   /* ---------- Cards: what Meridian understood, to check first. Nothing changes until you say so. ---------- */
+  /** What a card will do. Several things are a list under a short line, in plain letters. */
+  const summaryOf = ({ summary }) => h('p', summary.includes('\n') ? { class: 'is-list' } : {}, summary);
   const place = id => log.querySelector(`[data-pid="${CSS.escape(id)}"]`);
   let tapped = { at: 0, x: 0, y: 0 }; // where a card's own button was pressed
   const cardFor = (item, pending) => {
     const { proposal } = item;
-    const card = h('div', { class: 'nadir-proposal', role: 'group', 'aria-label': 'Check this first', 'data-proposal': 'pending', 'data-pid': proposal.id, ...(pending.revived ? { 'data-revived': '' } : {}) }, h('p', {}, proposal.summary));
+    const card = h('div', { class: 'nadir-proposal', role: 'group', 'aria-label': 'Check this first', 'data-proposal': 'pending', 'data-pid': proposal.id, ...(pending.revived ? { 'data-revived': '' } : {}) }, summaryOf(proposal));
     // A study plan is a small editable list: untick a session or change its title, day or time first.
     const rows = pending.sessions?.map(session => {
       const keep = h('input', { type: 'checkbox', checked: '', 'aria-label': `Keep ${session.title}` });
@@ -738,7 +740,7 @@ export function mountNadir(root) {
   const leftOver = item => {
     const { proposal } = item; const { event } = proposal;
     const gone = event && !stillAhead(event, new Date());
-    const card = h('div', { class: 'nadir-proposal', 'data-proposal': 'expired', 'data-pid': proposal.id }, h('p', {}, proposal.summary), h('p', { class: 'field-note' }, gone ? 'That day has passed, so nothing was changed.' : 'This card is from before, so nothing was changed.'));
+    const card = h('div', { class: 'nadir-proposal', 'data-proposal': 'expired', 'data-pid': proposal.id }, summaryOf(proposal), h('p', { class: 'field-note' }, gone ? 'That day has passed, so nothing was changed.' : 'This card is from before, so nothing was changed.'));
     if (!gone && item === history.findLast(entry => entry.proposal) && (item.ai ? askedFor(item) : remake(item))) {
       const again = h('button', { type: 'button', class: 'nadir-action ghost', 'data-again': '' }, 'Ask again');
       again.addEventListener('click', () => { if (!busy) askAgain(item); });
@@ -785,7 +787,7 @@ export function mountNadir(root) {
     const read = () => {
       if (event && !was) return stillAhead(event, new Date()) ? withEarly(eventProposal(event.parsed, event.options), event.options?.early, now) : null;
       const { text, lang } = translate(askedFor(item)); const said = lang ? text : askedFor(item);
-      return was ? followUp(said, { ...was, age: 0 }, now) : parseCommand(said, now) || understand(said, now);
+      return was ? followUp(said, { ...was, age: 0 }, now) : severalThoughts(askedFor(item), now) || parseCommand(said, now) || understand(said, now);
     };
     try { const command = read(); return command?.apply ? command : null; } catch { return null; }
   };

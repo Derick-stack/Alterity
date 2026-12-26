@@ -118,6 +118,17 @@ const errors = [];
     await habit.tap('again'); ok(await habit.waiting() === 1 && /Read 10 pages/i.test(await habit.words()), '“Ask again” makes a new card', await habit.words()); await habit.ctx.close();
   }
 
+  // Several things at once, one per line: the same words, the same card again.
+  {
+    const chat = await open(); const lines = 'dentist friday at 4\ngym every monday at 7pm\nbuy flowers';
+    await chat.page.fill('#chatInput', lines); await chat.page.press('#chatInput', 'Enter'); await chat.page.locator('#nadir [data-confirm]').waitFor(); let said = await chat.words();
+    ok(/Dentist/.test(said) && /flowers/i.test(said) && /tap “Add all 3”/.test(said), 'three lines make one card', said);
+    await chat.visit(); ok(await chat.waiting() === 1 && /Add all 3/.test(await chat.words()), 'which still works when you come back', await chat.words());
+    said = await chat.ask('looks good'); ok((await chat.events()).split(' | ').length === 2, '“looks good” adds them', await chat.events());
+    await chat.ask('undo'); ok(await chat.events() === '', '“undo” takes all of them back'); said = await chat.ask('put it back'); ok(/Add all 3/.test(said) && await chat.waiting() === 1, 'and “put it back” shows the same card', said);
+    await chat.ctx.close();
+  }
+
   // Undo after leaving the page, a card that deletes, and other languages.
   {
     const chat = await open(); await chat.ask('dentist friday at 4'); await chat.ask('yes'); await chat.visit();

@@ -2180,6 +2180,7 @@ html.touring .dock,html.touring .plus-menu{visibility:hidden}
 .nadir-actions+.nadir-text{display:block;margin-top:.6rem}
 .nadir-proposal>p{white-space:pre-line}
 .nadir-proposal>p:first-child{color:var(--text);font-weight:600}
+.nadir-proposal>p.is-list{font-weight:400}.nadir-proposal>p.is-list::first-line{font-weight:600}
 .nadir-proposal p{margin:0 0 .5rem}
 .nadir-action{corner-shape:squircle}
 .nadir-action.primary{border-color:transparent;background:linear-gradient(135deg,var(--gold),var(--gold2));color:var(--ink)}
