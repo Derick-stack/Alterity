@@ -47,7 +47,17 @@ function dailyThree(said, now, state) {
     const others = DAILY_AREAS.filter(item => !picks.includes(item));
     return show(`Your Daily Three always has three. What should take ${label(area)}’s place?`, others.map(item => ({ label: label(item), ask: `Swap ${label(area)} for ${label(item)} in my Daily Three` })));
   }
-  if (/^(?:what(?:'s| is| are)|show(?: me)?)\s+my\s+daily (?:three|3)\??$/i.test(said)) return show(`Your Daily Three: ${listOf(picks.map(label))}. To change it, say “swap ${label(picks[0])} for ${label(DAILY_AREAS.find(area => !picks.includes(area)))}”.`, [{ label: 'Open Today', href: 'index.html' }]);
+  const options = `Your Daily Three can be any three of ${listOf(DAILY_AREAS.map(label))}. Now it’s ${listOf(picks.map(label))}.`;
+  // "Add study to my daily three", "put reading in my daily three"
+  const add = /^(?:please\s+|can (?:you|i)\s+)?(?:add|put|include)\s+(.+?)\s+(?:to|in|into|on)\s+(?:my\s+)?(?:daily (?:three|3)|three)[.?!]*$/i.exec(said);
+  if (add) {
+    const [into] = areaIn(add[1]);
+    if (!into) return show(`${options} A smaller thing like “${add[1]}” works well as a habit: say “add ${add[1]} to my habits”.`, [{ label: 'Open Today', href: 'index.html' }]);
+    if (picks.includes(into)) return show(`${label(into)} is already in your Daily Three.`, []);
+    return show(`There are always three. What should ${label(into)} replace?`, picks.map(item => ({ label: label(item), ask: `Swap ${label(item)} for ${label(into)} in my Daily Three` })));
+  }
+  if (/^(?:please\s+)?(?:(?:can|could) i\s+|how (?:do|can) i\s+|i (?:want|wanna) (?:to )?)?(?:change|edit|update|pick|choose|customi[sz]e)\s+(?:my\s+)?(?:daily (?:three|3)|three)[.?!]*$/i.test(said)) return show(`${options} Say it like “swap ${label(picks[0])} for ${label(DAILY_AREAS.find(area => !picks.includes(area)))}”, or pick them in Settings.`, [{ label: 'Change your Daily Three', href: 'settings.html#track-options' }]);
+  if (/^(?:what(?:'s| is| are|s)|show(?: me)?)\s+my\s+daily (?:three|3)\??$/i.test(said)) return show(`Your Daily Three: ${listOf(picks.map(label))}. To change it, say “swap ${label(picks[0])} for ${label(DAILY_AREAS.find(area => !picks.includes(area)))}”.`, [{ label: 'Open Today', href: 'index.html' }]);
   return null;
 }
 

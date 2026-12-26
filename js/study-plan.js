@@ -192,6 +192,8 @@ function to24(hour, minute, meridiem, fallbackPm) {
 const LENGTH = `(?:((?:a\\s+)?half(?:\\s+an?)?\\s+hour)|(an?\\s+hour\\s+and\\s+a\\s+half)|(\\d{1,2}\\.\\d|${howMany})\\s*(min(?:ute)?s?|hours?|hrs?|h)(\\s+and\\s+a\\s+half)?)\\b`;
 const lengthOf = ([, half, more, many, , unit, extra]) => (half ? 30 : more ? 90 : Math.round((Number(many) || amount(many)) * (/^h/i.test(unit) ? 60 : 1)) + (extra ? 30 : 0));
 
+/** The first length in a sentence ("find me 1.5 hours to study"), in minutes, or 0. */
+export const lengthIn = text => { const match = new RegExp(`\\b${LENGTH}`, 'i').exec(String(text || '')); return match ? lengthOf(match) : 0; };
 /** "An hour and a half", "2 hours long", "for 45 min": the minutes, when that's all it says; otherwise 0. */
 export function readLength(text) {
   const match = new RegExp(`^(?:(?:for|about|around|like)\\s+)?${LENGTH}(?:\\s+long)?$`, 'i').exec(String(text || '').trim());
@@ -446,6 +448,15 @@ export function readWhen(text, now = new Date()) {
   }
   if (lasts && date) until = dateKey(addDays(later(date, amount(lasts[1]), lasts[2]), -1));
   rest = rest.replace(/\u0001/g, ':').replace(/\u0002/g, '').replace(/\s+(?=[,;])/g, '').replace(/([,;])(?:\s*[,;])+/g, '$1').replace(/^[\s,;]+|[\s,;]+$/g, ' ');
+  // "Nap 30 min at 3", "study Spanish an hour tonight": the length without "for", when it's the last thing left. One that
+  // comes first or has more words after it is part of the name ("2 hour delay", "24 hour fitness").
+  const tail = time && !endTime ? new RegExp(`(\\S)\\s+(?:about\\s+)?${LENGTH}\\s*$`, 'i').exec(rest) : null;
+  if (tail && lengthOf(tail.slice(1)) <= 600) {
+    const end = toMinutes(time) + lengthOf(tail.slice(1));
+    endTime = `${pad(Math.floor(end / 60) % 24)}:${pad(end % 60)}`;
+    lasting = tail[0].slice(1).trim();
+    rest = rest.slice(0, tail.index + 1);
+  }
   return { date, time, endTime, repeat, days, until, interval, rest, ...(lasting ? { lasting } : {}), ...(once ? { once } : {}), ...(nth ? { nth } : {}), ...(vague ? { vague } : {}) };
 }
 

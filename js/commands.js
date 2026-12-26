@@ -7,6 +7,7 @@ import { WEIGHTS, parseQuickAdd, readLength, readWhen } from './study-plan.js';
 import { addDays, dateKey, dayCodes, fromKey, occursOn, startOfWeek } from './calendar-utils.js';
 import { saveQuickEvent } from './quick-event.js';
 import { isCrisis } from './crisis.js';
+import { safetyReply } from './safety.js';
 import { ensureEventPush } from './push.js';
 
 // The confirm tap is a user gesture, so this is a fair moment to ask for notifications.
@@ -423,7 +424,7 @@ export function parseCommand(input, now = new Date()) {
   const text = ring ? asked.replace(REMIND_TOO, '') : asked;
   const lower = text.toLowerCase();
   // Never turn a cry for help into a goal or an event (the chat answers these first anyway).
-  if (isCrisis(text) || mayNeedHelp(text)) return null;
+  if (isCrisis(text) || mayNeedHelp(text) || safetyReply(text)) return null;
 
   // Show unfinished goals / projects.
   if (/^(show|list|what are|which are|see)\b.*\b(goals?|projects?)\b/.test(lower) && /(haven'?t|not|un)\s*(yet\s*)?(finish|done|complete)|open|left|unfinished|incomplete|in progress|remaining|all/.test(lower)) {
@@ -522,7 +523,9 @@ export function parseCommand(input, now = new Date()) {
   // Add a habit.
   const habit = /^(?:please\s+)?(?:add|create|start|new)\s+(?:a\s+)?(?:daily\s+)?habit\s*(?:of|to|called|:|-|–)?\s+(.+)$/i.exec(text)
     || /^(?:please\s+)?(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:my\s+)?(?:daily\s+)?habits?(?:\s+list)?$/i.exec(text)
-    || /^(?:please\s+)?make\s+(.+?)\s+(?:an?|my)\s+(?:new\s+|daily\s+|everyday\s+)?habit$/i.exec(text);
+    || /^(?:please\s+)?(?:i\s+(?:want|wanna|need)\s+(?:to\s+)?)?make\s+(.+?)\s+(?:an?|my)\s+(?:new\s+|daily\s+|everyday\s+)?habit$/i.exec(text)
+    || /^(?:please\s+)?(?:add|track|start|save|put|set)\s+(.+?)\s+as\s+(?:an?\s+|my\s+)?(?:new\s+|daily\s+)?habits?$/i.exec(text)
+    || /^(?:please\s+)?(?:i\s+(?:want|wanna|need)\s+(?:to\s+)?)?(?:start|begin|build|create|form|add|make)\s+(?:a\s+|the\s+|another\s+)?(?:new\s+|daily\s+|good\s+)?habit\s+(?:of|to)\s+(.+)$/i.exec(text);
   if (habit) {
     const when = readWhen(habit[1], now);
     const picked = when.repeat === 'weekly' && when.days.length > 0;

@@ -3,7 +3,9 @@
 import { dateKey, occursOn } from './calendar-utils.js';
 
 const SEEN_KEY = 'alterity-meridian-first';
-const TEST = /\b(?:tests?|quiz(?:zes)?|exams?|finals?|midterms?|sat|act|ap exam)\b/i;
+const TEST = { test: title => (/\b(?:tests?|quiz(?:zes)?|exams?|finals?|midterms?)\b/i.test(title) || /\b(?:P?SAT|ACT)\b/.test(title) || /^(?:p?sat|act)(?: prep)?$/i.test(title)) && !ELSE.test(title) };
+// A blood test, the volleyball finals, a final rehearsal and "Act 2" aren't for studying.
+const ELSE = /\b(?:blood|covid|drug|driving|driver'?s|eye|dental|physical|hearing|allergy|pregnancy|strep|flu|screen|sound|mic|smoke|fire|speed|taste|fitness|beep|pacer|road|smog|vision|skin|stress|urine|lab work)\s+(?:tests?|exams?)\b|\btest\s+(?:drive|run|kitchen|flight|ride|call)\b|\b(?:volleyball|basketball|soccer|football|baseball|softball|tennis|track|swim\w*|wrestling|cheer\w*|hockey|lacrosse|golf|dance|state|district|regionals?|conference|league|tournament|game|match|practice|rehearsal|performance|concert|show|party|brunch|trivia)\b|\bquiz night\b|\bact\s+(?:\d|one|two|three)\b/i;
 const STUDY = /\b(?:study|studying|review|homework|practice test|flashcards?)\b/i;
 const daysBetween = (from, to) => Math.round((new Date(`${to}T12:00`) - new Date(`${from}T12:00`)) / 864e5);
 const nameOf = name => name.replace(/\s+(?:tests?|quiz(?:zes)?|exams?|finals?|midterms?)$/i, '').trim();

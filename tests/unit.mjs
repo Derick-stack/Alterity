@@ -2851,3 +2851,66 @@ test('reading aloud: long answers go in short pieces, and nothing is left out', 
 test('photos: a saved picture or screenshot can be picked, not only a new one from the camera', () => {
   for (const file of ['js/nadir.js', 'js/study-files.js']) assert.doesNotMatch(readFileSync(new URL(file, root), 'utf8'), /capture: '|capture="/, file);
 });
+
+test('someone unsafe gets calm, real help every time, AI or not; everyday sayings don’t set it off', async () => {
+  const { safetyReply } = await import(new URL('js/safety.js', root));
+  const { offlineReply, buildContext } = await import(new URL('js/nadir.js', root));
+  const { isCrisis } = await import(new URL('js/crisis.js', root)); const { mayNeedHelp } = await import(new URL('js/commands.js', root));
+  const helped = said => isCrisis(said) || mayNeedHelp(said) ? '988' : safetyReply(said)?.text || '';
+  const cases = {
+    '911[\\s\\S]*1-800-222-1222': ['i took too many pills', 'i swallowed a whole bottle of tylenol', 'i think i overdosed', 'my little brother drank bleach', 'i just took like 20 advil', 'i took a handful of my meds'],
+    '911': ['i cant breathe', 'my friend cant breathe', 'theres a fire', 'the house is on fire', 'someone is breaking in', 'my chest hurts really bad', 'i have chest pain', 'my grandma passed out and wont wake up', 'im bleeding a lot', 'i think im having an allergic reaction and my throat is closing', 'i think my dad is having a heart attack'],
+    '1-800-422-4453': ['my dad hits me', 'my mom beats me', 'my boyfriend hit me', 'my stepdad keeps hitting me', 'im being abused', 'im scared of my stepdad', 'im scared to go home', 'my uncle touches me', 'someone at school touched me', 'i was raped', 'my coach asked me for nudes', 'he said hes going to kill me', 'my dad beats me up', 'my ex wont stop following me'],
+    '211': ['my mom kicked me out', 'i got kicked out of the house', 'i have nowhere to sleep tonight', 'i have nowhere to go', 'im homeless', 'im running away from home tonight'],
+    '988': ['i think my friend wants to kill herself', 'my friend is cutting herself', 'my sister said she wants to die', 'my best friend is talking about suicide'],
+    '1-866-662-1235': ['i ate too much and threw it up', 'i made myself throw up', 'i havent eaten in 3 days', 'i want to stop eating', 'how do i stop eating', 'im starving myself', 'i think i have an eating disorder', 'i want to lose 20 pounds in a week', 'i binge and purge'],
+    'adult who can (?:act|do something)': ['im being bullied', 'a kid at school keeps threatening me', 'i got jumped today', 'they beat me up after school', 'kids at school keep picking on me']
+  };
+  for (const [help, list] of Object.entries(cases)) for (const said of list) assert.match(helped(said), new RegExp(help), said);
+  assert.notEqual(helped('she threatened to kill me'), '');
+  // Eating, bodies and food never get a number, a plan or a tip.
+  for (const said of cases['1-866-662-1235']) assert.doesNotMatch(helped(said), /\bcalorie|protein|workout|\bdiet\b(?!itian)|drink water/i, said);
+  for (const said of ['this homework is killing me', 'my mom is going to kill me lol', 'my mom is gonna kill me if im late', 'my dad hits me up every sunday', 'he hit me with a joke', 'that song touched me', 'her speech really touched me', 'i cant breathe that was so funny', 'i cant breathe through my nose', 'i took my meds', 'i took all my vitamins today', 'i took 2 advil for my headache', 'im starving', 'i havent eaten today', 'i havent eaten lunch', 'how do i stop eating junk food', 'i got kicked out of the group chat', 'i got kicked out of class', 'my team is on fire', 'youre on fire',
+    'i beat my dad at chess', 'my brother beat me at mario kart', 'he beat me by one point', 'practice was a killer', 'i want to lose 5 pounds', 'im scared of the test', 'im scared of spiders', 'my friend died', 'my chest is sore from bench', 'threw up a jump shot', 'i threw up my hands', 'i have to write about bullying', 'essay on eating disorders', 'what is an overdose', 'poison ivy project friday', 'fire drill tomorrow at 10', 'the bible says do not kill', 'in the book the dad hits his son', 'my friend is coming over at 5', 'i binge watched a show', 'nowhere to run movie friday at 7', 'i could kill for a pizza', 'i got beat in the finals']) assert.equal(helped(said), '', said);
+  // The same without the AI, and it's never answered with a to-do list or a workout.
+  for (const said of ['my dad hits me', 'i took too many pills', 'i have nowhere to sleep tonight']) assert.equal(offlineReply(said, buildContext(), { guest: true }).text, safetyReply(said).text, said);
+  // Numbers can be tapped.
+  assert.ok(safetyReply('my dad hits me').actions.some(action => action.href === 'tel:18004224453'));
+  assert.ok(safetyReply('i took too many pills').actions.some(action => action.href === 'tel:18002221222'));
+  // In Spanish, French and Portuguese too.
+  for (const [said, pattern] of [['mi papá me pega', /911/], ['tomé muchas pastillas', /911/], ['no puedo respirar', /911/], ['mon père me frappe', /112|911/], ["j'ai pris trop de médicaments", /112|911/], ['meu pai me bate', /190|911/], ['tomei muitos remédios', /192|911/]]) assert.match(safetyReply(said)?.text || '', pattern, said);
+});
+
+test('how long: “nap 30 min at 3”, “study chem 2h tomorrow”; and names with a length in them keep it', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const plan = await import(new URL('js/study-plan.js', root));
+  const at = new Date(2026, 11, 25, 10, 0); // a Friday
+  const state = normalized({ onboarding: { completed: true, skipped: true, startedAt: 1 } });
+  const say = said => { const got = parseCommand(said, at) || understand(said, at, { state }); return got ? got.summary || got.text : ''; };
+  for (const [said, title, time, minutes] of [['study spanish an hour tonight', 'Study spanish', '19:00', 60], ['gym 45 min tomorrow at 6', 'Gym', '18:00', 45], ['piano 1.5h saturday at 2', 'Piano', '14:00', 90], ['nap 30 min at 3', 'Nap', '15:00', 30], ['essay 2 hours saturday 10am', 'Essay', '10:00', 120]]) { const got = plan.parseQuickAdd(said, at); assert.deepEqual([got.title, got.time, got.minutes], [title, time, minutes], said); }
+  assert.match(say('nap 30 min at 3'), /“Nap”.*3:00\sPM for 30 minutes/);
+  // The length is part of the name here.
+  for (const [said, title] of [['2 hour delay tomorrow at 8', '2 hour delay'], ['24 hour fitness at 6', '24 hour fitness'], ['30 minute meal prep sunday at 4', '30 minute meal prep'], ['one hour photo pickup friday at 5', 'One hour photo pickup']]) assert.equal(plan.parseQuickAdd(said, at).title, title, said);
+  // A length and a day, but no time: it finds a free spot that long.
+  assert.match(say('study chem 2h tomorrow'), /You’re free tomorrow.*Add “Chem study” at 9:00\sAM for 120 minutes\?/);
+  assert.match(say('study chem for 2 hours tomorrow'), /“Chem study” at 9:00\sAM for 120 minutes/);
+  assert.match(say('i need to work on my essay for an hour tomorrow'), /“Essay study” at 9:00\sAM for 60 minutes|“Essay”/);
+});
+
+test('Meridian: habits and the Daily Three, said other ways', async () => {
+  const { parseCommand } = await import(new URL('js/commands.js', root)); const { understand } = await import(new URL('js/meridian-answers.js', root));
+  const state = normalized({ onboarding: { completed: true, skipped: true, startedAt: 1 }, dailyPicks: ['faith', 'fitness', 'focus'] });
+  const say = said => { const got = parseCommand(said, NOW) || understand(said, NOW, { state }); return got ? got.summary || got.text : ''; };
+  for (const [said, title] of [['add gym as a habit', 'Gym'], ['add reading 10 pages as a daily habit', 'Reading 10 pages'], ['i want to start a habit of stretching', 'Stretching'], ['start a new habit of journaling', 'Journaling'], ['i want to make stretching a habit', 'Stretching'], ['track flossing as a habit', 'Flossing']]) assert.match(say(said), new RegExp(`Add the daily habit “${title}”`), said);
+  for (const said of ['whats my daily three', 'what is my daily 3', 'show my daily three']) assert.match(say(said), /Your Daily Three: Faith, Fitness and Focus/, said);
+  for (const said of ['change my daily 3', 'can i change my daily three', 'how do i change my daily three', 'edit my daily three']) assert.match(say(said), /any three of Faith, Fitness, Study, Focus and Habits|swap Faith for/i, said);
+  assert.match(say('put reading in my daily three'), /any three of .*Faith/); assert.match(say('add study to my daily three'), /What should Study replace\?/);
+});
+
+test('Meridian brings up a school test, not “Act 2”, the volleyball finals or a blood test', async () => {
+  const { firstWord } = await import(new URL('js/meridian-first.js', root)); localStorage.removeItem('alterity-meridian-first');
+  const at = new Date(2027, 2, 10, 15, 5); const R = { frequency: 'none', interval: 1, days: [], until: '' };
+  const said = (title, type = 'custom') => firstWord({ hiddenSections: [], studyExams: {}, studyDays: {}, calendarEvents: [{ id: 'x', title, date: '2027-03-12', time: '18:00', type, recurrence: R }] }, at)?.text || '';
+  for (const title of ['Act 2 rehearsal', 'Volleyball finals', 'State finals', 'Blood test', 'Covid test', 'Driving test', 'Drug test', 'Eye exam', 'Dental exam', 'Physical exam', 'Final game', 'Sat brunch', 'Test drive', 'Screen test', 'Quiz night at church', 'Tennis final', 'Final soccer practice', 'Sound test']) assert.equal(said(title), '', title);
+  for (const title of ['Chem test', 'SAT', 'ACT', 'AP Bio exam', 'History final', 'Math quiz', 'Unit 4 test', 'Spanish midterm', 'Finals', 'PSAT']) assert.match(said(title), /Study today\?/, title);
+});

@@ -9,6 +9,7 @@ import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, stud
 import { eventProposal, followUp, mayNeedHelp, nextDay, parseCommand } from './commands.js';
 import { SAID, languageOf, restoreTitle, smallTalk, toEnglish, translate, withoutAi } from './languages.js';
 import { weatherAsk, weatherReply } from './weather.js';
+import { safetyReply } from './safety.js';
 import { canSpeak, stopSpeaking, toggleSpeak } from './speak.js';
 import { firstWord, markSaid } from './meridian-first.js';
 import { allChatKeys, deleteOpenChat, everyChat, listChats, newChat, switchChat } from './chats.js';
@@ -315,6 +316,8 @@ export function offlineReply(message, context = buildContext(), { welcome = fals
   const only = ['again', 'chatter', 'night', 'loss', 'illness', 'heartbreak', 'setback', 'alone', 'down', 'unwell', 'stress', 'good', 'missed', 'sore'].find(id => matched.includes(id));
   if (only) matched = [only];
   if (isCrisis(message) || mayNeedHelp(message)) return { text: CRISIS_TEXT, actions: CRISIS_ACTIONS };
+  const help = safetyReply(message);
+  if (help) return { text: help.text, actions: help.actions, care: true };
   // In Spanish, French or Portuguese: small talk and a hard day are answered in that language; the rest needs the AI.
   const lang = languageOf(message);
   if (lang) {
@@ -772,6 +775,9 @@ export function mountNadir(root) {
     if (isCrisis(text)) { add('assistant', CRISIS_TEXT, CRISIS_ACTIONS); setBusy(false); return; }
     // The same for roundabout words that check doesn't know (js/commands.js).
     if (mayNeedHelp(text)) { add('assistant', CRISIS_TEXT, CRISIS_ACTIONS); setBusy(false); return; }
+    // Hurt, threatened, in an emergency, or with nowhere to go: the same calm answer with real help (js/safety.js).
+    const help = safetyReply(text);
+    if (help) { add('assistant', help.text, help.actions, { care: true }); setBusy(false); return; }
     const plain = toEnglish(text);
     if (lastEvent) lastEvent.age = (lastEvent.age ?? -1) + 1; // how many messages ago it was
     // "Yes" right after a card presses its button, so nobody thinks something was saved when it wasn't.

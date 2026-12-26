@@ -4,6 +4,7 @@
 import { addDays, dateKey, dayText, fromKey, occursOn, routinesForDate, startOfWeek } from './calendar-utils.js';
 import { describeDistance } from './cardio.js';
 import { clock, deleteProposal, eventProposal, findEvent, howOften, manySessions, mayNeedHelp, moveProposal, nextDay, nice, parseCommand, parseDay, severalEvents } from './commands.js';
+import { safetyReply } from './safety.js';
 import { evaluate } from './calc.js';
 import { AREA_INFO, isDone } from './daily-three.js';
 import { searchMatches } from './dock.js';
@@ -234,7 +235,7 @@ function plainEvent(said, now) {
   if (!read || !/[a-z]{2}/i.test(read.title) || read.title.split(' ').length > 8) return null;
   // "Dad's birthday is June 9" → "Dad's birthday"; "Friday is my recital" → "Recital"
   const title = read.title.replace(/\s+(?:is|are|will be|starts?|happens)$/i, '').replace(/^(?:is|are|will be)\s+(?:(?:my|our|the|an?)\s+)?(.)/i, (all, letter) => letter.toUpperCase());
-  const thing = HAPPENS.test(title);
+  const thing = HAPPENS.test(title) || read.minutes > 0 || /\bnap\b/i.test(title); // a length says it's planned: "nap 30 min at 3"
   // With no day named ("gym at 6") or after "I have…", it has to be the kind of thing people schedule.
   if ((!when.date && when.repeat === 'none') || mine ? !thing || title.split(' ').length > 5 : !read.time && !thing) return null;
   // "Friday", said on a Friday, is next week's (the Calendar's box keeps today, where you can see it).
@@ -615,7 +616,7 @@ const LEAD_IN = /^(?:(?:yo|hey|hi|hello|ok|okay|so|um+|uh+|well|also|alright|bro
  */
 export function understand(input, now = new Date(), { ai = false, talking = false, state = getState() } = {}) {
   const said = String(input).trim().replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\s+/g, ' ');
-  if (said.length < 3 || said.length > 160 || mayNeedHelp(said)) return null;
+  if (said.length < 3 || said.length > 160 || mayNeedHelp(said) || safetyReply(said)) return null;
   const read = text => { for (const reader of READERS) { const answer = reader(text, now, state, { ai, talking }); if (answer) return answer; } return null; };
   const plain = said.replace(LEAD_IN, '');
   const fixed = fixTypos(plain);

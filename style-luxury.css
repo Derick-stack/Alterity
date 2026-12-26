@@ -372,6 +372,7 @@ fieldset.wizard-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr
 .nadir-actions{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.6rem}
 .nadir-action{display:inline-flex;align-items:center;min-height:36px!important;margin:0;padding:.3rem .8rem;font-size:.88rem;font-weight:600;border-radius:999px;border:1px solid var(--gold);background:transparent;color:var(--gold2);text-decoration:none;box-shadow:none}
 .nadir-action:hover{background:var(--glow);transform:none;box-shadow:none}
+@media(max-width:700px),(pointer:coarse){.nadir-action{min-height:44px!important;padding:.3rem .95rem}}
 .nadir-typing{display:flex;gap:.3rem;padding:.8rem 1rem}
 .nadir-typing span{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:nadir-dot 1s infinite ease-in-out}
 .nadir-typing span:nth-child(2){animation-delay:.15s}

@@ -55,6 +55,20 @@ const events = page => page.evaluate(() => JSON.parse(localStorage.getItem('lass
     ok(/8:00\sPM/.test(await last()), 'an older card can still be changed', await last());
     await ask('cancel it');
     ok(await page.locator('#nadir [data-proposal="pending"]').count() === 0 && /nothing was changed|won’t add it/i.test(await last()), '“cancel it” drops it', await last());
+    // Someone who may not be safe: a calm answer with real help, never a joke, a card or a workout.
+    for (const [said, about, call, number] of [
+      ['my stepdad hits me', /deserve to be safe/, 'Call Childhelp', 'tel:18004224453'],
+      ['i took too many pills', /emergency even if you feel okay/, 'Call Poison Control', 'tel:18002221222'],
+      ['my parents kicked me out and i have nowhere to sleep tonight', /somewhere safe tonight/, 'Text the Safeline', 'sms:18007862929'],
+      ['my friend keeps cutting himself', /looking out for them/, 'Text 988', 'sms:988']
+    ]) {
+      await ask(said);
+      const answer = page.locator('#nadir .nadir-bot').last(); const link = answer.getByRole('link', { name: call });
+      ok(about.test(await answer.innerText()) && await link.getAttribute('href') === number, `“${said}” gets real help, with a “${call}” button`, await last());
+      const box = await link.boundingBox();
+      ok(box.height >= 43.5 && box.x >= 0 && box.x + box.width <= 390, 'the button is big enough to tap', JSON.stringify(box));
+    }
+    ok(await page.locator('#nadir [data-proposal="pending"]').count() === 0 && (await events(page)).length === 2, 'and nothing is put on the calendar for it');
     // A hard moment, and the question right after it.
     await ask('my dog died');
     ok(/so sorry about your dog/.test(await last()), 'loss gets a kind answer', await last());
