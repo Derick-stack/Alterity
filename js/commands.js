@@ -3,10 +3,11 @@
 // "Add a habit: read 10 pages". These are understood on this device (no AI, nothing sent anywhere),
 // and nothing changes until you review the proposal and tap to confirm.
 import { addCalendarEvent, getDayKey, getState, logHabit, update, updateCalendarEvent } from './store.js';
-import { WEIGHTS, parseQuickAdd, readWhen } from './study-plan.js';
+import { WEIGHTS, parseQuickAdd, readLength, readWhen } from './study-plan.js';
 import { addDays, dateKey, dayCodes, fromKey, occursOn, startOfWeek } from './calendar-utils.js';
 import { saveQuickEvent } from './quick-event.js';
 import { isCrisis } from './crisis.js';
+import { safetyReply } from './safety.js';
 import { ensureEventPush } from './push.js';
 
 // The confirm tap is a user gesture, so this is a fair moment to ask for notifications.
@@ -76,9 +77,12 @@ export function nextDay(event, now = new Date()) {
 }
 const whenOf = (event, now) => { const often = howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval, event.recurrence?.nth); return often ? `${often}${event.time ? ` at ${clock(event.time)}` : ''}` : `on ${nice(event.date, event.time)}`; };
 /** "on Friday, Mar 12 at 8:00 AM", "every Tuesday at 5:00 PM, starting…, until…", "every day from Monday, Jun 14 to Friday, Jun 18" */
-function whenAll({ repeat, days, date, time, until, interval, nth }) {
-  const often = howOften(repeat, days, date, interval, nth); const at = time ? ` at ${clock(time)}` : '';
-  if (!often) return `on ${nice(date, time)}`;
+/** " for 1 hour 30 minutes", when a length was given. */
+export const longFor = ({ minutes, time }) => { const h = Math.floor(minutes / 60); const m = minutes % 60; return time && minutes > 0 ? ` for ${[h && `${h} hour${h === 1 ? '' : 's'}`, m && `${m} minute${m === 1 ? '' : 's'}`].filter(Boolean).join(' ')}` : ''; };
+function whenAll({ repeat, days, date, time, until, interval, nth, minutes = 0 }) {
+  const long = longFor({ minutes, time });
+  const often = howOften(repeat, days, date, interval, nth); const at = time ? ` at ${clock(time)}${long}` : '';
+  if (!often) return `on ${nice(date, time)}${long}`;
   if (repeat === 'daily' && until && !(interval > 1)) return `every day from ${nice(date)} to ${nice(until)}${at}`;
   return `${often}${at}, starting ${nice(date)}${until ? `, until ${nice(until)}` : ''}`;
 }
@@ -162,6 +166,10 @@ function remindBefore(said, now) {
   const split = event ? null : /^(.+?)\s+to\s+(.+)$/i.exec(wanted);
   if (split) { wanted = split[1]; event = findEvent(wanted, getState(), now); }
   if (!event) return { kind: 'show', text: `I don’t see “${wanted}” on your calendar. Add it first, like “${capital(wanted)} Friday at 8”, and then I can remind you before it.`, links: [{ label: 'Open calendar', href: 'calendar.html' }] };
+  return beforeEvent(event, howMany, unit, now, split ? capital(tidy(split[2])) : '');
+}
+/** A reminder some time before one event: "an hour before", "the night before". */
+function beforeEvent(event, howMany, unit, now, todo = '') {
   const count = /^half/i.test(howMany || '') ? 0.5 : NUMBER[(howMany || 'the').toLowerCase()] || Number(howMany);
   const day = nextDay(event, now);
   const at = new Date(`${day}T${event.time || '09:00'}`);
@@ -170,12 +178,48 @@ function remindBefore(said, now) {
   else {
     const days = count * (/^week/i.test(unit) ? 7 : 1);
     at.setDate(at.getDate() - days);
-    at.setHours(days > 1 ? 9 : /^night/i.test(unit) ? 20 : 18, 0, 0, 0); // the evening before, or the morning when it's further ahead
+    at.setHours(days > 1 || /^morning/i.test(unit) ? 9 : /^night/i.test(unit) ? 20 : 18, 0, 0, 0); // the evening before, or the morning when it's further ahead
     title = `${event.title} is ${days === 1 ? 'tomorrow' : `in ${days === 7 ? 'a week' : `${days} days`}`}`;
   }
-  if (split) title = capital(tidy(split[2]));
+  if (todo) title = todo;
   if (at <= now) return { kind: 'show', text: `That time has already passed: “${event.title}” is ${nice(day, event.time)}.`, links: [{ label: 'Open calendar', href: 'calendar.html' }] };
   return eventProposal({ title, date: key(at), time: `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`, minutes: 0, type: 'custom', repeat: 'none', days: [], exam: false, weight: '' }, { remind: true });
+}
+
+const EARLY = new RegExp('[,;\\s]+(?:and\\s+|&\\s+|then\\s+|also\\s+)*(?:(?:can|could|will|would)\\s+(?:you|u)\\s+)?(?:please\\s+|pls\\s+)?remind me\\s+'
+  + '(?:(?:(the)\\s+(night|evening|day|morning)|(an?|half an|\\d{1,3}|one|two|three|five|ten|fifteen|thirty)\\s*(hours?|hrs?|min(?:ute)?s?|days?|weeks?))\\s+(?:before(?:\\s*hand)?|earlier|early|ahead)(?:\\s+(?:it|that|it starts))?'
+  + '|at\\s+(\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)?))(?:\\s+(?:please|pls))?\\s*[.?!]?$', 'i');
+const WEEK = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+/** "Dentist Tuesday at 4 and remind me an hour before": the event and its early reminder on one card. `read` understands the first half. */
+export function withEarlyReminder(said, now, read) {
+  const match = EARLY.exec(said);
+  const card = match ? read(said.slice(0, match.index).trim()) : null;
+  if (card?.kind === 'events') return { ...card, summary: `${card.summary}\nFor an early reminder, add these first, then ask for one at a time, like “remind me an hour before…”.` };
+  if (card?.kind !== 'event' || !card.followable?.parsed) return null;
+  const word = { five: 5, ten: 10, fifteen: 15, thirty: 30 }[(match[3] || '').toLowerCase()];
+  return withEarly(card, match[5] ? { at: match[5] } : { count: word ? String(word) : match[3], unit: match[2] === 'evening' ? 'night' : match[2] || match[4] }, now);
+}
+/** An event's card with an early reminder on it: { count, unit } before it, or { at: '3pm' } on its day. */
+export function withEarly(card, early, now = new Date()) {
+  const event = card?.kind === 'event' && card.followable?.parsed;
+  if (!event || !early) return card;
+  const followable = { ...card.followable, options: { ...card.followable.options, early } }; // "make it 5" moves the reminder too
+  const once = { ...event, recurrence: { frequency: 'none', interval: 1, days: [], until: '' } };
+  const one = early.at ? sameDay(event, readWhen(`at ${early.at}`, now).time, now) : beforeEvent(once, early.count, early.unit, now);
+  if (one.kind !== 'event') return { ...card, followable, summary: `${card.summary} No early reminder: that time has already passed.` };
+  // Something weekly (or daily, at a time) is worth a reminder each time, on the day it falls.
+  const first = one.followable.parsed;
+  const ahead = Math.round((fromKey(event.date) - fromKey(first.date)) / 864e5);
+  const each = event.repeat === 'weekly' || (event.repeat === 'daily' && event.time && !ahead);
+  const back = day => { const date = fromKey(day); date.setDate(date.getDate() - ahead); return key(date); };
+  const ring = each ? eventProposal({ ...first, repeat: event.repeat, interval: event.interval, until: event.until ? back(event.until) : event.until, days: (event.days || []).map(code => WEEK[(WEEK.indexOf(code) - ahead % 7 + 7) % 7]) }, { remind: true }) : one;
+  return { ...card, followable, summary: `${card.summary} And I’ll remind you ${ring.summary.replace(/^Remind you: “[^”]*” /, '')}`,
+    apply() { const done = card.apply(); const set = ring.apply(); return { ...done, text: `${done.text} Your reminder is set too.`, undo: () => { set.undo?.(); done.undo?.(); } }; } };
+}
+/** "…and remind me at 3": that time, on the day itself. */
+function sameDay(event, time, now) {
+  if (!time || new Date(`${event.date}T${time}`) <= now) return { kind: 'show' };
+  return eventProposal({ title: event.time ? `${event.title} at ${clock(event.time)}` : `${event.title} is today`, date: event.date, time, minutes: 0, type: 'custom', repeat: 'none', days: [], exam: false, weight: '' }, { remind: true });
 }
 
 // ---------- Changing calendar events: "move chem to 5", "push dentist to Friday", "delete chem test" ----------
@@ -335,6 +379,21 @@ export function deleteProposal(event) {
   };
 }
 
+// ---------- To-dos ----------
+const bare = text => String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** The open to-do someone means by "essay" or "the lab write up", or undefined. */
+export function findTask(name, state = getState()) {
+  const wanted = bare(name).replace(/^(?:my|the|that) /, '');
+  if (wanted.length < 3) return undefined;
+  const open = (state.focusTasks || []).filter(task => !task.done);
+  return open.find(task => bare(task.title) === wanted) || open.find(task => ` ${bare(task.title)} `.includes(` ${wanted} `));
+}
+/** A card that checks a to-do off. */
+export function checkTask(task) {
+  const set = done => update(state => { const item = state.focusTasks.find(entry => entry.id === task.id); if (item) item.done = done; });
+  return { kind: 'task-done', confirm: 'Check it off', href: 'focus.html#timer', summary: `Check off “${task.title}” on your to-do list.`, apply() { set(true); return { text: `Done: “${task.title}”. Nice work!`, undo: () => set(false) }; } };
+}
+
 /** "Chem quiz got moved to Thursday", "practice is at 5 now", "make youth group start at 7" */
 function moved(text, now) {
   // "Practice is at 6 today", "choir is on Thursday this week": when it's on the calendar every week, that's one of them.
@@ -360,9 +419,12 @@ function moved(text, now) {
 // They get the same caring reply, and are never turned into a goal, an event or a joke.
 const HEAVY = [
   /\b(?:what(?:'?s| is) the|no|see the|see any) point (?:of|in|to) (?:living|life|being (?:alive|here)|going on|any of it|anything)\b/, /\b(?:nobody|no ?one|none of you|everyone|they|people) (?:would|will|wouldn'?t|won'?t) (?:even )?(?:care|notice|miss me|be better off)\b.*\b(?:gone|dead|died|disappeared|left|without me|here)\b/, /\bbetter off without me\b/,
-  /\b(?:want|wish|wanna|like) (?:to |i could )?(?:just )?(?:disappear|vanish|stop existing|not exist|never wake up)\b/, /\bdisappear forever\b/, /\b(?:don'?t|do not) (?:want|wanna) (?:to )?wake up(?: (?:anymore|any more|again|tomorrow|ever))?\s*[.!]*$/, /\b(?:tired|sick) of (?:living|life|being alive|existing)\b/, /\bhate (?:my life|myself|being alive)\b/, /\bcan'?t (?:do|take) (?:this|it) any ?more\b/, /\bgive up on life\b/
+  /\b(?:want|wish|wanna|like) (?:to |i could )?(?:just )?(?:disappear|vanish|stop existing|not exist|never wake up)\b/, /\bdisappear forever\b/, /\b(?:don'?t|do not) (?:want|wanna) (?:to )?wake up(?: (?:anymore|any more|again|tomorrow|ever))?\s*[.!]*$/, /\b(?:tired|sick) of (?:living|life|being alive|existing)\b/, /\bhate (?:my life|myself|being alive)\b/, /\bcan'?t (?:do|take) (?:this|it) any ?more\b/, /\bgive up on life\b/, /\bdid something (?:really |so )?(?:bad|stupid|terrible|awful|dumb|wrong|horrible) to myself\b/
 ];
 export const mayNeedHelp = text => { const said = String(text || '').toLowerCase().replace(/[\u2018\u2019]/g, "'"); return HEAVY.some(pattern => pattern.test(said)); };
+
+// "I want to be skinny", "I want to eat less": never saved as a goal to chase. ("Eat less sugar" is fine.)
+const BODY_WISH = /\b(?:skinn(?:y|ier|iest)|thin(?:ner)?|size (?:0|zero)|thigh gap)\b|\b(?:stop|quit) eating(?: so much| food)?\s*$|\beat (?:way |a lot |much )?less\s*$|\bskip(?:ping)? (?:meals|breakfast|lunch|dinner)\b/i;
 
 const unfinishedGoals = (state = getState()) => (state.goals || []).filter(goal => !goal.done);
 
@@ -383,6 +445,8 @@ const addTo = (list, item) => { update(state => { state[list].push(item); }); re
  * Returns null for anything else (Meridian then answers normally).
  */
 export function parseCommand(input, now = new Date()) {
+  const paired = withEarlyReminder(String(input).trim(), now, first => parseCommand(first, now));
+  if (paired) return paired;
   // Phone keyboards type curly quotes (haven’t); treat them like straight ones.
   const typed = input.trim().replace(/[^\S\n]+/g, ' ').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[A-Za-z]{3,10}/g, word => SLIPS[word.toLowerCase()] || word);
   // "Don't let me forget to…" and "text grandma at 5" (which the app can't do itself) are reminders.
@@ -401,7 +465,7 @@ export function parseCommand(input, now = new Date()) {
   const text = ring ? asked.replace(REMIND_TOO, '') : asked;
   const lower = text.toLowerCase();
   // Never turn a cry for help into a goal or an event (the chat answers these first anyway).
-  if (isCrisis(text) || mayNeedHelp(text)) return null;
+  if (isCrisis(text) || mayNeedHelp(text) || safetyReply(text)) return null;
 
   // Show unfinished goals / projects.
   if (/^(show|list|what are|which are|see)\b.*\b(goals?|projects?)\b/.test(lower) && /(haven'?t|not|un)\s*(yet\s*)?(finish|done|complete)|open|left|unfinished|incomplete|in progress|remaining|all/.test(lower)) {
@@ -478,9 +542,11 @@ export function parseCommand(input, now = new Date()) {
 
   // Add a goal.
   const goal = /^(?:please\s+)?(?:add|put|set|make)\s+(.+?)\s+(?:to|as|on)\s+(?:my\s+)?(?:goals?|goal list|projects?)\b(.*)$/i.exec(text)
-    || /^(?:new goal|add (?:a )?goal|goal|add to (?:my )?goals?)\s*[:\-–]?\s+(.+?)(\s+by\s+.+)?$/i.exec(text);
+    || /^(?:new goal|add (?:a )?goal|goal|add to (?:my )?goals?)\s*[:\-–]?\s+(.+?)(\s+by\s+.+)?$/i.exec(text)
+    // "Set a goal to run a 5k by April", "my goal is to read more", "make it my goal to sleep earlier"
+    || /^(?:please\s+)?(?:i\s+(?:want\s+to\s+|wanna\s+)?)?(?:(?:set|make|create|add|have|start)\s+(?:it\s+)?(?:a|my|myself a)\s+(?:new\s+)?|my\s+(?:new\s+)?|a\s+)goal\s+(?:is\s+|for myself\s+)?(?:to|of)\s+(.+?)(\s+by\s+.+)?[.!]?$/i.exec(text);
   if (goal) {
-    const title = capital(tidy(goal[1]));
+    const title = capital(tidy(goal[1]).replace(/^to\s+(?=[a-z]{3})/i, ''));
     // "…to my goals for next month", "…by March": next month is until it ends.
     const by = goal[2] ? /\bnext month\b/i.test(goal[2]) ? key(new Date(now.getFullYear(), now.getMonth() + 2, 0)) : /\b(?:by|for|before|in)\s+.+$/i.exec(goal[2])?.[0].replace(/^(?:for|before)\s/i, 'by ') : '';
     const dueDate = by ? parseDay(by, now) || '' : '';
@@ -500,7 +566,9 @@ export function parseCommand(input, now = new Date()) {
   // Add a habit.
   const habit = /^(?:please\s+)?(?:add|create|start|new)\s+(?:a\s+)?(?:daily\s+)?habit\s*(?:of|to|called|:|-|–)?\s+(.+)$/i.exec(text)
     || /^(?:please\s+)?(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:my\s+)?(?:daily\s+)?habits?(?:\s+list)?$/i.exec(text)
-    || /^(?:please\s+)?make\s+(.+?)\s+(?:an?|my)\s+(?:new\s+|daily\s+|everyday\s+)?habit$/i.exec(text);
+    || /^(?:please\s+)?(?:i\s+(?:want|wanna|need)\s+(?:to\s+)?)?make\s+(.+?)\s+(?:an?|my)\s+(?:new\s+|daily\s+|everyday\s+)?habit$/i.exec(text)
+    || /^(?:please\s+)?(?:add|track|start|save|put|set)\s+(.+?)\s+as\s+(?:an?\s+|my\s+)?(?:new\s+|daily\s+)?habits?$/i.exec(text)
+    || /^(?:please\s+)?(?:i\s+(?:want|wanna|need)\s+(?:to\s+)?)?(?:start|begin|build|create|form|add|make)\s+(?:a\s+|the\s+|another\s+)?(?:new\s+|daily\s+|good\s+)?habit\s+(?:of|to)\s+(.+)$/i.exec(text);
   if (habit) {
     const when = readWhen(habit[1], now);
     const picked = when.repeat === 'weekly' && when.days.length > 0;
@@ -538,6 +606,8 @@ export function parseCommand(input, now = new Date()) {
         return { text: `Nice work. “${goal.title}” is finished.`, undo: () => update(state => { const item = state.goals.find(entry => entry.id === goal.id); if (item) { item.done = false; if (goal.doneAt === undefined) delete item.doneAt; else item.doneAt = goal.doneAt; } }) };
       }
     };
+    const task = findTask(wanted);
+    if (task) return checkTask(task);
     // No goal by that name: a habit with that name gets checked off for today instead.
     const habit = (getState().habitDefinitions || []).filter(item => !item.archived).find(item => item.title.toLowerCase() === wanted || (wanted.length >= 4 && item.title.toLowerCase().includes(wanted)) || (item.title.length >= 4 && wanted.includes(item.title.toLowerCase())));
     if (habit && getState().habitLogs[getDayKey(now)]?.[habit.id]?.status === 'yes') return { kind: 'show', text: `“${habit.title}” is already checked off today. Nice.`, links: [{ label: 'Open habits', href: 'habits.html' }] };
@@ -565,7 +635,7 @@ export function parseCommand(input, now = new Date()) {
   const want = /^(?:i\s+want\s+to|i'd\s+like\s+to|my\s+(?:new\s+)?goal\s+is\s+to|i\s+wanna)\s+(.+?)(\s+by\s+.+)?$/i.exec(text);
   // Not for questions or talking ("I want to know…", "I want to talk about…"): those go to Meridian.
   const soon = want ? readWhen(want[1], now).date : null; // "I want to take tomorrow off" is a plan for one day, not a goal
-  if (want && !(soon && soon - now < 14 * 864e5) && want[1].split(' ').length <= 10 && !/\?/.test(text) && !/^(?:know|understand|ask|talk|chat|vent|say|tell|see|share|figure|get\s+help|quit|give\s+up|die|hurt|kill)\b/i.test(want[1])) {
+  if (want && !BODY_WISH.test(want[1]) && !(soon && soon - now < 14 * 864e5) && want[1].split(' ').length <= 10 && !/\?/.test(text) && !/^(?:know|understand|ask|talk|chat|vent|say|tell|see|share|figure|get\s+help|quit|give\s+up|die|hurt|kill)\b/i.test(want[1])) {
     const title = capital(tidy(want[1]));
     const dueDate = want[2] ? parseDay(want[2], now) || '' : '';
     return {
@@ -600,7 +670,9 @@ export function parseCommand(input, now = new Date()) {
   }
 
   // Any event with a day: "schedule chem for friday", "put dentist on the 12th at 3pm", "add youth group to my calendar tuesday 7pm".
-  const event = /^(?:please\s+)?(?:schedule|plan|put|add|block(?:\s+out)?|set)\s+(.+)$/i.exec(text);
+  // "Block 2 hours for studying tomorrow" has no time yet: js/meridian-plan.js finds one.
+  const event = /^(?:please\s+)?(?:block|schedule)\b(?:\s+(?:off|out))?\s+(?:(?:\d{1,3}(?:\.\d)?|an?|half an?|one|two|three)\s*(?:h|hrs?|hours?|min(?:ute)?s?))\s+(?:for|to|of)\b(?!.*\b(?:at\s+\d|\d\s*(?:am|pm)|noon))/i.test(text) ? null
+    : /^(?:please\s+)?(?:schedule|plan|put|add|block(?:\s+out)?|set)\s+(.+)$/i.exec(text);
   const both = event ? severalEvents(event[1].replace(/\s+(?:to|on|in)\s+(?:my\s+)?calendar\b/i, ''), now, { ring }) : null;
   if (both) return both;
   // No day yet: ask for it, rather than guessing today.
@@ -612,7 +684,7 @@ export function parseCommand(input, now = new Date()) {
   }
   // "Plan my day tomorrow" is asking for help planning: leave it to Meridian.
   if (event && !WHOLE_DAY.test(event[1]) && (parseDay(event[1], now) || /\b(?:to|on|in)\s+(?:my\s+)?calendar\b/i.test(event[1]))) {
-    const raw = event[1].replace(/\b(?:to|on|in)\s+(?:my\s+)?calendar\b\s*[:\-–]?/i, ' ');
+    const raw = event[1].replace(/\b(?:to|on|in)\s+(?:my\s+)?calendar\b\s*[:\-–]?/i, ' ').replace(/\s+to\s+(?:my\s+)?(?:chores?|chore list|routine)\b/i, ' ');
     const read = parseQuickAdd(raw, now);
     let title = capital(stripWhen(raw));
     if (!read || !title) return null;
@@ -640,75 +712,142 @@ function stripWhen(text, { keepLength = false } = {}) {
     .replace(/\s+(?:for|on|at|by)$/i, ''));
 }
 
-// ---------- Follow-ups: "make it 7 instead", "actually Thursday", "call it chem review", "and remind me" ----------
-const FOLLOW = /^(?:(?:no|nah|nope|wait|oops|sorry|hmm|ok|okay|actually|wait actually)[,.!]?\s+)*(?:(?:can you\s+|could you\s+|please\s+)?(?:make (?:it|that|them)|change (?:it|that)(?:\s+to)?|switch (?:it|that)(?:\s+to)?|move (?:it|that)(?:\s+to)?|do|let'?s do|how about|what about|instead(?: of that)?,?|put (?:it|that) (?:on|at))\s+)?(.+?)(?:\s+instead)?(?:\s+(?:please|pls|then|thanks))?[.!?]*$/i;
-const MARKED = /^(?:no|nah|nope|wait|oops|sorry|hmm|actually|make (?:it|that)|change (?:it|that)|switch (?:it|that)|move (?:it|that)|let'?s do|how about|what about|put (?:it|that))\b|\binstead[.!?]*$/i;
+// ---------- Follow-ups: "make it 7 instead", "actually Thursday", "push it back 15 minutes", "call it chem review", "cancel it" ----------
+// Words in front that say you're changing your mind ("no wait", "actually"), and polite ones that don't say anything.
+const CHANGED_MIND = /^(?:(?:no|nah|nope|wait|oops|sorry|hmm+|actually|on second thoughts?|scratch that|my bad|i (?:mean|meant))\b[,.!\s]*)+/i;
+const POLITE = /^(?:(?:um+|uh+|ok|okay|well|oh|and|also|hey|meridian|can (?:you|u|we)|could (?:you|we)|let'?s|please|pls|plz|just)\b[,.!\s]*)+/i;
+const ENDINGS = /(?:[,\s]+(instead|actually)|[,\s]+(?:please|pls|plz|then|thanks|thx|my bad|lol|if (?:you|u) can))+[.!]*$/i;
+const IT = '(?:it|that|this|that one)';
+/** "Friday" for something on Thursday, January 14 is January 15: the one in its own week (the nearest one for a Sunday), and never a day that has passed. */
+function weekdayNear(date, weekday, now) {
+  const from = fromKey(date); let shift = weekday - from.getDay();
+  if (!weekday && shift <= -3) shift += 7; else if (!from.getDay() && shift > 3) shift -= 7; else if (from.getDay() === 6 && !weekday) shift = 1;
+  let day = addDays(from, shift);
+  while (day <= midnight(now)) day = addDays(day, 7);
+  return key(day);
+}
+/** 8:00 PM moved to "the morning" is 8:00 AM; 3:00 PM is 9:00 AM, because nobody goes at 3 in the morning. */
+function inPart(part, time) {
+  const [hour, minutes] = String(time || '').split(':').map(Number); const twelve = (hour % 12) || 12;
+  const fits = { morning: twelve >= 6 && twelve <= 11, afternoon: twelve === 12 || twelve <= 5, evening: twelve >= 5 && twelve <= 11 }[part];
+  if (!time || !fits) return { morning: '09:00', afternoon: '14:00', evening: '19:00' }[part];
+  return `${String(part === 'morning' || twelve === 12 ? twelve : twelve + 12).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+const shiftTime = (date, time, minutes) => { const at = new Date(`${date}T${time}`); at.setMinutes(at.getMinutes() + minutes); return { date: key(at), time: `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` }; };
+
+/** What a follow-up changes, as { changes, ring }, { drop }, { remove }, { before }, or null when it isn't one. */
+function readFollowUp(said, last, now) {
+  const { parsed } = last; const age = last.age || 0;
+  let text = said.replace(/[.!?]+$/, '');
+  const bareNo = !age && /^(?:no|nah|nope)$/i.test(text);
+  let marked = CHANGED_MIND.test(text);
+  if (/^(?:cancel|delete|remove|scrap|scratch|drop|undo)\s+(?:it|that|this|that one|the (?:event|reminder))$|^(?:take|get)\s+(?:it|that)\s+(?:off|out)(?: (?:of )?(?:my |the )?calendar)?$|^get rid of (?:it|that)$/i.test(text.replace(POLITE, ''))) return { remove: true };
+  if (bareNo || (!age && /^(?:never ?mind|nvm|forget (?:it|that|about it)|(?:no )?(?:don'?t|do not)(?: (?:add|set|do|save) (?:it|that))?|cancel)$/i.test(text))) return { drop: true };
+  for (let before = ''; before !== text;) { before = text; text = text.replace(POLITE, '').replace(CHANGED_MIND, ''); }
+  // "Call it chem review", "change the name to orthodontist"
+  const name = new RegExp(`^(?:call|name|rename|title|label)\\s+${IT}\\s+(?:to\\s+|as\\s+)?["“]?(.+?)["”]?$`, 'i').exec(text) || /^change\s+(?:the|its)\s+(?:name|title)\s+to\s+["“]?(.+?)["”]?$/i.exec(text);
+  if (name && !/^(?:a day|quits?|off|even)$/i.test(name[1])) return { changes: { title: capital(tidy(name[1])).slice(0, 100) } };
+  if (name) return null;
+  // "Remind me an hour before too"
+  const before = /^(?:remind me|give me a reminder|set a reminder|with a reminder)\s+(?:(half an?|the|an?|one|two|three|four|five|\d{1,3})\s+)?(min(?:ute)?|hour|hr|day|night|evening|week)s?\s+before(?:hand)?(?:\s+(?:it|that))?(?:\s+too)?$/i.exec(text);
+  if (before) return { before: [before[1], before[2]] };
+  if (/^(?:remind me|set a reminder|with a reminder|give me a reminder)(?:\s+(?:too|also|about it|about that|of it|for it|when it starts))?$/i.test(text)) return last.options?.remind ? null : { changes: {}, ring: true };
+  const ending = ENDINGS.exec(text);
+  if (ending) { marked ||= Boolean(ending[1]); text = text.slice(0, ending.index); }
+  // "Push it back 15 minutes", "make it an hour later", "30 minutes earlier", "a week later"
+  const shift = new RegExp(`^(?:(push|move|bump|shift|make|slide|start)\\s+${IT}\\s*)?(back|up)?\\s*(?:by\\s+)?((?:a |an |one |two |three |half |\\d).*?)\\s*(later|earlier|sooner|back)?$`, 'i').exec(text);
+  if (shift && (shift[2] || shift[4] || /^(?:push|bump|slide)$/i.test(shift[1] || ''))) {
+    const sooner = /^up$/i.test(shift[2] || '') || /^(?:earlier|sooner)$/i.test(shift[4] || ''); const sign = sooner ? -1 : 1;
+    const days = /^(a|an|one|two|three|\d{1,2})\s+(day|week)s?$/i.exec(shift[3]);
+    if (days) return { changes: { date: key(addDays(fromKey(parsed.date), sign * (NUMBER[days[1].toLowerCase()] || Number(days[1])) * (/^w/i.test(days[2]) ? 7 : 1))) } };
+    const minutes = readLength(shift[3]);
+    if (minutes && parsed.time) return { changes: shiftTime(parsed.date, parsed.time, sign * minutes) };
+    if (shift[1] || minutes) return null;
+  }
+  // "Make it…", "change it to…", "how about…", "it's at…": what comes after says what changes.
+  const lead = new RegExp(`^(?:(?:make|set|do)\\s+(?:${IT}|them)|(change|switch)\\s+${IT}(?:\\s+to)?|(?:move|reschedule|put)\\s+${IT}(?:\\s+(?:to|for|on|at))?|do|how about|what about|it'?s|it is|it (?:starts|begins)|instead,?)\\s+(?=\\S)`, 'i').exec(text);
+  const what = (lead ? text.slice(lead[0].length) : text).trim();
+  marked ||= Boolean(lead);
+  if (/^(?:just|only)?\s*(?:this|the)?\s*(?:once|one time(?: only)?)$/i.test(what.replace(/^this once$/i, 'once'))) return parsed.repeat && parsed.repeat !== 'none' ? { changes: { repeat: 'none', days: [], interval: 1, until: '' } } : null;
+  const length = readLength(what);
+  if (length) return lead || marked || /^for\s/i.test(what) || /\slong$/i.test(what) ? { changes: { minutes: length } } : null;
+  // "Second Sunday", for something on the first Sunday of every month
+  const monthly = parsed.nth && /^(?:the\s+)?(?:first|second|third|fourth|last|1st|2nd|3rd|4th)\s+(?:sun|mon|tues|wednes|thurs|fri|satur)day$/i.test(what) ? readWhen(`${what} of every month`, now) : null;
+  if (monthly?.nth) return { changes: { nth: monthly.nth, days: monthly.days, date: key(monthly.date) } };
+  const part = /\bmorning\b/i.test(what) ? 'morning' : /\bafternoon\b/i.test(what) ? 'afternoon' : /\b(?:evening|night)\b/i.test(what) ? 'evening' : '';
+  const plainly = part ? what.replace(/\s*(?:\b(?:in|on|at)\s+)?(?:\bthe\s+)?\b(?:morning|afternoon|evening|night)\b/i, '').trim() : what;
+  const when = readWhen(/^\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:-|–|to|until|till)\s*\d/i.test(plainly) ? `from ${plainly.replace(/\s*[-–]\s*/, ' to ')}` : /^\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?$/i.test(plainly) ? `at ${plainly}` : plainly, now);
+  // Anything besides the day and time ("make it fun", "no school Friday") means it's about something else.
+  if (tidy(when.rest).replace(/^(?:it|on|at|for|the)$/i, '')) {
+    return lead?.[1] && what.split(/\s+/).length <= 5 && !when.date && !when.time && when.repeat === 'none' && !/\b(?:not|my|why|how|what|sense|you|me)\b/i.test(what) ? { changes: { title: capital(tidy(what)).slice(0, 100) } } : null;
+  }
+  const changes = {};
+  if (when.time) {
+    // "Make it 7" for something at 7 in the morning keeps the morning; otherwise the usual afternoon or evening.
+    const bare = /^(?:at\s+)?\d{1,2}(?::\d{2})?$/i.test(plainly.replace(/^.*\bat\s+/i, 'at ')); const hour = Number(when.time.slice(0, 2));
+    const morning = parsed.time && Number(parsed.time.slice(0, 2)) < 12;
+    changes.time = bare && !part && morning && hour > 12 ? `${String(hour - 12).padStart(2, '0')}:${when.time.slice(3)}` : bare && part ? inPart(part, when.time) : when.time;
+    if (when.endTime) { const long = toMinutes(when.endTime) - toMinutes(when.time); if (long > 0) changes.minutes = long; }
+  } else if (part) changes.time = inPart(part, parsed.time);
+  if (when.repeat !== 'none') Object.assign(changes, { repeat: when.repeat, days: when.days, interval: when.interval || 1, ...(when.nth ? { nth: when.nth } : {}) });
+  if (when.date && when.repeat === 'none') {
+    const weekday = /^(?:on\s+)?(sun|mon|tue|wed|thu|fri|sat)[a-z]*\b/i.exec(plainly);
+    changes.date = weekday && !DATED.test(plainly) ? weekdayNear(parsed.date, DAYS.findIndex(day => day.startsWith(weekday[1].toLowerCase())), now) : parseDay(plainly, now) || key(when.date);
+  } else if (when.date) changes.date = key(when.date);
+  if (!Object.keys(changes).length) return null;
+  // On its own ("6:45", "Friday"), it only counts right after the card; the unmarked rest is a new message.
+  return marked || (!age && (/^(?:at|on|every|weekly|daily)\b/i.test(what) || !tidy(when.rest))) ? { changes } : null;
+}
+const toMinutes = time => { const [hours, minutes] = time.split(':').map(Number); return hours * 60 + minutes; };
 
 /**
- * A follow-up to the last event or reminder Meridian proposed or added. `last` is { parsed, options, eventId? }:
- * with an eventId it was saved, and this changes that event; without, it's a new card to confirm instead.
- * Returns a proposal, or null when the message isn't a follow-up.
+ * A follow-up to the last event or reminder Meridian proposed or added. `last` is { parsed, options, eventId?, age? }:
+ * with an eventId it was saved, and this changes that event; without, it's a new card to confirm instead. `age` is how
+ * many messages came in between. Returns a proposal, { kind: 'drop' } to put an unconfirmed card away, or null.
  */
 export function followUp(input, last, now = new Date()) {
-  if (!last?.parsed) return null;
-  const said = String(input || '').trim().replace(/[\u2018\u2019]/g, "'");
-  if (said.length > 80 || isCrisis(said)) return null;
-  const changes = {};
-  let ring = last.options?.ring || false;
-  // "Call it chem review", "rename it to…"
-  const name = /^(?:(?:actually|no|wait)[,\s]+)?(?:call|name|rename|title)\s+(?:it|that)\s+(?:to\s+)?["“]?(.+?)["”]?[.!]?$/i.exec(said);
-  if (name) changes.title = capital(tidy(name[1])).slice(0, 100);
-  else if (/^(?:and\s+|also\s+|oh and\s+)?(?:remind me(?:\s+(?:too|about it|of it|when it starts))?|set a reminder(?: for it)?|with a reminder)[.!]?$/i.test(said)) { if (last.options?.remind) return null; ring = true; }
-  else {
-    const match = FOLLOW.exec(said);
-    if (!match || !MARKED.test(said) && !/^(?:at|on|for)\s/i.test(said)) return null;
-    let what = match[1].trim();
-    // "make it 7", "7:30", "7pm": a time. ("Make it 3" alone, for a reminder or event, is never a day.)
-    if (/^\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?$/i.test(what)) what = `at ${what}`;
-    const when = readWhen(what, now);
-    const extra = tidy(when.rest).replace(/^(?:it|that|on|at|for|the|instead)$/i, '');
-    if (extra) {
-      // "45 minutes", "an hour": how long it is.
-      const long = /^(?:for\s+)?(\d{1,3}|an?|half an?)\s*(min(?:ute)?s?|hours?|hrs?)$/i.exec(extra);
-      if (!long) return null;
-      const count = /^an?$/i.test(long[1]) ? 1 : /^half/i.test(long[1]) ? 0.5 : Number(long[1]);
-      changes.minutes = Math.round(/^h/i.test(long[2]) ? count * 60 : count);
-    }
-    if (when.time) {
-      // "Make it 7" for something at 7 in the morning keeps the morning; otherwise the usual afternoon/evening guess.
-      const [hour] = when.time.split(':').map(Number);
-      const bare = /^at\s+\d{1,2}(?::\d{2})?$/i.test(what);
-      const morning = last.parsed.time && Number(last.parsed.time.slice(0, 2)) < 12;
-      changes.time = bare && morning && hour >= 12 && hour - 12 >= 1 && hour - 12 <= 11 ? `${String(hour - 12).padStart(2, '0')}:${when.time.slice(3)}` : when.time;
-    }
-    if (when.repeat !== 'none') Object.assign(changes, { repeat: when.repeat, days: when.days, interval: when.interval || 1, ...(when.nth ? { nth: when.nth } : {}) });
-    if (when.date) changes.date = parseDay(what, now) || key(when.date);
-    if (!Object.keys(changes).length) return null;
+  if (!last?.parsed || (last.age || 0) > 3) return null;
+  const said = String(input || '').trim().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ');
+  if (!said || said.length > 80 || isCrisis(said) || mayNeedHelp(said)) return null;
+  const read = readFollowUp(said, last, now);
+  if (!read) return null;
+  const event = last.eventId ? getState().calendarEvents.find(item => item.id === last.eventId) : null;
+  const gone = { kind: 'show', text: 'I can’t find that event anymore. Tell me the whole thing again, like “Chem study Thursday at 7”.', links: openCalendar };
+  if (read.drop || read.remove) {
+    if (!last.eventId) return { kind: 'drop', text: last.options?.remind ? 'OK, I won’t set it.' : 'OK, I won’t add it.' };
+    return read.remove ? (event ? deleteProposal(event) : gone) : null;
   }
+  if (read.before) {
+    if (!last.eventId) return withEarly(eventProposal(last.parsed, last.options), { count: read.before[0], unit: read.before[1] }, now); // not added yet: on the same card
+    return event ? beforeEvent(event, read.before[0], read.before[1], now) : gone;
+  }
+  const { changes } = read; const ring = read.ring || last.options?.ring || false;
   const parsed = { ...last.parsed, ...changes };
-  delete parsed.vague;
+  delete parsed.vague; delete parsed.once;
   if (changes.date && parsed.repeat === 'weekly' && (last.parsed.days || []).length <= 1 && !changes.days) parsed.days = [dayCodes[fromKey(changes.date).getDay()]];
-  if (changes.repeat === 'none') delete parsed.nth;
+  if (changes.repeat === 'weekly' && !changes.days?.length) parsed.days = [dayCodes[fromKey(parsed.date).getDay()]];
+  if (changes.repeat && !changes.nth) delete parsed.nth;
   // Not saved yet: a fresh card, with the change in it.
-  if (!last.eventId) return eventProposal(parsed, { remind: last.options?.remind, ring });
+  if (!last.eventId) return withEarly(eventProposal(parsed, { remind: last.options?.remind, ring }), last.options?.early, now);
   // Saved already: change that event.
-  const before = getState().calendarEvents.find(event => event.id === last.eventId);
-  if (!before) return { kind: 'show', text: 'I can’t find that event anymore. Tell me the whole thing again, like “Chem study Thursday at 7”.', links: [{ label: 'Open calendar', href: 'calendar.html' }] };
-  const saved = JSON.parse(JSON.stringify(before));
+  if (!event) return gone;
+  const before = JSON.parse(JSON.stringify(event));
   const next = {
     title: parsed.title, date: parsed.date, time: parsed.time || '', ...(parsed.minutes ? { minutes: parsed.minutes } : {}),
     recurrence: { frequency: parsed.repeat || 'none', interval: parsed.interval || 1, days: parsed.repeat === 'weekly' || parsed.nth ? parsed.days || [] : [], until: parsed.until || '', ...(parsed.nth && parsed.repeat === 'monthly' ? { nth: parsed.nth } : {}) },
     ...(ring ? { reminder: true } : {}), remindedFor: ''
   };
-  const what = changes.title ? `Rename “${before.title}” to “${parsed.title}”.` : ring && !before.reminder ? `Remind you about “${before.title}” ${parsed.time ? 'when it starts' : 'at 9:00 AM that day'}.` : `Change “${before.title}” to ${whenAll(parsed).replace(/^on /, '')}.`;
+  const only = read.ring && !Object.keys(changes).length;
+  const what = changes.title ? `Rename “${event.title}” to “${parsed.title}”.` : only ? `Remind you about “${event.title}” ${parsed.time ? 'when it starts' : 'at 9:00 AM that day'}.` : `Change “${event.title}” to ${whenAll(parsed).replace(/^on /, '')}.`;
+  const exam = examOf(event);
   return {
-    kind: 'event-change', confirm: ring && !before.reminder && !changes.title ? 'Remind me' : 'Change it', href: 'calendar.html', followable: { parsed, options: { ...last.options, ring }, eventId: before.id },
+    kind: 'event-change', confirm: only ? 'Remind me' : 'Change it', href: 'calendar.html', followable: { parsed, options: { ...last.options, ring }, eventId: event.id },
     summary: what,
     apply() {
-      updateCalendarEvent(before.id, next);
-      if (ring) allowReminders();
-      return { eventId: before.id, text: changes.title ? `Renamed to “${parsed.title}”.` : ring && !before.reminder ? 'I’ll remind you.' : `Changed: “${parsed.title}” ${whenAll(parsed)}.`, undo: () => update(state => { const index = state.calendarEvents.findIndex(event => event.id === before.id); if (index >= 0) state.calendarEvents[index] = saved; }) };
+      updateCalendarEvent(event.id, next);
+      if (exam && next.date !== before.date) setExam(exam, next.date);
+      if (read.ring) allowReminders();
+      return { eventId: event.id, text: changes.title ? `Renamed to “${parsed.title}”.` : only ? 'I’ll remind you.' : `Changed: “${parsed.title}” ${whenAll(parsed)}.`, undo: () => { update(state => { const index = state.calendarEvents.findIndex(item => item.id === event.id); if (index >= 0) state.calendarEvents[index] = before; }); if (exam && next.date !== before.date) setExam(exam, before.date); } };
     }
   };
 }
-

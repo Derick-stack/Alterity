@@ -82,7 +82,7 @@ const SHOTS = process.env.SHOTS || '';
   if (await habit.count()) { const was = await habit.isChecked(); await habit.click(); await page.waitForTimeout(200); ok(await glance.locator('.glance-tile', { hasText: 'Habits' }).locator('input[type=checkbox]').first().isChecked() !== was, 'a habit can be checked right there'); }
   const width = await page.evaluate(() => document.querySelector('dialog.glance').scrollWidth <= window.innerWidth + 1);
   ok(width, 'nothing runs off the side on a phone');
-  await glance.locator('.glance-close').click();
+  await glance.locator('.glance-close').click(); await page.waitForTimeout(500);
   ok(!(await page.locator('dialog.glance').count()), 'Close closes it');
   reply = await ask(page, 'show me my day');
   await reply.locator('a', { hasText: /glance/ }).click(); await page.waitForTimeout(400);

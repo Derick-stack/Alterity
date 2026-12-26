@@ -147,7 +147,7 @@ export function tutorSection({ root, back }) {
   const classes = state.studyNotebooks.filter(name => name !== 'Parking lot');
   const subject = h('select', { id: 'tutor-class' }, ...(classes.length ? classes : ['General']).map(name => h('option', { value: name }, name)));
   const unitList = h('datalist', { id: 'tutor-units' });
-  const topic = h('input', { id: 'tutor-topic', type: 'text', maxlength: '160', required: '', placeholder: 'e.g. Stoichiometry: mole ratios', autocomplete: 'off', list: 'tutor-units' });
+  const topic = h('input', { id: 'tutor-topic', type: 'text', maxlength: '160', required: '', placeholder: 'e.g. Mole ratios', autocomplete: 'off', list: 'tutor-units' });
   const useNotes = h('input', { id: 'tutor-notes', type: 'checkbox' });
   const notesLabel = h('span', {}, 'Use my notes for this class');
   const notesRow = h('label', { class: 'check-row', for: 'tutor-notes' }, useNotes, notesLabel);

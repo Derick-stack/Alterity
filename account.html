@@ -34,13 +34,13 @@
 <body data-page="accountPage">
 <header id="site-header"></header>
 <main class="wrap">
-<section class="hero"><h1>Account</h1><p>Manage sync and account security. Your local guest data remains available in this browser.</p></section>
+<section class="hero"><h1>Account</h1><p>Your name, sync, email and password.</p></section>
 <p id="account-status" aria-live="polite"></p>
 <div class="grid">
 <section class="card"><h2>Signed-in account</h2><p id="account-email"></p><form id="account-profile-form"><label for="account-name">Display name</label><input id="account-name" type="text" maxlength="40" autocomplete="nickname"><button>Save profile</button></form><button id="sync-now" type="button" class="ghost">Sync now</button><p class="field-note sync-line" id="sync-line" aria-live="polite"></p><button id="account-signout" type="button" class="ghost" hidden>Sign out</button></section>
 <section class="card"><h2>Change email</h2><form id="email-form"><label for="new-email">New email</label><input id="new-email" type="email" autocomplete="username" required><button>Request email change</button></form></section>
 <section class="card"><h2>Change password</h2><form id="password-form"><label for="new-password">New password (10 characters minimum)</label><input id="new-password" type="password" minlength="10" autocomplete="new-password" required><button>Update password</button></form></section>
-<section class="card"><h2>Your data</h2><p>Export downloads a JSON copy of this browser’s Alterity data.</p><button id="account-export" type="button" class="ghost">Export my data</button><p>Account deletion requires the deployed Supabase delete-account function and typed confirmation.</p><button id="delete-account" type="button" class="danger">Delete account and cloud data</button></section>
+<section class="card"><h2>Your data</h2><p>Download a copy of everything Alterity has saved in this browser.</p><button id="account-export" type="button" class="ghost">Export my data</button><p>Deleting your account also deletes everything saved in it, for good. You’ll be asked twice.</p><button id="delete-account" type="button" class="danger">Delete account and cloud data</button></section>
 </div>
 </main>
 </body>

@@ -48,7 +48,7 @@ const seed = { onboarding: { completed: true, skipped: true, startedAt: 1 } };
   const dp = await desk.newPage();
   await dp.goto(BASE + 'start.html', { waitUntil: 'networkidle' });
   const link = dp.locator('.guide-toc a').first();
-  await link.hover(); await dp.waitForTimeout(400);
+  await link.hover(); await dp.waitForFunction(el => getComputedStyle(el).transform !== 'none', await link.elementHandle(), { timeout: 5000 }).catch(() => {});
   ok(await link.evaluate(el => getComputedStyle(el).transform !== 'none'), 'a tile lifts under the mouse');
   // A mouse resting on the bottom edge: what lifts must not slip out from under it, drop back, and shake.
   for (const [tag, cls, name] of [['button', '', 'a button'], ['a', 'btn', 'a link button'], ['section', 'card', 'a card'], ['article', 'program-item', 'a program'], ['button', 'template', 'a note template'], ['li', 'agenda-item', 'a calendar row']]) {

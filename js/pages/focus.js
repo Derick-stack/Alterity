@@ -1,4 +1,4 @@
-import { getDayKey, getState, update } from '../store.js';
+import { getDayKey, getState, removeItem, update } from '../store.js';
 import { clearFocusRun, finishFocusRun, focusUnderway, noteFocusBack, noteFocusLeft, readFocusRun, saveFocusRun, secondsLeft } from '../in-progress.js';
 import { $, $$, arriveAt, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
 import { addToParkingLot, dueCount, initNotes, initStudy } from '../study.js';
@@ -393,9 +393,8 @@ export function initFocus() {
     renderTasks();
   }
   async function removeTask(task) {
-    const index = getState().focusTasks.findIndex(item => item.id === task.id);
-    update(state => { state.focusTasks.splice(index, 1); });
-    toast('Task deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { update(state => state.focusTasks.splice(index, 0, task)); renderTasks(); } });
+    const undo = removeItem('focusTasks', task);
+    if (undo) toast('Task deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { undo(); renderTasks(); } });
     renderTasks();
   }
   function parkThought(event) {

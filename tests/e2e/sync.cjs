@@ -7,6 +7,8 @@ const BASE = 'http://localhost:8765/';
 const ME = { id: '00000000-0000-4000-8000-000000000001', email: 'me@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: { provider: 'email' } };
 const { db, rest: fakeRest } = require('../fake-database.cjs')();
 
+// A new device loads its page once more to show what arrived: wait until its first sync is over and it has stopped doing that.
+const settled = page => page.waitForFunction(() => { const at = JSON.parse(localStorage.getItem('lassitude')).accountSync?.lastSyncedAt; return at && Date.now() - new Date(at) > 1500 && performance.now() > 1500; }, null, { timeout: 30000, polling: 200 });
 async function device(browser, name) {
   const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: name === 'phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 } });
   await ctx.addInitScript(me => {
@@ -20,16 +22,18 @@ async function device(browser, name) {
   const errors = [];
   page.on('pageerror', error => { if (!/^Transition was aborted because of invalid state/.test(error.message)) errors.push(error.message); }); // Chromium cancelling its own page transition under load isn't a site error
   await page.goto(BASE + 'index.html');
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('lassitude')).accountSync?.lastSyncedAt, null, { timeout: 15000 });
+  await settled(page);
   return { ctx, page, errors };
 }
 const addNote = (page, id, body) => page.evaluate(async ([id, body]) => {
   const { update } = await import('./js/store.js');
   update(state => { state.studyNotes.push({ id, title: id, body, notebook: 'General', createdAt: Date.now(), updatedAt: Date.now() }); });
 }, [id, body]);
-const localNotes = page => page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')).studyNotes.map(note => note.id).sort());
+// The page may load itself again at any moment to show what arrived: a question asked right then is asked once more.
+const steady = async ask => { for (let tries = 0; ; tries += 1) { try { return await ask(); } catch (error) { if (tries >= 6 || !/context was destroyed|navigation/i.test(error.message)) throw error; await new Promise(done => setTimeout(done, 300)); } } };
+const localNotes = page => steady(() => page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')).studyNotes.map(note => note.id).sort()));
 const cloudNotes = () => (db.settings?.[0]?.data?.studyNotes || []).map(note => note.id).sort();
-const waitFor = async (check, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await check()) return true; await new Promise(r => setTimeout(r, 150)); } return false; };
+const waitFor = async (check, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await (async () => check())().catch(error => { if (/context was destroyed|navigation/i.test(error.message)) return false; throw error; })) return true; await new Promise(r => setTimeout(r, 150)); } return false; };
 
 (async () => {
   const browser = await chromium.launch();
@@ -53,8 +57,7 @@ const waitFor = async (check, ms = 8000) => { const end = Date.now() + ms; while
   ok(await waitFor(async () => JSON.stringify(await localNotes(laptop.page)) === JSON.stringify(['laptop-note', 'phone-note'])), 'the laptop now has the phone’s note', JSON.stringify(await localNotes(laptop.page)));
 
   // Deleting on the laptop removes it from the phone, and a page that's busy gets a Refresh button instead of a reload.
-  await laptop.page.waitForFunction(() => JSON.parse(localStorage.getItem('lassitude')).accountSync?.lastSyncedAt, null, { timeout: 15000 });
-  await laptop.page.waitForTimeout(500);
+  await settled(laptop.page);
   await laptop.page.evaluate(async () => { const { update } = await import('./js/store.js'); update(state => { state.studyNotes = state.studyNotes.filter(note => note.id !== 'phone-note'); }); });
   ok(await waitFor(() => JSON.stringify(cloudNotes()) === JSON.stringify(['laptop-note'])), 'a deletion on the laptop reaches the cloud', JSON.stringify(cloudNotes()));
   await phone.page.evaluate(() => { const box = document.createElement('input'); box.id = 'typing-here'; document.body.append(box); box.focus(); });

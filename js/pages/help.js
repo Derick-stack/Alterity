@@ -1,8 +1,8 @@
 import { $, $$, h, unfold } from '../ui.js';
 
 const topics = [
-  ['Home', 'Daily verse, routine, focus music, challenge, and Meridian coach.', 'index.html'],
-  ['Start', 'Set up your first week and add a simple calendar event.', 'start.html'],
+  ['Today', 'Your Daily Three, today’s verse, habits, and Meridian, the coach you can type to.', 'index.html'],
+  ['Start here', 'Your first week, step by step, and a guide to every page.', 'start.html'],
   ['Focus', 'Focus timer with a growing tree, quick notes with templates, and flashcards that come back right before you forget.', 'focus.html'],
   ['Calendar', 'Month, week and day views of events, planned workouts, habits and goal deadlines. Tap a day to see its list.', 'calendar.html'],
   ['Workouts', 'Your weekly plan, the workout coach, programs, routine builder, guided sessions, and the exercise library by muscle group.', 'workouts.html'],

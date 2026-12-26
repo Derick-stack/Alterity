@@ -1,4 +1,4 @@
-import { getDayKey, getState, markDevotionalRead, update } from '../store.js';
+import { getDayKey, getState, markDevotionalRead, removeItem, update } from '../store.js';
 import { $, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
 import { mountSharedPrayers } from '../shared-prayers.js';
 import { BIBLE_PLANS, formatRanges, passageUrl, planStatus } from '../bible-plans.js';
@@ -252,11 +252,8 @@ export function initFaith() {
   }
 
   function removeWithUndo(collection, id, render, message) {
-    const index = getState()[collection].findIndex(item => item.id === id);
-    if (index < 0) return;
-    const [removed] = getState()[collection].slice(index, index + 1);
-    update(state => state[collection].splice(index, 1));
-    toast(message, { actionLabel: 'Undo', duration: 5000, onAction: () => { update(state => state[collection].splice(index, 0, removed)); render(); } });
+    const undo = removeItem(collection, { id });
+    if (undo) toast(message, { actionLabel: 'Undo', duration: 5000, onAction: () => { undo(); render(); } });
     render();
   }
 }

@@ -9,6 +9,8 @@ const feedUrl = code => `${SUPABASE_URL}/functions/v1/calendar-feed?t=${code}`;
 async function getCode(fresh = false) {
   const { supabase } = await import('./auth.js');
   const { data, error } = await supabase.rpc('calendar_feed_token', { fresh });
+  // The server part has to be added once by the site's owner (supabase/README.md): that isn't your connection.
+  if (error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message || ''))) throw Object.assign(new Error('not set up'), { missing: true });
   if (error || !/^[a-f0-9]{48}$/.test(data || '')) throw new Error(error?.message || 'No link');
   return data;
 }
@@ -38,7 +40,7 @@ export async function openCalendarFeed() {
     const stop = h('button', { type: 'button', class: 'ghost danger-text' }, 'Turn the link off');
     renew.addEventListener('click', async () => {
       renew.disabled = true;
-      try { body.replaceChildren(); show(await getCode(true)); toast('New link made. The old one stopped working: add the new one where you used the old.'); } catch { renew.disabled = false; toast('Couldn’t make a new link. Check your connection and try again.'); }
+      try { show(await getCode(true)); toast('New link made. The old one stopped working: add the new one where you used the old.'); } catch { renew.disabled = false; toast('Couldn’t make a new link. Check your connection and try again.'); }
     });
     stop.addEventListener('click', async () => {
       stop.disabled = true;
@@ -58,7 +60,7 @@ export async function openCalendarFeed() {
       h('p', { class: 'setting-hint' }, 'Keep this link private: anyone who has it can see your event names and times. Google checks for changes every few hours; Apple about every hour.'),
       h('div', { class: 'feed-manage' }, renew, stop));
   };
-  try { show(await getCode()); } catch {
-    body.replaceChildren(h('p', {}, 'Couldn’t make your link. Check your connection and try again.'));
+  try { show(await getCode()); } catch (error) {
+    body.replaceChildren(h('p', {}, error.missing ? 'Calendar links aren’t switched on yet for Alterity. Until they are, use “Export to calendar app (.ics)” in the same menu and open that file in your other calendar.' : 'Couldn’t make your link. Check your connection and try again.'));
   }
 }

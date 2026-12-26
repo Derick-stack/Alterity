@@ -5,6 +5,7 @@ import { supabaseConfigured } from './config.js';
 import { getDayKey, getState, socialLocked, subscribe } from './store.js';
 import { $, h, confirmDialog, toast, skeleton } from './ui.js';
 import { chunkCode } from './interactions.js';
+import { plainError } from './plain-errors.js';
 import { displayName, publishStatus, reportContent, showLinkDialog, socialSession } from './social.js';
 
 export const GROUP_KEY = 'alterity-group-code';
@@ -147,7 +148,7 @@ export function mountGroups() {
     const ok = await confirmDialog({ title: `Join ${found.name}?`, message: `${found.members} ${found.members === 1 ? 'person is' : 'people are'} in it. The group sees your display name, a count of who finished their Daily Three today (not who), and prayer requests you choose to share with it.`, confirmLabel: 'Join group' });
     if (!ok) return;
     const joined = await session.client.rpc('join_group', { p_code: code, p_display: displayName(session.user) });
-    if (joined.error) { toast(joined.error.message || 'Could not join.'); return; }
+    if (joined.error) { toast(plainError(joined.error, 'Could not join.')); return; }
     toast(`You joined ${found.name}.`, { success: true });
     await publishStatus(session.client, session.user);
     await load();

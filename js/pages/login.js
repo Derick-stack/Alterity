@@ -1,3 +1,4 @@
+import { plainError } from '../plain-errors.js';
 import { GOOGLE_SIGN_IN, supabaseConfigured } from '../config.js';
 import { $, $$, h, icon, toast } from '../ui.js';
 import { shake } from '../interactions.js';
@@ -9,18 +10,6 @@ const COPY = {
   recovery: { title: 'Choose a new password', subtitle: 'Pick something you have not used here before.' }
 };
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-
-// Supabase error messages are written for developers; map the common ones to plain language.
-function friendlyError(error) {
-  const message = (error?.message || '').toLowerCase();
-  if (message.includes('invalid login credentials')) return 'That email and password do not match. Check for typos, or reset your password.';
-  if (message.includes('email not confirmed')) return 'Please confirm your email first. Check your inbox (and spam folder) for the link.';
-  if (message.includes('already registered') || message.includes('already been registered')) return 'An account with this email already exists. Try signing in instead.';
-  if (message.includes('rate limit') || message.includes('too many') || error?.status === 429) return 'Too many attempts. Please wait a minute and try again.';
-  if (message.includes('failed to fetch') || message.includes('network')) return 'Could not reach the server. Check your connection and try again.';
-  if (message.includes('should be different')) return 'Your new password must be different from your old one.';
-  return error?.message || 'Something went wrong. Please try again.';
-}
 
 // Where to go after choosing: the page they were opening (only a page of this site), else Today.
 function nextPage() {
@@ -239,7 +228,7 @@ export function initLogin() {
       const api = await getAuth();
       if (!api) return;
       const { error: signInError } = await api.signIn(emailFrom(forms.signin), passwordInput.value);
-      if (signInError) { showError(friendlyError(signInError)); passwordInput.select(); }
+      if (signInError) { showError(plainError(signInError)); passwordInput.select(); }
       else { localStorage.setItem('alterity-entry', 'account'); location.href = nextPage(); }
     });
   }
@@ -260,7 +249,7 @@ export function initLogin() {
       const api = await getAuth();
       if (!api) return;
       const { data, error: signUpError } = await api.createAccount(emailFrom(forms.signup), passwordInput.value, $('#signup-name').value);
-      if (signUpError) return showError(friendlyError(signUpError));
+      if (signUpError) return showError(plainError(signUpError));
       if (data.session) { showStatus('Account created. Taking you to today…'); localStorage.setItem('alterity-entry', 'account'); window.setTimeout(() => { location.href = nextPage(); }, 700); }
       else if (data.user && Array.isArray(data.user.identities) && !data.user.identities.length) {
         // Supabase answers "success" without sending anything when the email is already registered.
@@ -298,7 +287,7 @@ export function initLogin() {
       const { error: resendError } = await api.resendConfirmation(email);
       if (resendError) {
         const limited = /rate|too many|seconds/i.test(resendError.message || '');
-        note.textContent = limited ? 'Too many emails sent for now. Wait a few minutes, then try again.' : friendlyError(resendError);
+        note.textContent = limited ? 'Too many emails sent for now. Wait a few minutes, then try again.' : plainError(resendError);
       } else note.textContent = `Sent again to ${email}.`;
       cooldown(60);
     });
@@ -312,7 +301,7 @@ export function initLogin() {
       const api = await getAuth();
       if (!api) return;
       const { error: resetError } = await api.sendPasswordReset(emailFrom(forms.reset));
-      if (resetError) showError(friendlyError(resetError)); else showStatus('If an account exists for that email, a reset link is on its way. Check your inbox.');
+      if (resetError) showError(plainError(resetError)); else showStatus('If an account exists for that email, a reset link is on its way. Check your inbox.');
     });
   }
   async function submitRecovery(event) {
@@ -324,7 +313,7 @@ export function initLogin() {
       const api = await getAuth();
       if (!api) return;
       const { error: updateError } = await api.supabase.auth.updateUser({ password: passwordInput.value });
-      if (updateError) showError(friendlyError(updateError));
+      if (updateError) showError(plainError(updateError));
       else { showStatus('Password updated. Taking you to your account…'); window.setTimeout(() => { location.href = 'account.html'; }, 800); }
     });
   }
@@ -335,7 +324,7 @@ export function initLogin() {
       const api = await getAuth();
       if (!api) return;
       const { error: linkError } = await api.sendMagicLink(emailFrom(forms.signin));
-      if (linkError) showError(friendlyError(linkError)); else showStatus('Check your inbox: if that email is registered, a sign-in link is on its way.');
+      if (linkError) showError(plainError(linkError)); else showStatus('Check your inbox: if that email is registered, a sign-in link is on its way.');
     });
   }
   async function googleSignIn(event) {
@@ -344,7 +333,7 @@ export function initLogin() {
       const api = await getAuth();
       if (!api) return;
       const { error: oauthError } = await api.signInWithGoogle();
-      if (oauthError) showError(friendlyError(oauthError));
+      if (oauthError) showError(plainError(oauthError));
     });
   }
 }

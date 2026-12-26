@@ -6,7 +6,7 @@ import { addDays, dateKey, dayCodes, fromKey, googleCalendarUrl, occursOn, parse
 import { howOften } from '../commands.js';
 import { ensureEventPush } from '../push.js';
 import { saveQuickEvent } from '../quick-event.js';
-import { STUDY_TIMES, WEIGHTS, guessWeight, parseQuickAdd, planStudy } from '../study-plan.js';
+import { STUDY_TIMES, WEIGHTS, guessWeight, parseQuickAdd, sessionsFor } from '../study-plan.js';
 
 const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const dayLabels = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -373,12 +373,7 @@ export function initCalendar() {
 
   // Your events stay put; the study plan fits around them.
   function buildStudyPlan() {
-    const state = getState();
-    const busyOn = key => {
-      const date = fromKey(key);
-      return state.calendarEvents.filter(event => occursOn(event, date)).map(event => ({ time: event.time, type: event.type, minutes: event.minutes }));
-    };
-    return planStudy({ exams: state.studyExams, weights: state.studyWeights, busyOn, preferred: state.studyPrefs.time, today: new Date() });
+    return sessionsFor(getState());
   }
 
   function renderStudyPlan() {

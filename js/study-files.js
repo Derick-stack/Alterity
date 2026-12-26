@@ -61,7 +61,7 @@ export async function readStudyFile(file, kind = 'notes') {
 
 /** A "📷 Photo of my work" button that types your handwritten steps into `target` for you to check. */
 export function photoWorkButton(target) {
-  const input = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'sr', tabindex: '-1', 'aria-hidden': 'true', 'aria-label': 'Choose a photo' });
+  const input = h('input', { type: 'file', accept: 'image/*', class: 'sr', tabindex: '-1', 'aria-hidden': 'true', 'aria-label': 'Choose a photo' });
   const button = h('button', { type: 'button', class: 'ghost', 'data-photo-work': '' }, '📷 Photo of my work');
   button.addEventListener('click', () => input.click());
   input.addEventListener('change', async () => {

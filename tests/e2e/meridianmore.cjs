@@ -22,6 +22,8 @@ const BASE = 'http://localhost:8765/';
     });
     await ctx.addInitScript(s => { if (!location.host) return; localStorage.setItem('alterity-entry', 'guest'); if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', s); }, JSON.stringify(state));
     const page = await ctx.newPage(); page.on('pageerror', error => { if (!/^Transition was aborted/.test(error.message)) errors.push(`${page.url()} ${error.message}`); });
+    // 10 in the morning, whenever this runs: Meridian doesn't bring up a test after 9 pm.
+    await page.clock.setFixedTime(new Date(new Date().setHours(10, 0, 0, 0)));
     return { ctx, page };
   };
   const data = page => page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')));
