@@ -76,9 +76,12 @@ export function nextDay(event, now = new Date()) {
 }
 const whenOf = (event, now) => { const often = howOften(event.recurrence?.frequency, event.recurrence?.days, event.date, event.recurrence?.interval, event.recurrence?.nth); return often ? `${often}${event.time ? ` at ${clock(event.time)}` : ''}` : `on ${nice(event.date, event.time)}`; };
 /** "on Friday, Mar 12 at 8:00 AM", "every Tuesday at 5:00 PM, starting…, until…", "every day from Monday, Jun 14 to Friday, Jun 18" */
-function whenAll({ repeat, days, date, time, until, interval, nth }) {
-  const often = howOften(repeat, days, date, interval, nth); const at = time ? ` at ${clock(time)}` : '';
-  if (!often) return `on ${nice(date, time)}`;
+/** " for 1 hour 30 minutes", when a length was given. */
+const longFor = ({ minutes, time }) => { const h = Math.floor(minutes / 60); const m = minutes % 60; return time && minutes > 0 ? ` for ${[h && `${h} hour${h === 1 ? '' : 's'}`, m && `${m} minute${m === 1 ? '' : 's'}`].filter(Boolean).join(' ')}` : ''; };
+function whenAll({ repeat, days, date, time, until, interval, nth, minutes = 0 }) {
+  const long = longFor({ minutes, time });
+  const often = howOften(repeat, days, date, interval, nth); const at = time ? ` at ${clock(time)}${long}` : '';
+  if (!often) return `on ${nice(date, time)}${long}`;
   if (repeat === 'daily' && until && !(interval > 1)) return `every day from ${nice(date)} to ${nice(until)}${at}`;
   return `${often}${at}, starting ${nice(date)}${until ? `, until ${nice(until)}` : ''}`;
 }
@@ -87,10 +90,8 @@ const justNext = ({ once }) => (once ? ` That’s just the next one: I can’t r
 /** "First week of June" is a week: say which day was picked, and that another is fine. */
 const pickedDay = ({ vague }) => (vague ? ` That day is my pick for “${vague}”: say “make it Thursday” to change it.` : '');
 /** A card to confirm an event read from a sentence: `parsed` is what parseQuickAdd returns. */
-/** " for 1 hour 30 minutes", when a length was given. */
-const longFor = ({ minutes, time }) => { const h = Math.floor(minutes / 60); const m = minutes % 60; return time && minutes > 0 ? ` for ${[h && `${h} hour${h === 1 ? '' : 's'}`, m && `${m} minute${m === 1 ? '' : 's'}`].filter(Boolean).join(' ')}` : ''; };
 export function eventProposal(parsed, { remind = false, ring = false, defaulted = '' } = {}) {
-  const when = `${whenAll(parsed)}${remind ? '' : longFor(parsed)}`;
+  const when = whenAll(parsed);
   const followable = { parsed, options: { remind, ring } }; // what "make it 7 instead" changes
   const plan = parsed.exam && !remind ? ` It also plans ${WEIGHTS[parsed.weight].offsets.length} study sessions before it.` : '';
   return {
@@ -789,7 +790,7 @@ export function followUp(input, last, now = new Date()) {
     ...(ring ? { reminder: true } : {}), remindedFor: ''
   };
   const only = read.ring && !Object.keys(changes).length;
-  const what = changes.title ? `Rename “${event.title}” to “${parsed.title}”.` : only ? `Remind you about “${event.title}” ${parsed.time ? 'when it starts' : 'at 9:00 AM that day'}.` : `Change “${event.title}” to ${whenAll(parsed).replace(/^on /, '')}${longFor(parsed)}.`;
+  const what = changes.title ? `Rename “${event.title}” to “${parsed.title}”.` : only ? `Remind you about “${event.title}” ${parsed.time ? 'when it starts' : 'at 9:00 AM that day'}.` : `Change “${event.title}” to ${whenAll(parsed).replace(/^on /, '')}.`;
   const exam = examOf(event);
   return {
     kind: 'event-change', confirm: only ? 'Remind me' : 'Change it', href: 'calendar.html', followable: { parsed, options: { ...last.options, ring }, eventId: event.id },
@@ -798,7 +799,7 @@ export function followUp(input, last, now = new Date()) {
       updateCalendarEvent(event.id, next);
       if (exam && next.date !== before.date) setExam(exam, next.date);
       if (read.ring) allowReminders();
-      return { eventId: event.id, text: changes.title ? `Renamed to “${parsed.title}”.` : only ? 'I’ll remind you.' : `Changed: “${parsed.title}” ${whenAll(parsed)}${longFor(parsed)}.`, undo: () => { update(state => { const index = state.calendarEvents.findIndex(item => item.id === event.id); if (index >= 0) state.calendarEvents[index] = before; }); if (exam && next.date !== before.date) setExam(exam, before.date); } };
+      return { eventId: event.id, text: changes.title ? `Renamed to “${parsed.title}”.` : only ? 'I’ll remind you.' : `Changed: “${parsed.title}” ${whenAll(parsed)}.`, undo: () => { update(state => { const index = state.calendarEvents.findIndex(item => item.id === event.id); if (index >= 0) state.calendarEvents[index] = before; }); if (exam && next.date !== before.date) setExam(exam, before.date); } };
     }
   };
 }

@@ -12,6 +12,8 @@ import { disablePush, enablePush } from '../push.js';
 import { askToNotify, niceTime } from '../reminders.js';
 import { addToPhoneCalendar, dailyEvent } from '../phone-calendar.js';
 import { clearLog, readLog } from '../meridian-actions.js';
+import { clearPersonal } from '../device-data.js';
+import { askToSignOut } from '../auth-ui.js';
 
 const THEME_LABELS = { midnight: 'Midnight gold', emerald: 'Emerald', royal: 'Royal blue', ocean: 'Ocean', sunset: 'Warm sunset', rose: 'Rose', violet: 'Midnight violet' };
 const THEME_SWATCH = { midnight: '#d9b25c', emerald: '#58d6a0', royal: '#6f97ff', ocean: '#5cc8e8', sunset: '#ff9a5c', rose: '#f08aa8', violet: '#b48cff' };
@@ -265,7 +267,7 @@ function setupChat() {
     toast('Transcript downloaded');
   });
   $('#chat-clear').addEventListener('click', async () => {
-    if (!await confirmDialog({ title: 'Clear chat history?', message: 'This deletes your saved conversation with Meridian from this browser.', confirmLabel: 'Clear history', danger: true })) return;
+    if (!await confirmDialog({ title: 'Clear chat history?', message: 'This deletes all your chats with Meridian from this browser.', confirmLabel: 'Clear history', danger: true })) return;
     clearChatHistory();
     renderCount();
     toast('Chat history cleared');
@@ -373,14 +375,14 @@ function setupData() {
     toast('Backup restored', { actionLabel: 'Undo', duration: 6000, onAction: () => { restoreData(previous, false); applyTheme(); toast('Restore undone'); } });
   });
   $('#clear').addEventListener('click', async () => {
-    const first = await confirmDialog({ title: 'Delete all data on this device?', message: 'Habits, logs, journal entries, workouts and settings will be removed from this browser.', confirmLabel: 'Continue', danger: true });
+    const first = await confirmDialog({ title: 'Delete all data on this device?', message: `Habits, logs, journal entries, workouts, chats and settings will be removed from this browser.${profiles().list.length > 1 ? ` Only the open profile (“${activeProfile().name}”) is deleted; the others stay.` : ''}`, confirmLabel: 'Continue', danger: true });
     if (!first) return;
     const second = await slideToConfirm({ title: 'Delete everything?', message: 'Export a backup first if you might want this later. You’ll have 5 seconds to undo.', label: 'Slide to delete everything' });
     if (!second) return;
+    const putBack = clearPersonal(); // chats, half-typed words, your weather city…
     const previous = clearData();
-    clearChatHistory();
     applyTheme();
-    toast('Your data was deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { restoreData(previous, false); applyTheme(); toast('Your data was restored.'); } });
+    toast('Your data was deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { restoreData(previous, false); putBack(); applyTheme(); toast('Your data was restored.'); } });
   });
 }
 
@@ -399,8 +401,7 @@ async function setupAccount() {
     const name = user.user_metadata?.display_name || getState().name || user.email;
     const signOut = h('button', { type: 'button', class: 'ghost' }, 'Sign out');
     signOut.addEventListener('click', async () => {
-      const { error } = await supabase.auth.signOut();
-      if (error) { toast(error.message); return; }
+      if (!await askToSignOut(supabase)) return;
       toast('Signed out');
       void setupAccount();
     });

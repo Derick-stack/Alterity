@@ -2,6 +2,8 @@ import { clearData, exportData, getState, update } from '../store.js';
 import { supabaseConfigured } from '../config.js';
 import { $, confirmDialog, h, toast } from '../ui.js';
 import { progressButton } from '../interactions.js';
+import { askToSignOut } from '../auth-ui.js';
+import { clearPersonal } from '../device-data.js';
 
 export async function initAccount() {
   if (!supabaseConfigured) {
@@ -19,10 +21,7 @@ export async function initAccount() {
     const signOut = $('#account-signout');
     signOut.hidden = false;
     signOut.addEventListener('click', async () => {
-      const { error } = await supabase.auth.signOut();
-      if (error) { $('#account-status').textContent = error.message; return; }
-      void import('../sync.js').then(module => module.stopAutoSync?.());
-      location.href = 'index.html';
+      if (await askToSignOut(supabase)) location.href = 'index.html';
     });
     $('#account-name').value = user.user_metadata?.display_name || getState().name;
     $('#account-profile-form').addEventListener('submit', async event => {
@@ -110,6 +109,7 @@ export async function initAccount() {
       }
       await supabase.auth.signOut();
       clearData();
+      clearPersonal();
       location.href = 'index.html';
     }
   } catch (error) {

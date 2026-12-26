@@ -63,6 +63,86 @@ const events = page => page.evaluate(() => JSON.parse(localStorage.getItem('lass
     await ctx.close();
   }
 
+  // Two tabs open: neither writes over the other, and each shows what the other did.
+  {
+    const { ctx, page: one } = await open(browser, 'calendar.html');
+    const two = await ctx.newPage(); await two.clock.setFixedTime(new Date('2027-03-10T10:00:00')); await two.goto(BASE + 'calendar.html'); await two.locator('#quick-add-input').waitFor();
+    const three = await ctx.newPage(); await three.clock.setFixedTime(new Date('2027-03-10T10:00:00')); await three.goto(BASE + 'calendar.html'); await three.locator('#quick-add-input').waitFor();
+    const add = async (page, text) => { const before = (await events(page)).length; await page.fill('#quick-add-input', text); await page.press('#quick-add-input', 'Enter'); await page.waitForFunction(count => (JSON.parse(localStorage.getItem('lassitude')).calendarEvents || []).length > count, before); };
+    await add(one, 'dentist tomorrow at 3'); await add(two, 'band tomorrow at 5'); await add(one, 'lunch tomorrow at 12');
+    const titles = (await events(one)).map(event => event.title).sort().join();
+    ok(titles === 'Band,Dentist,Lunch', 'two tabs: everything added in either one is kept', titles);
+    // Coming back to a tab where nothing was going on: it shows what the others did.
+    await three.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    ok(await three.locator('.event-title', { hasText: 'Lunch' }).first().waitFor({ state: 'attached', timeout: 6000 }).then(() => true, () => false), 'a tab you come back to shows it');
+    // Coming back to one where you were typing: it asks instead of wiping what you typed.
+    await two.fill('#quick-add-input', 'half a sent'); await add(one, 'walk tomorrow at 1');
+    await two.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    ok(await two.getByRole('button', { name: 'Refresh' }).waitFor({ timeout: 4000 }).then(() => true, () => false) && await two.inputValue('#quick-add-input') === 'half a sent', 'one where you were typing offers Refresh and keeps your words');
+    await ctx.close();
+  }
+
+  // Signing out: asked first, and a shared computer can be left clean.
+  {
+    const ME = { id: '00000000-0000-4000-8000-000000000001', email: 'me@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: { provider: 'email' } };
+    const signedIn = async ({ offline = false } = {}) => {
+      const cloud = require('../fake-database.cjs')(); cloud.db = { settings: [{ user_id: ME.id, data: { onboarding: { completed: true, skipped: true, startedAt: 1 } } }] };
+      const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 1280, height: 800 } });
+      await ctx.addInitScript(me => {
+        if (!location.host || localStorage.getItem('was-signed-in')) return; localStorage.setItem('was-signed-in', '1'); localStorage.setItem('alterity-whats-new', '9999');
+        localStorage.setItem('lassitude', JSON.stringify({ name: 'Sam', onboarding: { completed: true, skipped: true, startedAt: 1 }, reminders: { enabled: false }, accountSync: { migratedUserId: me.id }, journal: [{ id: 'j1', date: '2027-03-09', type: 'reflection', text: 'Only for me', at: 1 }] }));
+        localStorage.setItem('lassitude-nadir-chat', JSON.stringify([{ role: 'user', text: 'something private', at: 1 }])); localStorage.setItem('alterity-weather-place', '{"name":"Austin"}');
+        localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: me }));
+      }, ME);
+      await ctx.route('**/auth/v1/**', route => route.fulfill({ status: route.request().url().includes('logout') ? 204 : 200, contentType: 'application/json', body: route.request().url().includes('logout') ? '' : JSON.stringify(ME) }));
+      let down = false; await ctx.route('**/rest/v1/**', route => (down ? route.abort() : cloud.rest(route)));
+      await ctx.route('**/functions/v1/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+      const page = await ctx.newPage(); page.on('pageerror', error => { if (!/^Transition was/.test(error.message)) errors.push(`sign out: ${error.message}`); });
+      await page.goto(BASE + 'index.html'); await page.locator('.account-chip .sync-dot[data-sync="ok"]').waitFor({ timeout: 15000 });
+      if (offline) down = true;
+      return { ctx, page, cloud };
+    };
+    const left = page => page.evaluate(() => Object.entries({ ...localStorage }).filter(([, value]) => /Only for me|something private|Austin/.test(value)).map(([key]) => key));
+    const a = await signedIn();
+    await a.page.locator('.auth-signout').click();
+    await a.page.getByRole('button', { name: 'Cancel' }).click();
+    ok(await a.page.locator('.account-chip').count() === 1, '“Cancel” keeps you signed in');
+    await a.page.locator('.auth-signout').click();
+    await a.page.locator('#signout-shared').check();
+    await a.page.locator('dialog[open]').getByRole('button', { name: 'Sign out' }).click();
+    await a.page.waitForURL(/login\.html/, { timeout: 15000 });
+    ok(!(await left(a.page)).length, 'signing out of a shared computer leaves no journal, chat or city behind', (await left(a.page)).join());
+    ok((a.cloud.db.journal_entries || []).some(row => /Only for me/.test(JSON.stringify(row))), 'after everything was sent to the account', JSON.stringify(Object.keys(a.cloud.db)));
+    await a.page.goto(BASE + 'journal.html');
+    ok(/login\.html/.test(a.page.url()), 'and the next person starts at the sign-in page', a.page.url());
+    await a.ctx.close();
+    const b = await signedIn({ offline: true });
+    await b.page.locator('.auth-signout').click(); await b.page.locator('#signout-shared').check();
+    await b.page.locator('dialog[open]').getByRole('button', { name: 'Sign out' }).click();
+    await b.page.getByText(/nothing was removed/).waitFor({ timeout: 20000 });
+    let kept = await left(b.page);
+    ok(['lassitude', 'lassitude-nadir-chat', 'alterity-weather-place'].every(key => kept.includes(key)), 'if it can’t be sent, nothing is removed', (await left(b.page)).join());
+    await b.ctx.close();
+    const c = await signedIn();
+    await c.page.locator('.auth-signout').click();
+    await c.page.locator('dialog[open]').getByRole('button', { name: 'Sign out' }).click();
+    await c.page.locator('.toast-text', { hasText: 'Signed out' }).waitFor();
+    kept = await left(c.page);
+    ok(['lassitude', 'lassitude-nadir-chat', 'alterity-weather-place'].every(key => kept.includes(key)), 'signing out on your own device keeps it there, as before', (await left(c.page)).join());
+    await c.ctx.close();
+  }
+
+  // Settings counts and clears every chat, and “Delete all data” can be undone with the chats.
+  {
+    const { ctx, page } = await open(browser, 'index.html', { state: { name: 'Sam' } });
+    await page.evaluate(() => { localStorage.setItem('lassitude-nadir-chat', '[]'); localStorage.setItem('alterity-chats', JSON.stringify({ active: 'b', list: [{ id: 'a', title: 'Old one', at: 1 }, { id: 'b', title: 'New chat', at: 2 }] })); localStorage.setItem('alterity-chat-a', JSON.stringify([{ role: 'user', text: 'old secret', at: 1 }, { role: 'assistant', text: 'ok', at: 2 }])); });
+    await page.goto(BASE + 'settings.html#chat-count'); await page.locator('#chat-count').waitFor();
+    ok(/^2 messages/.test(await page.locator('#chat-count').innerText()) && await page.locator('#chat-clear').isEnabled(), 'an empty open chat doesn’t hide the other chats from Settings', await page.locator('#chat-count').innerText());
+    await page.locator('#chat-clear').click(); await page.locator('dialog[open]').getByRole('button', { name: 'Clear history' }).click(); await page.waitForTimeout(300);
+    ok(await page.evaluate(() => !JSON.stringify({ ...localStorage }).includes('old secret')), 'and “Clear” clears them all');
+    await ctx.close();
+  }
+
   // The "are you sure?" box says what it is to a screen reader.
   {
     const { ctx, page } = await open(browser, 'faith.html', { state: filled(), when: null });

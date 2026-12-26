@@ -1,7 +1,8 @@
 // Small touches that make Alterity feel like yours: Private mode, app sounds, smart reminders,
 // profiles, home layout, a greeting that follows your priorities, and milestone memories.
 import { showReminder } from './reminders.js';
-import { RUN_KEYS, getDayKey, getState, personalHour, subscribe, update } from './store.js';
+import { getDayKey, getState, personalHour, subscribe, update } from './store.js';
+import { dropProfile, swapPersonal } from './device-data.js';
 import { occupied, h, toast } from './ui.js';
 
 /* ---------- Private mode: blur journals, prayers, notes and chats until tapped ---------- */
@@ -95,13 +96,8 @@ export function switchProfile(id) {
   if (id === all.active || !all.list.some(item => item.id === id)) return false;
   if (signedIn()) { toast('Sign out first: your account syncs one profile.'); return false; }
   localStorage.setItem(`${DATA}@${all.active}`, localStorage.getItem(DATA) || '{}');
-  // A timer or workout in progress stays with the person who started it.
-  Object.values(RUN_KEYS).forEach(key => {
-    const [mine, theirs] = [localStorage.getItem(key), localStorage.getItem(`${key}@${id}`)];
-    if (mine) localStorage.setItem(`${key}@${all.active}`, mine);
-    if (theirs) localStorage.setItem(key, theirs); else localStorage.removeItem(key);
-    localStorage.removeItem(`${key}@${id}`);
-  });
+  // Chats with Meridian, a timer or workout in progress and half-typed words stay with the person they belong to.
+  swapPersonal(all.active, id);
   const next = all.list.find(item => item.id === id);
   const stored = localStorage.getItem(`${DATA}@${id}`);
   localStorage.setItem(DATA, stored || JSON.stringify({ name: '', onboarding: { completed: true, skipped: true, startedAt: Date.now() } }));
@@ -128,7 +124,7 @@ export function renameProfile(id, name) {
 export function deleteProfile(id) {
   const all = profiles();
   if (id === all.active || id === 'main') return false;
-  [DATA, ...Object.values(RUN_KEYS)].forEach(key => localStorage.removeItem(`${key}@${id}`));
+  dropProfile(id);
   saveProfiles({ ...all, list: all.list.filter(item => item.id !== id) });
   return true;
 }

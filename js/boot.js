@@ -11,8 +11,12 @@ import { showOnboardingIfNeeded } from './pages/onboarding.js';
 import { startReminders } from './reminders.js';
 import { initAuthHeader } from './auth-ui.js';
 import { mountRunPill } from './run-pill.js';
+import { showFresh } from './fresh.js';
+import { onOtherTab } from './store.js';
 
 captureErrors();
+// Something was saved in another tab: this one shows it when you come back to it.
+onOtherTab(() => showFresh('Updated with what you did in your other tab.'));
 mountLock();
 mountShell();
 if (!['loginPage', 'accountPage'].includes(document.body.dataset.page)) mountRunPill();

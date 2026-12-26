@@ -5,7 +5,9 @@ import { readFileSync } from 'node:fs';
 
 process.env.TZ = 'America/New_York';
 const memory = {};
-globalThis.localStorage = { getItem: key => memory[key] ?? null, setItem: (key, value) => { memory[key] = String(value); }, removeItem: key => { delete memory[key]; } };
+const storage = { getItem: key => memory[key] ?? null, setItem: (key, value) => { memory[key] = String(value); }, removeItem: key => { delete memory[key]; }, clear: () => Object.keys(memory).forEach(key => delete memory[key]) };
+// Like a real one: its keys can be listed.
+globalThis.localStorage = new Proxy({}, { get: (target, name) => storage[name] ?? memory[name], ownKeys: () => Object.keys(memory), getOwnPropertyDescriptor: (target, name) => (name in memory ? { value: memory[name], enumerable: true, configurable: true } : undefined) });
 globalThis.window = { setTimeout, clearTimeout };
 
 const root = new URL('..', import.meta.url);
@@ -2661,6 +2663,7 @@ test('follow-ups: the event’s own week, lengths, later/earlier, “cancel it�
   assert.match(say('run tomorrow at 7am', 'make it in the evening'), /Dec 26 at 7:00\sPM/);
   // How long it is, and the card says so.
   for (const [then, want] of [['make it an hour', /for 1 hour\./], ['make it 2 hours long', /for 2 hours\./], ['for 45 minutes', /for 45 minutes\./], ['make it an hour and a half', /for 1 hour 30 minutes\./], ['make it 5 to 6:30', /at 5:00\sPM for 1 hour 30 minutes\./]]) assert.match(say('chem study tomorrow at 7', then), want, then);
+  assert.match((parseCommand('i work every saturday from 10 to 4', NOW) || understand('i work every saturday from 10 to 4', NOW)).summary, /every Saturday at 10:00\sAM for 6 hours, starting Saturday, Dec 26\./);
   // The time, said other ways.
   for (const then of ['6:45 actually', 'make it 6:45', 'no 6:45', 'wait 6:45pm', 'can we do 6:45', 'lets do 6:45', 'its at 6:45', 'it starts at 6:45', '6:45', 'on second thought make it 6:45', 'change it to 6:45 pls', 'reschedule it to 6:45']) assert.match(say('practice at 5 tomorrow', then) || '', /at 6:45\sPM/, then);
   for (const [then, time] of [['push it back 15 minutes', '5:15'], ['push it back an hour', '6:00'], ['make it an hour later', '6:00'], ['an hour later', '6:00'], ['make it 30 min earlier', '4:30'], ['move it up an hour', '4:00'], ['30 minutes earlier please', '4:30'], ['bump it back half an hour', '5:30']]) assert.match(say('practice at 5 tomorrow', then) || '', new RegExp(`at ${time}\\sPM`), then);
@@ -2746,4 +2749,69 @@ test('Meridian: to-dos and chapters: “cross off essay”, “what’s on my li
   assert.equal(read('i read psalm 23').kind, 'faith');
   assert.match(read('pause the timer').text, /timer/i); assert.match(read('pause the timer').links[0].href, /focus\.html#timer/);
   assert.match(read('make me a study guide for chem').text, /Study/); assert.match(read('i did my homework').text, /nice/i);
+});
+
+test('your data on this device: every chat counts, and nothing personal is left when you take it off', async () => {
+  const device = await import(new URL('js/device-data.js', root));
+  const nadir = await import(new URL('js/nadir.js', root)); const chats = await import(new URL('js/chats.js', root)); const extras = await import(new URL('js/extras.js', root));
+  localStorage.clear(); store.clearData();
+  const said = (text, at) => localStorage.setItem('lassitude-nadir-chat', JSON.stringify([{ role: 'user', text, at }, { role: 'assistant', text: 'Sure.', at: at + 1 }]));
+  said('chem help', 1); chats.newChat(); said('prayer for grandma', 100); chats.newChat();
+  // The open chat is empty, but the other two still exist: they're counted, exported and cleared.
+  assert.equal(nadir.chatMessageCount(), 4);
+  assert.match(nadir.chatTranscript(), /prayer for grandma[\s\S]*chem help/);
+  nadir.clearChatHistory();
+  assert.equal(nadir.chatMessageCount(), 0); assert.equal(Object.keys(localStorage).some(key => key.startsWith('alterity-chat-')), false);
+
+  // Taking your data off: chats, logs, places and half-typed words go; the lock, the guest pass and other profiles stay.
+  said('private', 5); chats.newChat();
+  const mine = { 'alterity-weather-place': '{"name":"Austin"}', 'alterity-ai-actions': '[{"summary":"Add “Therapy”"}]', 'alterity-recent': '["therapy"]', 'lassitude-workout-coach': '[{"text":"hi"}]', 'alterity-drafts': '{"journal":"dear"}', 'alterity-meridian-first': 'x', 'alterity-ai-feedback': '[]' };
+  const kept = { 'alterity-entry': 'guest', 'alterity-lock': '{"pin":1}', 'alterity-whats-new': '1', 'lassitude@p1': '{"name":"Sis"}', 'alterity-chats@p1': '{}', 'someone-elses-app': '1' };
+  for (const [key, value] of Object.entries({ ...mine, ...kept })) localStorage.setItem(key, value);
+  const putBack = device.clearPersonal();
+  for (const key of Object.keys(mine)) assert.equal(localStorage.getItem(key), null, key);
+  assert.equal(Object.keys(localStorage).some(key => /chat/.test(key) && !key.includes('@')), false, 'no chats');
+  for (const [key, value] of Object.entries(kept)) assert.equal(localStorage.getItem(key), value, key);
+  putBack();
+  for (const [key, value] of Object.entries(mine)) assert.equal(localStorage.getItem(key), value, `${key} is back after Undo`);
+  assert.match(nadir.chatTranscript(), /private/);
+
+  // Profiles: chats and the rest move with the person, and never show up for the other one.
+  localStorage.clear(); store.clearData(); globalThis.location ??= {}; globalThis.location.reload ??= () => {}; globalThis.sessionStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
+  localStorage.setItem('lassitude', '{"name":"Sam"}'); said('sam only', 9);
+  const id = extras.addProfile('Sis');
+  assert.equal(extras.switchProfile(id), true);
+  assert.equal(nadir.chatMessageCount(), 0, 'the other profile starts without Sam’s chat');
+  said('sis only', 10);
+  assert.equal(extras.switchProfile('main'), true);
+  assert.match(nadir.chatTranscript(), /sam only/); assert.doesNotMatch(nadir.chatTranscript(), /sis only/);
+  extras.deleteProfile(id);
+  assert.equal(Object.keys(localStorage).some(key => key.endsWith(`@${id}`)), false, 'a deleted profile leaves nothing');
+  localStorage.clear(); store.clearData();
+});
+
+test('two tabs: a tab never saves an older copy over what another tab just saved', () => {
+  localStorage.clear(); store.clearData();
+  store.update(state => { state.name = 'Sam'; });
+  // Another tab adds an event, straight into the saved data.
+  const other = JSON.parse(localStorage.getItem('lassitude'));
+  other.calendarEvents = [{ id: 'band', title: 'Band', date: '2027-03-11', time: '17:00', type: 'custom', recurrence: { frequency: 'none', interval: 1, days: [], until: '' } }]; other.water = { '2027-03-10': 3 };
+  localStorage.setItem('lassitude', JSON.stringify(other));
+  // This one saves something else: both are there.
+  store.addCalendarEvent({ title: 'Lunch', date: '2027-03-11', time: '12:00', type: 'custom', recurrence: { frequency: 'none', interval: 1, days: [], until: '' } });
+  assert.deepEqual(store.getState().calendarEvents.map(event => event.title).sort(), ['Band', 'Lunch']);
+  assert.equal(JSON.parse(localStorage.getItem('lassitude')).water['2027-03-10'], 3);
+  // Just looking (coming back to this tab) picks it up too, and says something changed only when it did.
+  other.calendarEvents.push({ ...other.calendarEvents[0], id: 'choir', title: 'Choir' }); localStorage.setItem('lassitude', JSON.stringify(other));
+  let heard = 0; const off = store.subscribe(() => { heard += 1; });
+  assert.equal(store.refreshState(), true); assert.equal(heard, 1); assert.ok(store.getState().calendarEvents.some(event => event.title === 'Choir'));
+  assert.equal(store.refreshState(), false); assert.equal(heard, 1);
+  // Signed out of a shared computer in the other tab: this one doesn't bring the data back.
+  localStorage.removeItem('lassitude');
+  assert.equal(store.refreshState(), true); assert.equal(store.getState().name, ''); assert.equal(store.getState().calendarEvents.length, 0);
+  store.update(state => { state.xp += 5; });
+  assert.doesNotMatch(localStorage.getItem('lassitude'), /Choir|Sam/);
+  // Storage that's broken or full never loses what's in memory.
+  localStorage.setItem('lassitude', '{broken'); assert.equal(store.refreshState(), false);
+  off(); localStorage.clear(); store.clearData();
 });

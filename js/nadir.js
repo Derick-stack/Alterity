@@ -11,7 +11,7 @@ import { SAID, languageOf, restoreTitle, smallTalk, toEnglish, translate, withou
 import { weatherAsk, weatherReply } from './weather.js';
 import { canSpeak, stopSpeaking, toggleSpeak } from './speak.js';
 import { firstWord, markSaid } from './meridian-first.js';
-import { allChatKeys, deleteOpenChat, listChats, newChat, switchChat } from './chats.js';
+import { allChatKeys, deleteOpenChat, everyChat, listChats, newChat, switchChat } from './chats.js';
 import { fixTypos, understand } from './meridian-answers.js';
 import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
 import { workoutForDay } from './workout-plan.js';
@@ -550,7 +550,8 @@ function saveHistory(history) {
   try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-MAX_HISTORY))); } catch { /* History is a convenience; the chat still works without it. */ }
 }
 
-export const chatMessageCount = () => loadHistory().length;
+/** Messages in all of your chats, not just the open one. */
+export const chatMessageCount = () => everyChat().reduce((sum, chat) => sum + chat.messages.length, 0);
 // Answers to a card ("Add “Dentist”…?"), in words instead of a tap.
 const YES = /^(?:(?:yes|yeah|yea|yep|yup|ya|sure(?: thing)?|ok(?:ay)?|k|kk|cool|great|perfect|awesome|nice|good|correct|right|exactly|absolutely|definitely|of course|confirm(?:ed)?|(?:please )?(?:do|add|save|set|log) (?:it|that|them)|go (?:ahead|for it)|(?:that )?(?:sounds|looks) (?:good|great|right)|that works|works for me|that'?s (?:right|correct|good|fine)|please(?: do)?|s[ií]|claro|dale|vale|oui|d'accord|sim|pode ser)[,.!\s]*)+(?:meridian)?[.!]*$/i;
 const NO = /^(?:no+|nah|nope|cancel(?: (?:it|that|this))?|never ?mind|nvm|(?:no )?(?:don'?t|do not)(?: (?:add|set|do|save) (?:it|that))?|forget (?:it|that)|scratch that|stop|no (?:thanks?|thank you)|non|não)[.!]*$/i;
@@ -560,10 +561,12 @@ const THANKS = /^(?:(?:ok(?:ay)?|great|cool|perfect|awesome)[,.!\s]+)?(?:thanks?
 export function clearChatHistory() { try { allChatKeys().forEach(key => localStorage.removeItem(key)); } catch { /* nothing saved */ } saveHistory([]); }
 
 export function chatTranscript() {
-  return loadHistory().map(item => {
+  const written = messages => messages.map(item => {
     const when = item.at ? new Date(item.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
     return `[${when}] ${item.role === 'user' ? 'You' : 'Meridian'}: ${item.text}`;
   }).join('\n\n');
+  const chats = everyChat().filter(chat => chat.messages.length);
+  return chats.length > 1 ? chats.map(chat => `===== ${chat.title} =====\n\n${written(chat.messages)}`).join('\n\n\n') : written(chats[0]?.messages || []);
 }
 
 const formatTime = at => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });

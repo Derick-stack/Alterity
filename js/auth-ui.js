@@ -1,11 +1,43 @@
 import { mayHaveSession, supabaseConfigured } from './config.js';
-import { $, h, toast } from './ui.js';
+import { $, confirmDialog, h, toast } from './ui.js';
+import { showFresh } from './fresh.js';
 
 let currentUser = null;
 let showSync = null;
 let client = null;
 const syncingUsers = new Set();
 const loadedUsers = new Set();
+
+/**
+ * "Sign out?", with the choice to take your data off this device, for a school or shared computer: without it, the
+ * next person could open your journal in guest mode. Your data is sent to your account first; if that doesn't work,
+ * nothing is removed. Resolves true once you're signed out (and still on this page).
+ */
+export async function askToSignOut(auth) {
+  const shared = h('input', { type: 'checkbox', id: 'signout-shared' });
+  const yes = await confirmDialog({
+    title: 'Sign out?', message: 'Everything is saved in your account.', confirmLabel: 'Sign out',
+    body: h('label', { class: 'check-row', for: 'signout-shared' }, shared, h('span', {}, 'This is a shared or school computer: also remove my journal, chats and everything else from it.'))
+  });
+  if (!yes) return false;
+  const sync = await import('./sync.js');
+  if (shared.checked) {
+    toast('Saving everything to your account first…');
+    const sent = await sync.syncNow().catch(error => ({ ok: false, message: error.message }));
+    if (!sent.ok) { toast('Not everything has reached your account yet, so nothing was removed and you’re still signed in. Check your connection and try again.', { duration: 8000 }); return false; }
+  }
+  const { error } = await auth.auth.signOut();
+  if (error) { toast(error.message); return false; }
+  sync.stopAutoSync();
+  if (!shared.checked) return true;
+  const [{ clearData }, { clearPersonal }] = await Promise.all([import('./store.js'), import('./device-data.js')]);
+  clearData();
+  clearPersonal();
+  ['alterity-entry', 'alterity-lock', 'lassitude'].forEach(key => localStorage.removeItem(key));
+  sessionStorage.clear();
+  location.replace('login.html?left=1');
+  return false;
+}
 
 export async function initAuthHeader() {
   const bar = $('.bar');
@@ -23,8 +55,7 @@ export async function initAuthHeader() {
     const initial = name.trim().charAt(0).toUpperCase() || 'A';
     const signout = h('button', { type: 'button', class: 'ghost auth-signout' }, 'Sign out');
     signout.addEventListener('click', async () => {
-      const { error } = await client.auth.signOut();
-      if (error) toast(error.message); else { currentUser = null; renderGuest(); void import('./sync.js').then(module => module.stopAutoSync()); toast('Signed out. Guest mode remains available.'); }
+      if (await askToSignOut(client)) { currentUser = null; renderGuest(); toast('Signed out. Guest mode remains available.'); }
     });
     const dot = h('span', { class: 'sync-dot', 'data-sync': 'syncing', 'aria-hidden': 'true' });
     const said = h('span', { class: 'sr' }, '');
@@ -70,6 +101,8 @@ async function migrateOrLoad(user) {
     const [{ syncOnSignIn }, { confirmDialog }] = await Promise.all([import('./sync.js'), import('./ui.js')]);
     const result = await syncOnSignIn(user, confirmDialog, toast);
     if (result.ok) loadedUsers.add(user.id);
+    // Pages draw before the account has loaded: show what it brought, like an event added on your laptop.
+    if (result.changed) showFresh();
     if (result.reason === 'declined') {
       sessionStorage.setItem('lassitude-sync-declined', user.id);
       // Never stay "signed in" while nothing syncs: a no means this device stays a guest.

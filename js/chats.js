@@ -88,5 +88,8 @@ export function deleteOpenChat() {
   return saved.active;
 }
 
-/** Every chat's messages (for "delete my data" and the chat export). */
+/** Every chat with its messages, newest first: [{ id, title, messages }]. */
+export const everyChat = () => listChats().map(chat => ({ id: chat.id, title: chat.title, messages: chat.open ? read(OPEN_KEY, []) : read(keyOf(chat.id), []) }));
+
+/** Every chat's keys (for "clear chat history"). */
 export function allChatKeys() { return [OPEN_KEY, INDEX_KEY, ...index().list.map(item => keyOf(item.id))]; }

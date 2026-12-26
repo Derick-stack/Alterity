@@ -90,7 +90,8 @@ export function initHome() {
     if (location.hash !== '#nadir') return;
     const fold = $('#more-today');
     if (fold) fold.open = true;
-    setTimeout(() => { $('#nadir')?.scrollIntoView({ block: 'start' }); $('#nadir textarea')?.focus({ preventScroll: true }); }, 60);
+    // Not if you've already started typing somewhere: your words would end up in the wrong box.
+    setTimeout(() => { if (document.activeElement?.matches('input, textarea, select')) return; $('#nadir')?.scrollIntoView({ block: 'start' }); $('#nadir textarea')?.focus({ preventScroll: true }); }, 60);
   };
   openChat();
   addEventListener('hashchange', openChat);

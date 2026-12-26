@@ -116,7 +116,7 @@ function chapter(said, now, state) {
 function odds(said, now, state, { ai = false } = {}) {
   if (/^(?:please\s+)?(?:pause|resume|unpause|restart|continue)\s+(?:my |the )?(?:focus |study )?(?:timer|session|pomodoro)[.!]?$/i.test(said)) return show('The focus timer has its own Pause button. Here it is.', [to('Open the focus timer', 'focus.html#timer')]);
   if (/^i(?:'ve| have)?\s+(?:just\s+)?(?:did|finished|done|completed)\s+(?:all\s+)?(?:of\s+)?my\s+(?:homework|hw|assignments?|chores)[.!]*$/i.test(said)) return show('Nice, that’s done! To count the time, say “I studied for 30 minutes”.', [to('Open Study', 'focus.html#study')]);
-  if (!ai && /\b(?:make|create|write|build|give)\b.*\b(?:study guide|flash ?cards?|practice (?:test|quiz)|cheat ?sheet)\b/i.test(said)) return show('Flashcards, practice tests and study guides are made in Study, from your own notes. Add a note for the class (or snap a photo of one) and it turns into cards. Sign in and I can write new questions here too.', [to('Open Study', 'focus.html#study'), to('Add a note', 'focus.html#notes')]);
+  if (!ai && /\b(?:make|create|write|build|give)\b.*\b(?:study guide|cheat ?sheet)\b/i.test(said)) return show('Study guides are made in Study, from your own notes: add a note for the class (or snap a photo of one) and it turns into flashcards and a cheat sheet. Sign in and I can write one here too.', [to('Open Study', 'focus.html#study'), to('Add a note', 'focus.html#notes')]);
   return null;
 }
 
