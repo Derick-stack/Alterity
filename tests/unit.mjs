@@ -3337,6 +3337,19 @@ test('without the AI, something serious it didn’t quite get still points to he
   assert.match(off('my dad left us'), /That sounds hard/); assert.match(off('my parents are getting divorced'), /That sounds hard/);
 });
 
+test('the workout coach reads “start”, a program’s name, and pain before exercises', async () => {
+  const { bodyTrouble, programsNamed, wantsToStart } = await import(new URL('js/workout-plan.js', root));
+  for (const words of ['start', 'start it', 'Start my workout!', 'start it now', 'can we start', 'let’s go', 'lets go', 'let’s do it', 'im ready', 'I’m ready to train', 'ok start', 'begin', 'i want to start', 'start today’s workout', 'do my workout']) assert.equal(wantsToStart(words), true, words);
+  for (const words of ['start a program', 'how do i start', 'i want to start working out', 'when do i start', 'start over', 'start on monday', 'i already started', 'what’s my workout today?', 'show my week', 'equip a program', 'go easy', 'do it', '']) assert.equal(wantsToStart(words), false, words);
+  const programs = [['ppl-3', 'Push / Pull / Legs'], ['dumbbell-full-body', 'Dumbbells-only full body'], ['full-body-3', '3-day full body'], ['upper-lower-4', '4-day upper / lower'], ['home-hiit-20', '20-minute home intervals'], ['mobility-recovery', 'Mobility and recovery']].map(([id, title]) => ({ id, title }));
+  const named = (words, listed = true) => programsNamed(words, programs, { listed }).map(program => program.id).join();
+  for (const [words, id] of [['push pull legs', 'ppl-3'], ['ppl', 'ppl-3'], ['the dumbbell one', 'dumbbell-full-body'], ['equip upper lower', 'upper-lower-4'], ['number 3', 'full-body-3'], ['the last one', 'mobility-recovery'], ['the 2nd one please', 'dumbbell-full-body'], ['hiit', 'home-hiit-20'], ['full body', 'dumbbell-full-body,full-body-3'], ['yes', ''], ['chest', ''], ['what is this', '']]) assert.equal(named(words), id, words);
+  assert.equal(named('the second one', false), '', 'a place in a list counts only while the list is what was just said');
+  const trouble = words => { const found = bodyTrouble(words); return found ? [found.kind, found.joint].filter(Boolean).join(' ') : ''; };
+  for (const [words, kind] of [['my back hurts', 'pain back'], ['i hurt my knee', 'pain knees'], ['squats hurt my knees', 'pain knees'], ['my shoulder hurts what can i do', 'pain shoulders'], ['my wrist aches', 'pain wrists'], ['i pulled a muscle', 'pain'], ['my ankle is swollen', 'pain'], ['my chest is tight', 'pain'], ['it hurts when i squat', 'pain'], ['i pulled my hamstring', 'pain'], ['i feel dizzy', 'unwell'], ['i can’t catch my breath', 'unwell'], ['i threw up', 'unwell'], ['my legs are so sore', 'sore'], ['i’m tired', 'sore']]) assert.equal(trouble(words), kind, words);
+  for (const words of ['chest exercises', 'back workout', 'leg day', 'back day today', 'calf raises', 'no pain no gain', 'what’s my workout today?', 'arms', 'i like pull ups', 'side plank', 'how much rest between sets', 'tight schedule this week', 'i broke my bench pr', 'i pulled a 300 pound deadlift', 'it won’t hurt to try', 'how do i avoid injury']) assert.equal(trouble(words), '', words);
+});
+
 test('opening a page: every file it starts with is named up front, so they all arrive in one trip', async () => {
   const { filesFor, pages, withPreloads } = await import(new URL('scripts/preloads.mjs', root));
   assert.ok(pages().length >= 17);

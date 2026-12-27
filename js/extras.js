@@ -239,7 +239,7 @@ export function liteGlass(nav = navigator) {
 export const WHATS_NEW = {
   version: '2026-12-27.2',
   items: [
-    'Meridian fits your phone’s screen, and you can answer a card any way you like: “confirm”, “nvm”, “wrong day”, “did you add it?”. A card you leave waiting is still there when you come back.',
+    'Meridian and the workout coach take any answer: “confirm”, “nvm”, “wrong day”, “did you add it?”. A card you leave waiting is still there when you come back, and Meridian now fits your phone’s screen.',
     'Clear your head: on Today, type everything on your mind, one thing per line, and Alterity puts each one on your calendar or your to-do list.',
     'Sleep: tell Today (or Meridian) how long you slept and see your week on Progress. “Day at a glance” puts all of today on one screen.',
     'One line a day in your Journal, and on Goals, a word for the year and a life wheel to see where life feels out of balance.',

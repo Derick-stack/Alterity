@@ -587,7 +587,8 @@ input.switch:focus-visible{outline:3px solid var(--gold2);outline-offset:3px}
 .ai-typing-indicator .dot:nth-child(2){animation-delay:-.16s}
 @keyframes typingPulse{0%,80%,100%{transform:scale(.6);opacity:.4}40%{transform:scale(1);opacity:1}}
 .nadir-time{font-size:.75rem;color:var(--muted)}
-.nadir-user .nadir-time{color:inherit}
+:is(.nadir-user,.coach-user) .nadir-time{color:inherit}
+.coach-msg>.nadir-time{display:block;margin-top:.35rem;text-align:right}
 .nadir-msg{animation:msg-in .22s ease-out both}
 @keyframes msg-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .nadir-card .nadir-log{background:color-mix(in srgb,var(--bg1) 55%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
@@ -2319,16 +2320,19 @@ html.app-locked body>*:not(.lock-screen){visibility:hidden}
    above the bottom bar. --around is everything around the messages (js/nadir.js measures it). */
 @media(max-width:700px){
 	.nadir-card{padding-top:1rem}
-	.nadir-head{flex-wrap:nowrap;align-items:center}
-	.nadir-head h2{margin:0!important;white-space:nowrap}
+	:is(.nadir-card,.coach-card) .nadir-head{gap:.3rem .6rem;align-items:center}
+	:is(.nadir-card,.coach-card) .nadir-head h2{margin:0!important;white-space:nowrap}
 	.nadir-tutor-btn{white-space:nowrap}
 	.nadir-head-tools{flex-wrap:nowrap;margin:0}
-	.card .nadir-sub,.nadir-mode{display:none}
+	:is(.nadir-card,.coach-card) .nadir-sub,.nadir-card .nadir-mode{display:none}
 	.nadir-mode-note{margin:.4rem 0 .5rem}
 	.nadir-card .nadir-log{--below:calc(.8rem + .6rem + 64px + .4rem + env(safe-area-inset-bottom,0px));height:max(10rem,calc(100vh - var(--header-h) - var(--around,13.4rem) - var(--below)));height:max(10rem,calc(100svh - var(--header-h) - var(--around,13.4rem) - var(--below)));max-height:none;margin:0 -.4rem .5rem;padding:.6rem}
 	.nadir-msg{max-width:92%}
-	.nadir-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -1.4rem .5rem;padding:0 1.4rem}
-	.nadir-chips::-webkit-scrollbar{display:none}
+	:is(.nadir-card,.coach-card) .nadir-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -1.4rem .5rem;padding:0 1.4rem}
+	:is(.nadir-card,.coach-card) .nadir-chips::-webkit-scrollbar{display:none}
+	.coach-card{grid-template-columns:minmax(0,1fr)}
+	.coach-equipment{min-width:0}
+	.coach-log{max-height:clamp(10rem,calc(100vh - var(--header-h) - 19rem),420px);max-height:clamp(10rem,calc(100svh - var(--header-h) - 19rem),420px)}
 	.nadir-form button[type=submit]{padding-inline:.9rem}
 	/* The box gets the row. Photo and voice while it's empty, Send once there's something to send. */
 	.nadir-form:has(>textarea:placeholder-shown)>button[type=submit]:not(.is-stop),.nadir-form:has(>textarea:not(:placeholder-shown))>:is(.nadir-photo,.nadir-mic):not([aria-pressed=true]){display:none}
@@ -2336,7 +2340,7 @@ html.app-locked body>*:not(.lock-screen){visibility:hidden}
 	html[data-chatting] #toast-region{top:calc(var(--header-h) + .5rem);bottom:auto}
 	html[data-chatting] .plus-menu:not([data-open=true]) .plus-fab{opacity:0;scale:.6;visibility:hidden;pointer-events:none}
 }
-@media(max-width:350px){.nadir-chip{padding-inline:.7rem;font-size:.84rem}.card .nadir-head h2{font-size:1.1rem}.nadir-tutor-btn{padding-inline:.6rem}}
+@media(max-width:350px){.nadir-card .nadir-chip{padding-inline:.7rem;font-size:.84rem}.nadir-card .nadir-head h2{font-size:1.1rem}.nadir-tutor-btn{padding-inline:.6rem}}
 /* A short screen keeps its room for the talk: the suggestions go once you've said something. */
 @media(max-width:700px) and (max-height:620px){.nadir-card:has(.nadir-user) .nadir-chips{display:none}}
 /* Small hint text: a touch larger, lighter and taller lines, so it's readable without zooming. */

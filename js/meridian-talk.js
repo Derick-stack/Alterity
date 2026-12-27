@@ -18,7 +18,7 @@ const listOf = items => (items.length < 2 ? items.join('') : `${items.slice(0, -
 // hundred ways: "yess", "ok nvm", "no wait add it", "confrim". A message made only of the words below is about the card;
 // the last yes or no in it decides.
 const IT = '(?:(?:the |my |this |that )?(?:event|reminder|card|change|goal|habit|button|appointment|plan|session|thing|one)|it|that|this|them|those|these|both|all)(?: all| of (?:it|them|those))?';
-const LISTS = '(?:my |the )?(?:calendar|schedule|planner|goals?|habits?|reminders?|to-?do list|list|notes)';
+const LISTS = '(?:my |the )?(?:calendar|schedule|planner|week|goals?|habits?|reminders?|to-?do list|list|notes)';
 const plainWords = text => String(text || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[\u{1F3FB}-\u{1F3FF}\uFE0F\u200D]/gu, '').replace(/[“”"«».,!;:…~*()¡¿?]+/g, ' ').replace(/(\p{Extended_Pictographic})/gu, ' $1 ').replace(/\s+/g, ' ').trim();
 
 const YES = `yes (?:sir|ma'?am)|y(?:e+s+(?:i+r+)?|e+a+h*|e+h+|e+p+|u+p+|a+h*|a+s+|h|e|s|se)?|sure(?: thing)?|for sure|fs|of course|ofc|def(?:initely)?|absolutely|totally|exactly|correct|right|indeed|m+h+m+|uh[ -]?huh|i do|(?:that|it)'?s (?:right|correct)|s[ií]|oui|sim|claro|dale|vale|d'accord|pode ser|👍|✅|☑|✔|👌|💯|🙌|🆗`;

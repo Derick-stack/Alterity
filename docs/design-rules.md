@@ -28,9 +28,9 @@ every page, on a phone, on a computer and for someone brand new, so a change tha
 4. New list? Write its empty state: what goes here, and one button (`emptyState` in `js/ui.js`).
 5. Tell people what happened with `toast` or `saved`, with Undo when something was removed.
 6. Data that arrives after the page: return the promise from the page’s `init…` function, so the page shows when it’s finished.
-7. A new kind of card in Meridian’s chat: `summary` says what will happen, `confirm` is the button in two or three words, and `apply()` returns `{ text, undo }`. The rest (answers in words, Undo, still working after you leave the page) comes by itself.
+7. A new kind of card in Meridian’s chat: `summary` says what will happen, `confirm` is the button in two or three words, and `apply()` returns `{ text, undo }`. The rest (answers in words, Undo, still working after you leave the page) comes by itself. In the Workouts coach (`js/workout-coach.js`), a reply’s `card` does the same: its `button`, what `yes` does, and what to say to `no`. Pain and feeling unwell (`bodyTrouble` in `js/workout-plan.js`) are answered before any exercise.
 8. After adding or removing an `import`, run `node scripts/preloads.mjs`. It lists every file a page needs at the top of that page.
-9. Run `node tests/run.mjs uxlaws opening`, and `chat cards` when you touched the chat.
+9. Run `node tests/run.mjs uxlaws opening`, and `chat cards coach` when you touched a chat.
 
 ## Sources
 
