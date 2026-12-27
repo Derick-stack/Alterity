@@ -86,6 +86,11 @@ const seed = { name: 'Sam', onboarding: { completed: true, skipped: true, starte
   p = await open('focus.html', { reducedMotion: 'reduce' });
   m = await moves(p, "document.querySelector('#focus-task-list li:nth-child(2) .x').click()", '#focus-task-list, #focus-task-list li');
   ok(!m.length && await p.evaluate(() => document.querySelectorAll('#focus-task-list li').length === 3), 'with reduced motion nothing moves, and it all still works', m.join());
+  // On a Sunday evening the weekly note shows on Today, with room under it.
+  { const ctx = await b.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } }); await ctx.addInitScript(s => { if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify(s)); }, seed);
+    const page = await ctx.newPage(); await page.clock.install({ time: new Date(2026, 11, 27, 18, 0) }); await page.goto(BASE + 'index.html', { waitUntil: 'networkidle' });
+    const gap = await page.evaluate(() => { const note = document.querySelector('#weekly-note'); let next = note.nextElementSibling; while (next && !next.checkVisibility()) next = next.nextElementSibling; return note.checkVisibility() ? next.getBoundingClientRect().top - note.getBoundingClientRect().bottom : -1; });
+    ok(gap >= 8, 'the weekly note doesn’t touch the card below it', String(gap)); await ctx.close(); }
   ok(!errors.length, 'no page errors', errors.join(' | '));
   await b.close(); console.log(fails ? `${fails} failed` : 'all passed'); process.exit(fails ? 1 : 0);
 })();

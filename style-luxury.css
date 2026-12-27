@@ -1366,7 +1366,7 @@ section[data-folded]{padding-bottom:.4rem}
 .resend-row{margin:.6rem 0 0;color:var(--muted);font-size:.92rem;display:flex;flex-wrap:wrap;align-items:center;gap:.3rem}
 
 /* Accountability partners */
-.partners-card,.groups-card{margin:0 0 1.2rem}
+.partners-card,.groups-card,.weekly-note{margin:0 0 1.2rem}
 :is(.partners-card,.groups-card) button+:is(p,small,label,form,.field-note){margin-top:.7rem}
 .partners-card .section-heading h2{margin:.1rem 0 0}
 .partner-list{list-style:none;margin:.6rem 0;padding:0;display:grid;gap:.6rem}
