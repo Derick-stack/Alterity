@@ -316,7 +316,12 @@ export function initWorkouts() {
       const remove = h('button', { type: 'button', class: 'x', 'aria-label': `Remove ${item.name || exercise?.name || item.id}` }, '×');
       moveUp.addEventListener('click', () => moveExercise(index, index - 1));
       moveDown.addEventListener('click', () => moveExercise(index, index + 1));
-      remove.addEventListener('click', () => { draft.exercises.splice(index, 1); renderRoutineExercises(); });
+      remove.addEventListener('click', () => {
+        const from = draft;
+        const [gone] = from.exercises.splice(index, 1);
+        renderRoutineExercises();
+        toast(`${gone.name || exercise?.name || 'Exercise'} removed.`, { actionLabel: 'Undo', onAction: () => { if (draft !== from) return; draft.exercises.splice(index, 0, gone); renderRoutineExercises(); } });
+      });
       row.addEventListener('dragstart', event => { event.dataTransfer?.setData('text/plain', String(index)); });
       row.addEventListener('dragover', event => event.preventDefault());
       row.addEventListener('drop', event => { event.preventDefault(); const from = Number(event.dataTransfer?.getData('text/plain')); moveExercise(from, index); });
@@ -365,8 +370,9 @@ export function initWorkouts() {
     if (!draft?.id) return;
     // Undo instead of an "are you sure?" pop-up: it's on this device and comes back with one tap.
     const removed = getState().workoutRoutines.find(item => item.id === draft.id);
+    const place = getState().workoutRoutines.indexOf(removed);
     update(state => { state.workoutRoutines = state.workoutRoutines.filter(item => item.id !== draft.id); });
-    toast('Routine deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { update(state => state.workoutRoutines.push(removed)); renderRoutineSelect(); draft = removed; renderBuilder(); } });
+    toast('Routine deleted.', { actionLabel: 'Undo', duration: 5000, onAction: () => { update(state => { state.workoutRoutines.splice(place, 0, removed); }); renderRoutineSelect(); draft = removed; renderBuilder(); } });
     draft = null;
     renderRoutineSelect();
     coach.renderWeek();

@@ -4,6 +4,7 @@ import { finishOnboarding, getState, subscribe } from '../store.js';
 import { askToNotify } from '../reminders.js';
 import { addToPhoneCalendar, dailyEvent } from '../phone-calendar.js';
 import { $, $$, applyTheme, h, toast } from '../ui.js';
+import { slideIn } from '../interactions.js';
 import { pickThreeOptions } from '../pick-three.js';
 
 // [id, name, area it belongs to]: habits that belong to an area are only offered when you picked it.
@@ -46,6 +47,7 @@ export async function showOnboardingIfNeeded() {
     reminders: { ...getState().reminders }
   };
   let step = 0;
+  let shown = 0;
   let dialog;
   let three;
 
@@ -156,6 +158,8 @@ export async function showOnboardingIfNeeded() {
     dialog.replaceChildren(h('div', { class: 'wizard-heading' }, h('p', { class: 'eyebrow' }, `Step ${step + 1} of ${STEPS}`),
       h('ol', { class: 'stepper', 'aria-hidden': 'true' }, ['Your three', 'Habits', 'Finish'].map((label, index) => h('li', { 'data-step': index < step ? 'done' : index === step ? 'current' : 'next', class: index === step - 1 ? 'just-done' : '' }, label))),
       heading, h('p', {}, description)), form);
+    slideIn(form, step - shown);
+    shown = step;
     // Every screen starts at its own title. Focusing a field would scroll past it and pop the keyboard over it.
     heading.focus({ preventScroll: true });
     dialog.scrollTop = 0;

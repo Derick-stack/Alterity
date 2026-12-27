@@ -42,3 +42,13 @@ every page, on a phone, on a computer and for someone brand new, so a change tha
 - GitHub: [Primer on messages that disappear](https://primer.style/accessibility/toasts/)
 - W3C: [what’s new in WCAG 2.2](https://www.w3.org/WAI/standards-guidelines/wcag/new-in-22/)
 - Duolingo: [trying before signing up](https://review.firstround.com/the-tenets-of-a-b-testing-from-duolingos-master-growth-hacker/), [streaks](https://blog.duolingo.com/improving-the-streak), [the streak freeze](https://blog.duolingo.com/how-duolingo-streak-builds-habit)
+
+## Movement
+
+Movement shows what changed; it never decorates or makes anyone wait (`js/interactions.js`, end of `style-luxury.css`).
+
+- A list whose rows are sorted, filtered, moved or removed goes in `MOVING`: rows glide and Undo opens the space again. A row of choices goes in `CHOICES`.
+- Next comes from the right, back from the left: `slideIn(element, direction)`. It turns round in right-to-left languages.
+- Under 0.3 s, never blocks a tap, and a second tap carries on from where things are. With reduced motion nothing moves.
+- The leaning button and the glow are for a mouse only, one of each, on Today.
+- Undo stays 6 seconds at least and puts the thing back in its own place. Dragging always has a button that does the same.

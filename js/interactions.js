@@ -46,7 +46,7 @@ export async function copyWithFeedback(button, text) {
   catch { shake(button); return false; }
   if (button) {
     if (!button.dataset.label) button.dataset.label = button.textContent;
-    button.textContent = '✓ Copied';
+    button.replaceChildren(h('span', { class: 'tick' }, '✓'), ' Copied');
     button.dataset.copied = 'true';
     clearTimeout(button.copiedTimer);
     button.copiedTimer = setTimeout(() => { button.textContent = button.dataset.label; delete button.dataset.copied; }, 1600);
@@ -261,6 +261,143 @@ export function animateChange(element) {
   replay(element, 'is-changed');
 }
 
+/** Rolls a whole number from its old value to the new one. The text itself is already the new number; only what you see rolls. */
+export function rollNumber(element, from, to) {
+  if (reduced() || !/^\d{1,6}$/.test(String(from).trim()) || !/^\d{1,6}$/.test(String(to).trim())) return;
+  element.classList.add('is-rolling');
+  const roll = element.animate([{ '--roll': Number(from) }, { '--roll': Number(to) }], { duration: 500, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  element.rolling?.cancel();
+  element.rolling = roll;
+  const done = () => { if (element.rolling === roll) { element.classList.remove('is-rolling'); element.rolling = null; } };
+  roll.finished.then(done, done);
+}
+
+/** Forward comes in from the right, back from the left (the other way round in right-to-left languages). */
+export function slideIn(element, direction) {
+  if (!element || !direction || reduced()) return;
+  const side = Math.sign(direction) * (getComputedStyle(element).direction === 'rtl' ? -1 : 1);
+  element.sliding?.cancel(); // a second tap starts over at once
+  element.sliding = element.animate([{ transform: `translateX(${side * 28}px)`, opacity: 0.25 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
+}
+
+// Lists whose rows glide to their new place when something is sorted, filtered, moved, removed or put back.
+const MOVING = '#focus-task-list, #note-list, #habit-list, #routine-exercises, #journal-list, #prayer-request-list, #cardio-list, #goalList';
+// Rows of choices where one highlight slides to the one you pick.
+const CHOICES = '.segmented-pills, .segmented, :has(> .nb-chip)';
+const PICKED = ':scope > [aria-pressed=true], :scope > [aria-checked=true], :scope > label:has(input:checked)';
+
+/** Where every row of a list is right now, also halfway through a move, so a second tap carries on from there. */
+function placesOf(list) {
+  const top = list.getBoundingClientRect();
+  const seen = new Map();
+  const places = new Map();
+  for (const row of [...list.children].slice(0, 60)) {
+    const name = row.dataset.id || (row.querySelector('strong, h3, h4, label, .task-title') || row).textContent.trim().slice(0, 80);
+    const count = (seen.get(name) || 0) + 1;
+    seen.set(name, count);
+    const box = row.getBoundingClientRect();
+    places.set(`${name}#${count}`, { row, x: box.left - top.left, y: box.top - top.top });
+  }
+  return { places, height: top.height, rows: list.children.length };
+}
+
+function initMoves() {
+  const before = new Map();
+  let forget = 0;
+  const ease = { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' };
+  const observer = new MutationObserver(records => {
+    for (const list of new Set(records.map(record => record.target))) {
+      const old = before.get(list);
+      if (!old || !list.isConnected) continue;
+      const now = placesOf(list);
+      before.set(list, now);
+      if (![...now.places.keys()].some(key => old.places.has(key))) continue;
+      now.places.forEach(({ row, x, y }, key) => {
+        const was = old.places.get(key);
+        if (!was) { row.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], ease); return; }
+        const [dx, dy] = [was.x - x, was.y - y];
+        if (Math.abs(dx) + Math.abs(dy) > 1) row.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], ease);
+      });
+      // One thing taken out or put back: its space closes or opens, so what's below moves along too.
+      if (Math.abs(now.rows - old.rows) === 1 && Math.abs(now.height - old.height) > 1) list.animate([{ height: `${old.height}px`, overflow: 'clip' }, { height: `${now.height}px`, overflow: 'clip' }], ease);
+    }
+  });
+  // A fold unfolds smoothly from the first tap on it (css: details[data-tapped]).
+  addEventListener('click', event => { const fold = event.target.closest?.('summary')?.parentElement; if (fold) { fold.dataset.tapped = ''; void fold.offsetHeight; } }, { capture: true });
+  const look = event => {
+    if (reduced()) return;
+    observer.disconnect(); before.clear(); clearTimeout(forget);
+    document.querySelectorAll(MOVING).forEach(list => { if (!list.children.length || !list.checkVisibility?.()) return; before.set(list, placesOf(list)); observer.observe(list, { childList: true }); });
+    forget = setTimeout(() => { observer.disconnect(); before.clear(); }, 900);
+    if (event.type === 'click') slideChoice(event.target.closest?.(CHOICES));
+  };
+  // Before the page's own code answers, so this is how things were.
+  ['click', 'input', 'drop'].forEach(type => addEventListener(type, look, { capture: true }));
+}
+
+function slideChoice(row) {
+  if (!row || row.dataset.glide) return;
+  const box = () => row.getBoundingClientRect();
+  const flying = row.querySelector(':scope > .choice-pill');
+  const from = (flying || row.querySelector(PICKED))?.getBoundingClientRect();
+  if (!from) return;
+  const start = box();
+  requestAnimationFrame(() => {
+    const picked = row.querySelector(PICKED);
+    if (!picked || !row.isConnected) return;
+    const to = picked.getBoundingClientRect();
+    const end = box();
+    const [x, y] = [to.left - end.left + row.scrollLeft - row.clientLeft, to.top - end.top - row.clientTop];
+    const [dx, dy] = [from.left - start.left - (to.left - end.left), from.top - start.top - (to.top - end.top)];
+    row.querySelector(':scope > .choice-pill')?.remove();
+    if (Math.abs(dx) + Math.abs(dy) < 1) { row.classList.remove('is-sliding'); return; }
+    const pill = h('span', { class: 'choice-pill', 'aria-hidden': 'true', style: `left:${x}px;top:${y}px;width:${to.width}px;height:${to.height}px;border-radius:${getComputedStyle(picked).borderRadius}` });
+    row.classList.add('is-sliding');
+    row.append(pill);
+    const move = pill.animate([{ transform: `translate(${dx}px, ${dy}px)`, width: `${from.width}px` }, { transform: 'none', width: `${to.width}px` }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    move.finished.catch(() => {}).then(() => { if (!pill.isConnected) return; pill.remove(); row.classList.remove('is-sliding'); });
+  });
+}
+
+const withMouse = () => matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+/** The main button on Today leans toward the mouse, 6 px at most. Never on a phone. */
+function initMagnet() {
+  if (!document.querySelector('.today-card') || !withMouse()) return;
+  const REACH = 60; const MOST = 6;
+  let at = [0, 0];
+  let button = null;
+  addEventListener('pointermove', event => {
+    // The first one still to do is the gold one. The list is drawn again as you tick things off.
+    const main = document.querySelector('.today-card .today-go:not(.quiet)');
+    if (main !== button) { if (button) button.style.translate = ''; button = main; at = [0, 0]; }
+    if (!button) return;
+    const box = button.getBoundingClientRect();
+    const [x, y] = [box.left - at[0] + box.width / 2, box.top - at[1] + box.height / 2];
+    const [dx, dy] = [event.clientX - x, event.clientY - y];
+    const near = !reduced() && event.pointerType === 'mouse' && Math.abs(dx) < box.width / 2 + REACH && Math.abs(dy) < box.height / 2 + REACH;
+    const far = Math.hypot(dx, dy) || 1;
+    const pull = near ? Math.min(MOST, far * 0.12) : 0;
+    const next = [Math.round(dx / far * pull * 10) / 10, Math.round(dy / far * pull * 10) / 10];
+    if (next[0] === at[0] && next[1] === at[1]) return;
+    at = next;
+    button.style.translate = pull ? `${at[0]}px ${at[1]}px` : '';
+  }, { passive: true });
+}
+
+/** A soft gold glow follows the mouse over the Today card, in dark mode only (css). Never on a phone. */
+function initSpotlight(card) {
+  if (!card || !withMouse()) return;
+  const light = h('span', { class: 'spotlight', 'aria-hidden': 'true' });
+  card.append(light);
+  card.addEventListener('pointermove', event => {
+    if (event.pointerType !== 'mouse' || reduced()) return;
+    const box = card.getBoundingClientRect();
+    light.style.setProperty('--mx', `${Math.round(event.clientX - box.left)}px`);
+    light.style.setProperty('--my', `${Math.round(event.clientY - box.top)}px`);
+  }, { passive: true });
+}
+
 let started = false;
 let lastTap = null;
 
@@ -365,14 +502,19 @@ export function initInteractions() {
 
   // Change blindness: header stats (level, XP, streak…) flash when their number changes.
   const seen = new WeakMap();
-  const watch = () => document.querySelectorAll('[data-stat]').forEach(element => {
+  const watch = () => document.querySelectorAll('[data-stat], .focus-stat strong').forEach(element => {
     const value = element.textContent;
-    if (seen.has(element) && seen.get(element) !== value) animateChange(element);
+    // Not while the page is still opening: a number that hasn't changed doesn't move.
+    if (seen.has(element) && seen.get(element) !== value && document.documentElement.dataset.ready === 'true') { animateChange(element); rollNumber(element, seen.get(element), value); }
     seen.set(element, value);
   });
   watch();
   let queued = false;
   new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; watch(); }); } }).observe(document.body, { subtree: true, characterData: true, childList: true });
+
+  initMoves();
+  initMagnet();
+  initSpotlight(document.querySelector('.today-card'));
 
   // Remember where the last tap was, so a theme change can spread out from that spot.
   addEventListener('pointerdown', event => { lastTap = { x: event.clientX, y: event.clientY }; }, { capture: true, passive: true });

@@ -1366,7 +1366,7 @@ section[data-folded]{padding-bottom:.4rem}
 .resend-row{margin:.6rem 0 0;color:var(--muted);font-size:.92rem;display:flex;flex-wrap:wrap;align-items:center;gap:.3rem}
 
 /* Accountability partners */
-.partners-card,.groups-card{margin:0 0 1.2rem}
+.partners-card,.groups-card,.weekly-note{margin:0 0 1.2rem}
 :is(.partners-card,.groups-card) button+:is(p,small,label,form,.field-note){margin-top:.7rem}
 .partners-card .section-heading h2{margin:.1rem 0 0}
 .partner-list{list-style:none;margin:.6rem 0;padding:0;display:grid;gap:.6rem}
@@ -2053,7 +2053,7 @@ body:has(.toast) .plus-menu:not([data-open=true]) .plus-fab{opacity:0;scale:.6;p
 /* Press states: everything you can tap gives under the finger right away, then springs back. */
 *{-webkit-tap-highlight-color:transparent}
 :where(button,.btn,a.btn,[role=tab],.tab-link,.note-item,.habit-status,.search-results a,.side-drawer a,.chip,summary){transition:transform var(--t-med) var(--spring),background-color var(--t-med),color var(--t-med),border-color var(--t-med),box-shadow var(--t-med),opacity var(--t-med)}
-:where(button,.btn,a.btn,[role=tab],.note-item,.habit-status,.chip,summary):active:not([disabled]):not([aria-disabled=true]){transform:scale(.96);transition-duration:var(--t-fast)}
+:where(button,.btn,a.btn,[role=tab],.note-item,.habit-status,.chip,summary):active:not([disabled]):not([aria-disabled=true]){transform:scale(.97);transition-duration:.1s}
 :where(.search-results a,.side-drawer a):active{transform:scale(.97);transition-duration:var(--t-fast)}
 /* Hover looks only on devices that really hover, so a tap never leaves an item stuck highlighted. */
 @media(hover:none){
@@ -2804,3 +2804,38 @@ main>.hero+.habit-layout .habit-main>.workout-section:first-child{margin-top:.75
 /* Your badge's place while your account opens. */
 .account-wait{display:inline-flex;align-items:center;min-height:48px;text-decoration:none}
 .account-wait .avatar-initial{opacity:.4}
+
+/* ---------- Small movements that show what changed (js/interactions.js) ---------- */
+/* Numbers roll from the old value to the new one. The real text is the new number all along. */
+@property --roll{syntax:'<integer>';inherits:false;initial-value:0}
+[data-stat],.focus-stat strong{font-variant-numeric:tabular-nums}
+.is-rolling{position:relative;-webkit-text-fill-color:transparent;counter-reset:roll var(--roll)}
+.is-rolling::after{content:counter(roll);position:absolute;inset:0;-webkit-text-fill-color:currentcolor}
+/* One highlight slides to the choice you pick. */
+.is-sliding{position:relative;isolation:isolate}
+.is-sliding>:is([aria-pressed=true],[aria-checked=true],label:has(input:checked)){background:transparent!important;box-shadow:none!important}
+.choice-pill{position:absolute;z-index:-1;margin:0;pointer-events:none;background:var(--glow);box-shadow:inset 0 0 0 1px var(--picked-line)}
+/* Folding cards grow into their details, and a second tap turns them round halfway. Only for a tap on the fold itself:
+   a link to something inside opens it at once, so it lands in the right place. */
+@media(prefers-reduced-motion:no-preference){
+	html:not([data-motion=reduce]) details[data-tapped]{interpolate-size:allow-keywords}
+	html:not([data-motion=reduce]) details[data-tapped]::details-content{height:0;opacity:0;overflow:clip;transition:height .24s var(--ease-out),opacity .2s ease,overflow .24s allow-discrete,content-visibility .24s allow-discrete}
+	html:not([data-motion=reduce]) details[data-tapped][open]::details-content{height:auto;opacity:1;overflow:visible;transition:height .24s var(--ease-out),opacity .2s ease,overflow .24s allow-discrete}
+	.tick{display:inline-block;animation:tick-draw .28s var(--ease-out)}
+	[data-motion=reduce] .tick{animation:none}
+}
+@keyframes tick-draw{from{clip-path:inset(0 100% 0 0);transform:scale(.6)}to{clip-path:inset(0 -10% 0 0);transform:none}}
+/* The menu icon turns into a cross. */
+.nav-toggle svg path{d:path("M4 6L20 6M4 12L20 12M4 18L20 18");transition:d .22s var(--ease-out)}
+.nav-toggle[aria-expanded=true] svg path{d:path("M6 6L18 18M12 12L12 12M6 18L18 6")}
+.tab-link[aria-controls=main-nav] svg path{d:path("M5 12L5.01 12M12 12L12.01 12M19 12L19.01 12");transition:d .22s var(--ease-out)}
+.tab-link[aria-controls=main-nav][aria-expanded=true] svg path{d:path("M6 6L18 18M12 12L12.01 12M6 18L18 6")}
+@media(prefers-reduced-motion:reduce){:is(.nav-toggle,.tab-link) svg path{transition:none}}
+[data-motion=reduce] :is(.nav-toggle,.tab-link) svg path{transition:none}
+/* Computer only: the main button leans toward the mouse, and a soft glow follows it over Today. */
+@media(hover:hover) and (pointer:fine){.today-go:not(.quiet){transition:translate .18s var(--ease-out),transform .1s,filter .2s,box-shadow .2s}}
+.today-card{position:relative}
+.spotlight{position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .3s ease;background:radial-gradient(260px circle at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--gold) 13%,transparent),transparent 70%)}
+.today-card:hover>.spotlight{opacity:1}
+:is([data-mode=light],[data-motion=reduce]) .spotlight{display:none}
+@media(prefers-reduced-motion:reduce){.spotlight{display:none}}

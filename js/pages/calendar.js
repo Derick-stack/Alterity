@@ -1,5 +1,6 @@
 import { addCalendarEvent, getDayKey, getState, update, updateCalendarEvent } from '../store.js';
 import { $, $$, confirmDialog, h, saved, toast } from '../ui.js';
+import { slideIn } from '../interactions.js';
 import { askToNotify } from '../reminders.js';
 import { addToPhoneCalendar } from '../phone-calendar.js';
 import { addDays, dateKey, dayCodes, fromKey, googleCalendarUrl, occursOn, parseICS, routinesForDate, serializeICS, startOfWeek } from '../calendar-utils.js';
@@ -47,6 +48,7 @@ export function initCalendar() {
     if (view === 'month') cursor = new Date(cursor.getFullYear(), cursor.getMonth() + direction, 1);
     else cursor = addDays(cursor, direction * (view === 'week' ? 7 : 1));
     render();
+    slideIn(grid, direction);
   }
 
   function render() {
