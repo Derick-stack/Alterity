@@ -57,17 +57,17 @@ const seed = { name: 'Sam', onboarding: { completed: true, skipped: true, starte
   const roll = await p.evaluate(async () => { const el = document.querySelector('[data-stat="xp"], [data-stat]'); const was = el.textContent; const still = el.classList.contains('is-rolling'); el.textContent = '120'; const until = async t => { const end = Date.now() + 4000; while (!t() && Date.now() < end) await new Promise(r => setTimeout(r, 15)); }; await until(() => Number(getComputedStyle(el).getPropertyValue('--roll')) > 0); const mid = Number(getComputedStyle(el).getPropertyValue('--roll')); const during = el.classList.contains('is-rolling'); await until(() => !el.classList.contains('is-rolling')); return { was, still, mid, during, text: el.textContent, after: el.classList.contains('is-rolling') }; });
   ok(!roll.still && roll.during && roll.mid > 0 && roll.mid <= 120 && roll.text === '120' && !roll.after, 'a number rolls when it changes, and only then', JSON.stringify(roll));
   const fold = await p.evaluate(async () => {
-    const d = document.querySelector('#levels'); const until = async t => { const end = Date.now() + 5000; while (!t() && Date.now() < end) await new Promise(r => setTimeout(r, 8)); };
-    const run = () => d.getAnimations({ subtree: true }).find(a => a.transitionProperty === 'height' && a.effect.pseudoElement === '::details-content');
-    d.open = false; await until(() => !run()); const shut = d.offsetHeight;
-    d.open = true; await until(run); const grow = run(); grow.pause(); grow.currentTime = 80; const mid = d.offsetHeight;
-    d.open = false; await until(() => run() && run() !== grow); const back = run(); back.pause(); back.currentTime = 0; const turned = d.offsetHeight; back.play();
-    await until(() => !run()); const end = d.offsetHeight; d.open = true; await until(run); await until(() => !run()); return { shut, mid, turned, end, full: d.offsetHeight };
+    const d = document.querySelector('#levels'); const frame = () => new Promise(r => requestAnimationFrame(r)); const rest = async () => { const end = Date.now() + 900; let n = 0; while (Date.now() < end || n < 10) { await frame(); n += 1; } };
+    d.open = true; await rest(); const full = d.offsetHeight; d.open = false; await rest(); const shut = d.offsetHeight;
+    const between = () => d.offsetHeight > shut + 4 && d.offsetHeight < full - 4;
+    d.open = true; let grew = false; for (let i = 0; i < 60 && !grew; i += 1) { await frame(); grew = between(); }
+    d.open = false; const seen = []; for (let i = 0; i < 40; i += 1) { seen.push(d.offsetHeight); await frame(); } await rest();
+    return { shut, full, grew, seen: seen.slice(0, 6), end: d.offsetHeight };
   });
-  ok(fold.mid > fold.shut && fold.mid < fold.full && Math.abs(fold.turned - fold.mid) <= 3 && fold.end === fold.shut, 'a folding card grows into its details, and a second tap turns it round halfway', JSON.stringify(fold));
+  ok(fold.full > fold.shut && fold.grew && fold.seen[0] > fold.shut && !fold.seen.includes(fold.full) && fold.end === fold.shut, 'a folding card grows into its details, and a second tap turns it round halfway', JSON.stringify(fold));
 
   p = await open('index.html');
-  const button = p.locator('.ask-row button[type=submit]'); const box = await button.boundingBox();
+  const button = p.locator('.today-go:not(.quiet)'); const box = await button.boundingBox();
   await p.mouse.move(box.x + box.width + 30, box.y + box.height + 20); await p.waitForTimeout(350);
   const lean = await button.evaluate(el => el.style.translate.split(' ').map(parseFloat)); const size = Math.hypot(...lean.map(n => n || 0));
   ok(size > 1 && size <= 6.2, 'the main button leans toward the mouse, 6 px at most', String(lean));

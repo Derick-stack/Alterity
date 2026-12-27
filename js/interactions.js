@@ -360,11 +360,16 @@ function slideChoice(row) {
 const withMouse = () => matchMedia('(hover: hover) and (pointer: fine)').matches;
 
 /** The main button on Today leans toward the mouse, 6 px at most. Never on a phone. */
-function initMagnet(button) {
-  if (!button || !withMouse()) return;
+function initMagnet() {
+  if (!document.querySelector('.today-card') || !withMouse()) return;
   const REACH = 60; const MOST = 6;
   let at = [0, 0];
+  let button = null;
   addEventListener('pointermove', event => {
+    // The first one still to do is the gold one. The list is drawn again as you tick things off.
+    const main = document.querySelector('.today-card .today-go:not(.quiet)');
+    if (main !== button) { if (button) button.style.translate = ''; button = main; at = [0, 0]; }
+    if (!button) return;
     const box = button.getBoundingClientRect();
     const [x, y] = [box.left - at[0] + box.width / 2, box.top - at[1] + box.height / 2];
     const [dx, dy] = [event.clientX - x, event.clientY - y];
@@ -506,7 +511,7 @@ export function initInteractions() {
   new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; watch(); }); } }).observe(document.body, { subtree: true, characterData: true, childList: true });
 
   initMoves();
-  initMagnet(document.querySelector('.ask-row button[type=submit]'));
+  initMagnet();
   initSpotlight(document.querySelector('.today-card'));
 
   // Remember where the last tap was, so a theme change can spread out from that spot.

@@ -2832,7 +2832,7 @@ main>.hero+.habit-layout .habit-main>.workout-section:first-child{margin-top:.75
 @media(prefers-reduced-motion:reduce){:is(.nav-toggle,.tab-link) svg path{transition:none}}
 [data-motion=reduce] :is(.nav-toggle,.tab-link) svg path{transition:none}
 /* Computer only: the main button leans toward the mouse, and a soft glow follows it over Today. */
-@media(hover:hover) and (pointer:fine){.ask-row button[type=submit]{transition:translate .18s var(--ease-out),transform .1s,filter .2s,box-shadow .2s}}
+@media(hover:hover) and (pointer:fine){.today-go:not(.quiet){transition:translate .18s var(--ease-out),transform .1s,filter .2s,box-shadow .2s}}
 .today-card{position:relative}
 .spotlight{position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .3s ease;background:radial-gradient(260px circle at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--gold) 13%,transparent),transparent 70%)}
 .today-card:hover>.spotlight{opacity:1}
