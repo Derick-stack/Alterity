@@ -18,7 +18,7 @@ function renderWord(box, now) {
     if (mine && !editing) {
       const change = h('button', { type: 'button', class: 'link-btn' }, 'Change');
       change.addEventListener('click', () => draw(true));
-      box.replaceChildren(h('p', { class: 'eyebrow' }, `Your word for ${year}`), h('p', { class: 'year-word' }, mine.word), mine.why ? h('p', { class: 'year-why' }, mine.why) : null, change);
+      box.replaceChildren(...[h('p', { class: 'eyebrow' }, `Your word for ${year}`), h('p', { class: 'year-word' }, mine.word), mine.why ? h('p', { class: 'year-why' }, mine.why) : null, change].filter(Boolean));
       return;
     }
     const word = h('input', { type: 'text', id: 'year-word', maxlength: '30', value: mine?.word || '', placeholder: 'Steady', autocomplete: 'off', required: '' });
