@@ -106,29 +106,36 @@ export function eventProposal(parsed, { remind = false, ring = false, defaulted 
   };
 }
 
-/** "Church tomorrow at 10 and then lunch with grandma at 1": one card for both. Every part needs a day or a time of its own. */
-export function severalEvents(text, now = new Date(), { ring = false } = {}) {
+/**
+ * "Church tomorrow at 10 and then lunch with grandma at 1": one card for both. Every part needs a day or a time of its own.
+ * With no day at all ("soccer at 4 and piano at 6") it's today, when `happens(title)` says it's a thing people schedule.
+ */
+export function severalEvents(text, now = new Date(), { ring = false, happens = () => false } = {}) {
   if (readWhen(text, now).days.length > 1) return null; // "practice Monday and Wednesday" is one thing on two days
   const parts = text.split(/\s*(?:,\s*(?:and\s+)?(?:then\s+)?|;\s*|\band\s+(?:then|also)\b|\bthen\b|\band\b)\s*/i).filter(Boolean);
   if (parts.length < 2 || parts.length > 5) return null;
   const events = [];
-  for (const part of parts) {
+  for (const said of parts) {
+    // "…and remind me to call mom at 6": a reminder in the middle of a list is one.
+    const nudge = /^(?:remind me|set a reminder)\s+(?:to|about|for)\s+(?=\S)/i.exec(said)?.[0] || '';
+    const part = said.slice(nudge.length);
     const when = readWhen(part, now);
-    const own = capital(stripWhen(part.replace(/^(?:(?:i|we)(?:'ve| have)?(?: got)?\s+)(?=\S+)/i, '')));
+    // "Study for it": for the thing before it.
+    const own = capital(stripWhen(part.replace(/^(?:(?:i|we)(?:'ve| have)?(?: got)?\s+)(?=\S+)/i, ''))).replace(/\b(for|about) (?:it|that)$/i, (all, word) => (events.length ? `${word} ${events.at(-1).title.charAt(0).toLowerCase()}${events.at(-1).title.slice(1)}` : all));
     const title = !own && events.length ? events.at(-1).title : own; // "practice Friday at 5 and Saturday at 9"
     if ((!when.date && !when.time && when.repeat === 'none') || !/[a-z]{3}/i.test(title) || title.split(' ').length > 7) return null;
     const read = parseQuickAdd(own ? part : `${title} ${part}`, now);
     // "Lunch at 1", after "church tomorrow at 10", is that same day.
-    const date = when.repeat !== 'none' ? read.date : when.date ? parseDay(part, now) || read.date : events.at(-1)?.date;
+    const date = when.repeat !== 'none' ? read.date : when.date ? parseDay(part, now) || read.date : events.at(-1)?.date || (happens(title) ? read.date : '');
     if (!date) return null;
-    events.push({ ...read, title, date });
+    events.push({ ...read, title, date, ...(nudge ? { remind: true } : {}) });
   }
   return {
     kind: 'events', confirm: `Add all ${events.length}`, href: 'calendar.html',
-    summary: `Add to your calendar:\n${events.map(event => `• “${event.title}” ${whenAll(event)}${event.once ? ` (just the next one: I can’t repeat on the ${event.once} of every month yet)` : ''}`).join('\n')}${ring ? '\nI’ll remind you about each.' : ''}`,
+    summary: `Add to your calendar:\n${events.map(event => `• “${event.title}” ${whenAll(event)}${event.once ? ` (just the next one: I can’t repeat on the ${event.once} of every month yet)` : ''}${event.remind && !ring ? ' (I’ll remind you)' : ''}`).join('\n')}${ring ? '\nI’ll remind you about each.' : ''}`,
     apply() {
-      const undos = events.map(event => saveQuickEvent(event, { source: 'meridian', ...(ring ? { reminder: true } : {}) }));
-      if (ring) allowReminders();
+      const undos = events.map(event => saveQuickEvent(event, { source: 'meridian', ...(ring || event.remind ? { reminder: true } : {}), ...(event.remind ? { type: 'custom' } : {}) }));
+      if (ring || events.some(event => event.remind)) allowReminders();
       return { text: `Added ${events.length} events.`, undo: () => undos.reverse().forEach(undo => undo()) };
     }
   };
@@ -673,7 +680,7 @@ export function parseCommand(input, now = new Date()) {
   // "Block 2 hours for studying tomorrow" has no time yet: js/meridian-plan.js finds one.
   const event = /^(?:please\s+)?(?:block|schedule)\b(?:\s+(?:off|out))?\s+(?:(?:\d{1,3}(?:\.\d)?|an?|half an?|one|two|three)\s*(?:h|hrs?|hours?|min(?:ute)?s?))\s+(?:for|to|of)\b(?!.*\b(?:at\s+\d|\d\s*(?:am|pm)|noon))/i.test(text) ? null
     : /^(?:please\s+)?(?:schedule|plan|put|add|block(?:\s+out)?|set)\s+(.+)$/i.exec(text);
-  const both = event ? severalEvents(event[1].replace(/\s+(?:to|on|in)\s+(?:my\s+)?calendar\b/i, ''), now, { ring }) : null;
+  const both = event ? severalEvents(event[1].replace(/\s+(?:to|on|in)\s+(?:my\s+)?calendar\b/i, ''), now, { ring, happens: () => true }) : null;
   if (both) return both;
   // No day yet: ask for it, rather than guessing today.
   const undated = /^(?:please\s+)?(?:schedule|book(?=\s+(?:me|an?|my|the)\b))\s+(?:me\s+)?(.+)$|^(?:please\s+)?(?:put|add)\s+(.+?)\s+(?:to|on|in)\s+(?:my\s+|the\s+)?calendar$/i.exec(text);

@@ -85,10 +85,13 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
   ok(/\.ics$/.test(download.suggestedFilename()), 'Apple/Outlook gets a .ics file', download.suggestedFilename());
 
   // 100-user round: the event title keeps its width on a phone, and the buttons don't cover it.
-  const titleBox = await p.locator('.agenda-item', { hasText: 'Chem study' }).locator('.agenda-main strong').boundingBox();
+  // Both boxes are read at the same moment: the page may still be scrolling to the button that was just tapped.
+  const { titleBox, sendBox } = await p.locator('.agenda-item', { hasText: 'Chem study' }).first().evaluate(item => {
+    const read = el => { const { y, width, height } = el.getBoundingClientRect(); return { y, width, height }; };
+    return { titleBox: read(item.querySelector('.agenda-main strong')), sendBox: read(item.querySelector('.agenda-send a')) };
+  });
   ok(titleBox.width > 120, 'the event title isn’t squeezed by its buttons', String(titleBox.width));
-  const sendBox = await send.locator('a').boundingBox();
-  ok(sendBox.y > titleBox.y + titleBox.height - 2, 'Add to… buttons sit below the title, not on top of it');
+  ok(sendBox.y > titleBox.y + titleBox.height - 2, 'Add to… buttons sit below the title, not on top of it', JSON.stringify({ titleBox, sendBox }));
 
   // Swims in meters; distance box has room.
   await p.goto(BASE + 'workouts.html', { waitUntil: 'networkidle' });

@@ -276,3 +276,48 @@ export function workoutForDay(routines, day = new Date().getDay(), { now = new D
   const text = `${when}: ${entry.sessions.map(item => item.title).join(' + ')}, ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'}.`;
   return { type: 'train', text, lines, entry, session };
 }
+
+/* ---------- What people say to the workout coach ---------- */
+const plainSaid = text => String(text || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+const START_WORDS = new Set("start starting begin ok okay yes yeah yep sure alright please hey coach can could you we i want need to like i'd i'll i'm im am would wanna gonna let's lets time just now today today's todays my the a it this that workout workouts work out training train session routine right then me go ready already".split(' '));
+/** "Start", "start my workout", "let's go", "I'm ready": they want to train now. ("Start a program", "how do I start" don't.) */
+export function wantsToStart(text) {
+  const said = plainSaid(text); const words = said.split(' ');
+  if (words.length > 10) return false;
+  if (words.some(word => /^(?:start|starting|begin)$/.test(word)) && words.every(word => START_WORDS.has(word))) return true;
+  return /^(?:(?:ok|okay|yes|yeah|alright) )*(?:let's|lets) (?:go|do (?:it|this)|train|work ?out)(?: (?:now|then|today))*$|^(?:i'?m |i am )?ready(?: (?:to (?:go|train|work ?out)|now))*$|^(?:(?:i|can|let|me|want|to|wanna|need|i'll) )*do (?:my|the|today's|todays) (?:work ?out|training|session)(?: (?:now|today))*$/.test(said);
+}
+
+const PICK_WORDS = new Set("the a an one ones program programs plan plans routine workout workouts please i i'll i'd want like would take let's lets do go with equip use give me pick choose start my that this for can you we and number option no yes ok okay get set up".split(' '));
+const PLACES = [/^(?:first|1st|1|one)$/, /^(?:second|2nd|2|two)$/, /^(?:third|3rd|3|three)$/, /^(?:fourth|4th|4|four)$/, /^(?:fifth|5th|5|five)$/, /^(?:sixth|6th|6|six)$/];
+const singular = word => (word.length > 3 ? word.replace(/s$/, '') : word);
+/** The programs meant by "push pull legs", "the dumbbell one" or, with the list in view (`listed`), "the second one". */
+export function programsNamed(text, programs, { listed = false } = {}) {
+  const said = plainSaid(text);
+  if (listed) {
+    const place = said.match(/^(?:(?:i want|i'll take|give me|equip|pick|choose|yes|ok|the|number|option|program) )*(\w+)(?: (?:one|program|option|please))*$/)?.[1] || '';
+    const index = place === 'last' ? programs.length - 1 : PLACES.findIndex(words => words.test(place));
+    if (index >= 0 && programs[index]) return [programs[index]];
+  }
+  const words = said.split(' ').filter(word => word && !PICK_WORDS.has(word)).map(singular);
+  if (!words.length || words.length > 6) return [];
+  return programs.filter(program => { const own = new Set(`${plainSaid(program.title)} ${plainSaid(program.id)}`.split(' ').map(singular)); return words.every(word => own.has(word)); });
+}
+
+const PART = '(?:knees?|shoulders?|backs?|wrists?|ankles?|elbows?|hips?|neck|foot|feet|legs?|arms?|chest|hands?|fingers?|shins?|calf|calves|hamstrings?|groin|quads?|thighs?|toes?|heels?|ribs?|abs|stomach|side|muscles?|biceps?|triceps?|achilles)';
+const UNWELL = /\b(?:dizzy|dizziness|light ?headed|faint(?:ing|ed)?|nause(?:a|ous|ated)|(?:throw(?:ing)?|threw) up|puk(?:e|ed|ing)|pass(?:ed|ing)? out|black(?:ed|ing)? out|see(?:ing)? (?:spots|stars)|overheat\w*|heat ?stroke|can'?t (?:catch my breath|breathe)|(?:short|out) of breath|heart (?:is |'s )?(?:racing|pounding|hurts?|beating (?:so |really |too )?(?:fast|hard))|feel(?:ing)? (?:really |so |very |kinda )?(?:sick|weak|shaky|unwell))\b/;
+const HURTS = new RegExp(`\\b(?:hurts?|hurting|pains?|painful|injur\\w*|sprain\\w*|strain\\w*|swollen|swelling|throbbing|numb|tingling)\\b|\\b${PART}\\b.*\\b(?:ach(?:e|es|ing|y)|killing me|is tight|are tight|pop(?:ped|ping))\\b|\\b(?:pulled|tweaked|twisted|rolled|popped|tore|broke|messed up) (?:something|(?:my |a |the )?(?:(?:left|right|lower|upper) )?${PART})\\b`);
+const NOT_HURT = /\bno pain no gain\b|\bhurts? (?:my |his |her )?feelings\b|\b(?:won't|wouldn't|doesn't|does it|will it|would it) hurt (?:to|if)\b|\b(?:avoid|prevent|without|risk of)\b.{0,20}\b(?:injur\w*|pain|hurt\w*)/;
+/**
+ * Someone unwell, hurt or sore, which comes before any exercise ("my back hurts" isn't a wish for back exercises):
+ * { kind: 'unwell' | 'pain' | 'sore', part, joint }, or null. `joint`: what "Go easy on…" can leave out (js/joints.js).
+ */
+export function bodyTrouble(text) {
+  const said = plainSaid(text);
+  if (NOT_HURT.test(said)) return null;
+  if (UNWELL.test(said)) return { kind: 'unwell', part: '', joint: '' };
+  const found = new RegExp(`\\b${PART}\\b`).exec(said)?.[0] || '';
+  const part = /^muscles?$/.test(found) ? '' : found;
+  if (HURTS.test(said)) return { kind: 'pain', part, joint: { knee: 'knees', shoulder: 'shoulders', back: 'back', wrist: 'wrists' }[singular(part)] || '' };
+  return /\b(?:sore|soreness|doms|stiff|tired|exhausted|worn out|fatigued?)\b/.test(said) ? { kind: 'sore', part, joint: '' } : null;
+}

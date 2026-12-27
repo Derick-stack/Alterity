@@ -6,15 +6,15 @@ import { $, $$, h, toast } from './ui.js';
 import { richText } from './rich-text.js';
 import { evaluate, resolveCalc } from './calc.js';
 import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
-import { eventProposal, followUp, mayNeedHelp, nextDay, parseCommand, withEarly } from './commands.js';
+import { deleteProposal, eventProposal, followUp, mayNeedHelp, nextDay, parseCommand, withEarly } from './commands.js';
 import { SAID, languageOf, restoreTitle, smallTalk, toEnglish, translate, withoutAi } from './languages.js';
 import { weatherAsk, weatherReply } from './weather.js';
-import { safetyReply } from './safety.js';
+import { safetyReply, stillHere } from './safety.js';
 import { canSpeak, stopSpeaking, toggleSpeak } from './speak.js';
 import { firstWord, markSaid } from './meridian-first.js';
 import { saveThoughts, sortThoughts } from './brain-dump.js';
 import { allChatKeys, deleteOpenChat, everyChat, listChats, newChat, switchChat } from './chats.js';
-import { fixTypos, understand } from './meridian-answers.js';
+import { aboutCard, fixTypos, understand } from './meridian-answers.js';
 import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
 import { workoutForDay } from './workout-plan.js';
 import { allowedTools, buildAction, connections, earlierSummary, logAction, relevantFacts, splitReply, styleSuggestion } from './meridian-actions.js';
@@ -23,10 +23,10 @@ import { dueCount } from './study.js';
 import { TODAY_ONLY, clearDraft, keepDraft } from './drafts.js';
 
 /** Several lines at once ("dentist tue 4pm / gym every mon 7pm / buy flowers"): one card that adds them all. */
-function severalThoughts(text) {
+function severalThoughts(text, now = new Date()) {
   const lines = String(text).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   if (lines.length < 2 || lines.length > 15 || lines.some(line => line.length > 100 || /[?:]$/.test(line))) return null;
-  const items = sortThoughts(lines.join('\n'));
+  const items = sortThoughts(lines.join('\n'), now);
   if (items.length < 2 || !items.some(item => item.kind !== 'todo')) return null;
   return {
     kind: 'thoughts', confirm: `Add all ${items.length}`, href: 'calendar.html',
@@ -324,7 +324,7 @@ const intents = [
   { id: 'thanks', test: /^(thanks|thank you|thx|ty)\b/ },
   { id: 'night', test: /^(good ?night|gn|bye|goodbye|see you|see ya|cya)\b/ },
   { id: 'again', test: /^(?:what|huh|wdym|\?+)[?!.]*$|\byou'?re wrong\b|\bnot what i (?:asked|meant|said|wanted)\b|\bthat'?s (?:wrong|not right)\b|\bwrong answer\b|\byou don'?t (?:get|understand)\b/ },
-  { id: 'chatter', test: /^(?:never ?mind|nvm|forget (?:it|that)|no (?:thanks|thank you|thx)|all good|that'?s (?:all|it)|got it|makes sense|ok(?:ay)?|k|kk|cool|nice|great|good|sure|alright|yes|yeah|yep|yup|no|nope|nah|lol|lmao|ha(?:ha)+|wow|hm+|idk|maybe)[.!?]*$/ },
+  { id: 'chatter', test: { test: said => /^(?:yes|no|wait)$/.test(aboutCard(said)?.does) || /^done[.!]*$/.test(said) } }, // "ok", "nah", "lol", "one sec"
   { id: 'greeting', test: /^(hi|hey|hello|yo|good (morning|afternoon|evening)|sup|what'?s up|how are you|how'?s it going)\b/ }
 ];
 // A question about the world ("who won the game?"), not about you: only the AI can answer those.
@@ -334,7 +334,7 @@ const asksFact = text => /\s/.test(text) && /^(?:so )?(?:how (?:many|much|old|ta
 export const isFreshStart = context => !context.xp && !context.workoutsThisWeek && !context.focusSessionsThisWeek && !context.habitsDone.length && !context.devotionalToday && !context.waterToday && !context.focusMinutesToday;
 
 const SERIOUS = /\b(?:(?:hurt|hurting|hits?|hitting|beats?|beating|touch(?:ed|es|ing)|scar(?:es|ing)|threaten\w*) me|unsafe|in danger|guns?|kni(?:fe|ves)|weapons?|blood|bleeding|bruis\w*|stalk\w*|abus\w*|rap(?:e|ed|ist)|molest\w*|violent|violence|dying|emergency|overdos\w*|kidnap\w*)\b/;
-export function offlineReply(message, context = buildContext(), { welcome = false, guest = false, care = false } = {}) {
+export function offlineReply(message, context = buildContext(), { welcome = false, guest = false, care = false, after = null } = {}) {
   const text = message.toLowerCase().replace(/[\u2018\u2019]/g, "'").trim();
   // "What should I do?", right after telling Meridian about something hard: that, not today's list.
   if (care && /^(?:so\s+|and\s+)?what (?:should|do|can) i (?:even )?do(?: now)?[?.!]*$|^(?:idk|i don'?t know)(?: what to do)?[?.!]*$|^now what[?.!]*$/.test(text)) return { text: 'You don’t have to figure it all out today. One small thing is enough: text one person, drink some water, or get some rest. Which one feels doable right now?\n\nIf it gets too heavy, call or text 988 any time (US).', actions: [link('Write in my Journal', 'journal.html')], care: true };
@@ -346,7 +346,10 @@ export function offlineReply(message, context = buildContext(), { welcome = fals
   if (only) matched = [only];
   if (isCrisis(message) || mayNeedHelp(message)) return { text: CRISIS_TEXT, actions: CRISIS_ACTIONS };
   const help = safetyReply(message);
-  if (help) return { text: help.text, actions: help.actions, care: true };
+  if (help) return { text: help.text, actions: help.actions, care: true, safety: help.id };
+  // "I did it", "no", "idk", right after something serious: about that.
+  const next = stillHere(message, after || {});
+  if (next) return { ...next, care: true };
   // In Spanish, French or Portuguese: small talk and a hard day are answered in that language; the rest needs the AI.
   const lang = languageOf(message);
   if (lang) {
@@ -360,6 +363,8 @@ export function offlineReply(message, context = buildContext(), { welcome = fals
   if (!topics.length) {
     if (matched.includes('thanks')) return { text: 'Anytime. Keep stacking small wins today.', actions: [] };
     if (matched.includes('greeting')) return welcome || isFreshStart(context) ? reply.welcome(context) : reply.plan(context, true);
+    const more = stillHere(message, { ...after, any: true });
+    if (more) return { ...more, care: true };
     // Not understood, but it could be serious: help first, never just "sign in".
     if (SERIOUS.test(text) && /\b(?:i|i'?m|me|my|he|she|they|someone|somebody|we|us)\b/.test(text)) return { text: 'I’m not sure I understood that, and it could be serious.\n\nIf you or someone else is in danger, call 911 now. If someone is hurting or scaring you, Childhelp answers calls and texts day and night: 1-800-422-4453 (US). You can also tell me in a few words, like “I’m not safe at home”.', actions: [{ label: 'Call 911', href: 'tel:911' }, { label: 'Call Childhelp', href: 'tel:18004224453' }, { label: 'Text Childhelp', href: 'sms:18004224453' }], care: true };
     if (guest) return { text: 'I can’t answer that one without the AI. Sign in (it’s free) and you can ask me anything.\n\nWithout it I can still add events, reminders, goals and habits, tell you what’s on your calendar or what’s left today, and find anything in the app.', actions: [link('Sign in free', 'login.html'), { label: 'What can you do?', ask: 'help' }] };
@@ -404,7 +409,8 @@ const reply = {
   again() {
     return { text: 'Sorry, I got that wrong. Say it another way, or pick one of these.', actions: [ask('What can you do?', 'help'), ask('Plan my day'), ask('What’s left today?')] };
   },
-  chatter() {
+  chatter(context) {
+    if (aboutCard(context.said)?.does === 'no') return { text: 'OK. I’m here when you need me.', actions: [] };
     return { text: 'Anything else? You can tell me what’s coming up, like “Chem test Friday at 8”.', actions: [ask('What’s left today?'), ask('What can you do?', 'help')] };
   },
   night(context) {
@@ -597,7 +603,11 @@ async function reportBadAnswer(question, answer, tutor) {
 
 function loadHistory() {
   // The coach was called NADIR before; show older saved messages with its current name.
-  try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]').filter(item => typeof item?.text === 'string').map(item => ({ ...item, text: item.text.replace(/\bNADIR\b/g, 'Meridian') })); } catch { return []; }
+  try {
+    return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]').filter(item => typeof item?.text === 'string').map(item => ({ ...item, text: item.text.replace(/\bNADIR\b/g, 'Meridian'),
+      // An undone card used to be saved as a finished one ("Undone: Add “Dentist”…").
+      ...(item.proposal?.status === 'done' && /^Undone: /.test(item.proposal.result) ? { proposal: { ...item.proposal, status: 'undone', result: takenBack(item.proposal.summary) } } : {}) }));
+  } catch { return []; }
 }
 function saveHistory(history) {
   try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-MAX_HISTORY))); } catch { /* History is a convenience; the chat still works without it. */ }
@@ -605,18 +615,44 @@ function saveHistory(history) {
 
 /** Messages in all of your chats, not just the open one. */
 export const chatMessageCount = () => everyChat().reduce((sum, chat) => sum + chat.messages.length, 0);
-// Answers to a card ("Add “Dentist”…?"), in words instead of a tap.
-const YES = /^(?:(?:yes|yeah|yea|yep|yup|ya|sure(?: thing)?|ok(?:ay)?|k|kk|cool|great|perfect|awesome|nice|good|correct|right|exactly|absolutely|definitely|of course|confirm(?:ed)?|(?:please )?(?:do|add|save|set|log) (?:it|that|them)|go (?:ahead|for it)|(?:that )?(?:sounds|looks) (?:good|great|right)|that works|works for me|that'?s (?:right|correct|good|fine)|please(?: do)?|s[ií]|claro|dale|vale|oui|d'accord|sim|pode ser)[,.!\s]*)+(?:meridian)?[.!]*$/i;
-const NO = /^(?:no+|nah|nope|cancel(?: (?:it|that|this))?|never ?mind|nvm|(?:no )?(?:don'?t|do not)(?: (?:add|set|do|save) (?:it|that))?|forget (?:it|that)|scratch that|stop|no (?:thanks?|thank you)|non|não)[.!]*$/i;
-const THANKS = /^(?:(?:ok(?:ay)?|great|cool|perfect|awesome)[,.!\s]+)?(?:thanks?(?: you)?(?: so much| a lot)?|thank u|thx|ty|tysm|merci|gracias|obrigad[oa]|appreciate it)(?: meridian)?[.!]*$/i;
+/* ---------- Cards ---------- */
+// The words over a card name its button: people look for (and type) whatever the message tells them to.
+const LEADS = { first: 'Here’s what I’d do.', change: 'Here’s the change.', changed: 'Here it is with that change.', again: 'Here it is again.', off: 'I can take it off your calendar.' };
+const leadOver = (button, kind = 'first') => `${LEADS[kind]} Check it, then tap “${button}” or say “yes”.`;
+// Before that, every card said "Check it, then confirm.", finished or not.
+const OLD_LEAD = /^(?:Here’s what I’d do|Here’s the change|Here it is with that change)\. Check it, then confirm\.$|Revísalo y confirma\.$|puis confirme\.$|Confira e confirme\.$/;
+/** True for a message that only introduces its card: once the card is finished, there's nothing left in it to say. */
+const onlyLead = item => Boolean(item.proposal) && (Boolean(item.lead) || OLD_LEAD.test(item.text));
+const titleIn = summary => /“([^”]{1,60})”/.exec(summary || '')?.[1] || '';
+/** "Add to calendar" → "isn’t added yet". */
+const notYet = button => `isn’t ${[[/^add/i, 'added'], [/^(?:set|remind)/i, 'set'], [/^log/i, 'logged'], [/^save/i, 'saved'], [/^delete/i, 'deleted'], [/^move/i, 'moved'], [/^change/i, 'changed']].find(([word]) => word.test(button))?.[1] || 'done'} yet`;
+/** What a card says after Undo. */
+function takenBack(summary) {
+  const title = titleIn(summary);
+  if (title && /^Add “[^”]+” to your calendar/.test(summary)) return `Undone: “${title}” is off your calendar.`;
+  if (title && /^Remind you: “/.test(summary)) return `Undone: I won’t remind you about “${title}”.`;
+  if (title && /^Delete /.test(summary)) return `Undone: “${title}” is back.`;
+  if (title && /^(?:Move|Change|Rename) /.test(summary)) return `Undone: “${title}” is back to how it was.`;
+  return 'Undone. Everything’s back to how it was.';
+}
+/** A message in words, with what its card says: to read out loud, and for the file you can save. */
+const inWords = item => (!item.proposal ? item.text : [onlyLead(item) && item.proposal.status ? '' : item.text, item.proposal.status ? item.proposal.result : item.proposal.summary].filter(Boolean).join(' '));
+/** Is there still time for this event or reminder? */
+function stillAhead({ parsed, options }, now) {
+  const today = getDayKey(now);
+  if (parsed.repeat && parsed.repeat !== 'none') return !parsed.until || parsed.until >= today;
+  return options?.remind && parsed.time ? new Date(`${parsed.date}T${parsed.time}`) > now : parsed.date >= today;
+}
+const CHANGE_IT = /^(?:(?:no|ok|actually|please|can you) )*(?:make|move|change|push|bump|shift|reschedule) (?:it|that|this) (?!happen|work|stop|so\b|fun|better|easier|quick)\S.{0,30}$/i;
+const PAGE_NAMES = { 'calendar.html': 'calendar', 'future.html': 'goals', 'habits.html': 'habits', 'focus.html': 'Study', 'progress.html': 'Progress', 'workouts.html': 'workouts', 'faith.html': 'Faith', 'journal.html': 'journal', 'settings.html': 'Settings' };
+const openPage = href => `Open ${PAGE_NAMES[String(href).split('#')[0]] || 'it'}`;
 
-/** Deletes every chat on this device. */
 export function clearChatHistory() { try { allChatKeys().forEach(key => localStorage.removeItem(key)); } catch { /* nothing saved */ } saveHistory([]); }
 
 export function chatTranscript() {
   const written = messages => messages.map(item => {
     const when = item.at ? new Date(item.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
-    return `[${when}] ${item.role === 'user' ? 'You' : 'Meridian'}: ${item.text}`;
+    return `[${when}] ${item.role === 'user' ? 'You' : 'Meridian'}: ${inWords(item)}`;
   }).join('\n\n');
   const chats = everyChat().filter(chat => chat.messages.length);
   return chats.length > 1 ? chats.map(chat => `===== ${chat.title} =====\n\n${written(chat.messages)}`).join('\n\n\n') : written(chats[0]?.messages || []);
@@ -640,93 +676,171 @@ export function mountNadir(root) {
   let history = loadHistory();
   let busy = false;
 
+  /* ---------- Cards: what Meridian understood, to check first. Nothing changes until you say so. ---------- */
+  /** What a card will do. Several things are a list under a short line, in plain letters. */
+  const summaryOf = ({ summary }) => h('p', summary.includes('\n') ? { class: 'is-list' } : {}, summary);
+  const place = id => log.querySelector(`[data-pid="${CSS.escape(id)}"]`);
+  let tapped = { at: 0, x: 0, y: 0 }; // where a card's own button was pressed
+  const cardFor = (item, pending) => {
+    const { proposal } = item;
+    const card = h('div', { class: 'nadir-proposal', role: 'group', 'aria-label': 'Check this first', 'data-proposal': 'pending', 'data-pid': proposal.id, ...(pending.revived ? { 'data-revived': '' } : {}) }, summaryOf(proposal));
+    // A study plan is a small editable list: untick a session or change its title, day or time first.
+    const rows = pending.sessions?.map(session => {
+      const keep = h('input', { type: 'checkbox', checked: '', 'aria-label': `Keep ${session.title}` });
+      const title = h('input', { type: 'text', value: session.title, maxlength: '60', 'aria-label': 'Session title' });
+      const date = h('input', { type: 'date', value: session.date, 'aria-label': 'Day' });
+      const time = h('input', { type: 'time', value: session.time || '', 'aria-label': 'Time' });
+      return { session, keep, title, date, time, row: h('li', { class: 'nadir-plan-row' }, keep, title, date, time, h('span', { class: 'field-note' }, `${session.minutes} min`)) };
+    });
+    if (rows) card.append(h('ul', { class: 'nadir-plan', 'data-plan-edit': '' }, ...rows.map(entry => entry.row)));
+    const yes = h('button', { type: 'button', class: 'nadir-action primary', 'data-confirm': '' }, proposal.confirm);
+    const no = h('button', { type: 'button', class: 'nadir-action ghost', 'data-cancel': '' }, 'Cancel');
+    yes.addEventListener('click', event => {
+      tapped = { at: Date.now(), x: event.clientX, y: event.clientY };
+      const settled = holdStill();
+      let result;
+      try {
+        result = rows ? pending.apply(rows.map(entry => ({ ...entry.session, keep: entry.keep.checked, title: entry.title.value.trim().slice(0, 60), date: entry.date.value, time: entry.time.value }))) : pending.apply();
+      } catch {
+        logAction(proposal.tool || pending.kind, pending.summary, 'rejected', 'Saving failed');
+        settle(item, 'cancelled', 'That didn’t save. Nothing was changed.');
+        return;
+      }
+      const { text: said, undo, eventId } = result && typeof result === 'object' ? result : { text: result };
+      if (eventId && proposal.event) proposal.event.eventId = eventId;
+      // Saved: "make it 7 instead" now changes this event.
+      if (eventId && lastEvent?.proposalId === proposal.id) lastEvent = { ...lastEvent, proposalId: null, eventId, age: undefined };
+      // Only the last change can be taken back; undoing an older one would be a surprise.
+      lastChange = undo ? { id: proposal.id, summary: pending.summary, undo } : null;
+      logAction(proposal.tool || pending.kind, pending.summary, 'completed');
+      settle(item, 'done', said);
+      settled();
+    });
+    no.addEventListener('click', () => { logAction(proposal.tool || pending.kind, pending.summary, 'cancelled'); standAsBefore(proposal); settle(item, 'cancelled', 'Cancelled. Nothing was changed.'); });
+    card.append(h('div', { class: 'nadir-actions' }, yes, no, pending.href ? h('a', { class: 'nadir-action ghost', href: pending.href }, openPage(pending.href)) : null));
+    return card;
+  };
+  /** What came of a card, said right where you tapped, with Undo next to it so no message covers the chat. */
+  const outcome = item => {
+    const { id, status, result } = item.proposal;
+    const line = h('p', { class: 'nadir-proposal-result', 'data-pid': id, 'data-state': status }, result || (status === 'done' ? 'Done.' : 'Cancelled.'));
+    if (lastChange?.id === id) {
+      const change = lastChange;
+      const back = h('button', { type: 'button', class: 'nadir-action ghost', 'data-undo': '', 'aria-label': `Undo: ${change.summary}` }, 'Undo');
+      back.addEventListener('click', event => {
+        // The second tap of a double tap on the card's button isn't an Undo.
+        if (event.detail && Date.now() - tapped.at < 600 && Math.hypot(event.clientX - tapped.x, event.clientY - tapped.y) < 30) return;
+        takeBack(change);
+      });
+      line.append(' ', back);
+    }
+    return line;
+  };
+  /** A card from an earlier visit that can't be used anymore. */
+  const leftOver = item => {
+    const { proposal } = item; const { event } = proposal;
+    const gone = event && !stillAhead(event, new Date());
+    const card = h('div', { class: 'nadir-proposal', 'data-proposal': 'expired', 'data-pid': proposal.id }, summaryOf(proposal), h('p', { class: 'field-note' }, gone ? 'That day has passed, so nothing was changed.' : 'This card is from before, so nothing was changed.'));
+    if (!gone && item === history.findLast(entry => entry.proposal) && (item.ai ? askedFor(item) : remake(item))) {
+      const again = h('button', { type: 'button', class: 'nadir-action ghost', 'data-again': '' }, 'Ask again');
+      again.addEventListener('click', () => { if (!busy) askAgain(item); });
+      card.append(h('div', { class: 'nadir-actions' }, again));
+    }
+    return card;
+  };
+  /** Finishes a card, on screen and in the saved chat. A message that only introduced it goes: there's nothing left to check. */
+  const settle = (item, status, result) => {
+    const { proposal } = item;
+    Object.assign(proposal, { status, result, at: Date.now() });
+    proposals.delete(proposal.id);
+    saveHistory(history);
+    if (status === 'done') $$('[data-undo]', log).forEach(button => button.remove());
+    const shown = place(proposal.id);
+    if (!shown) return;
+    if (onlyLead(item)) $('.nadir-text', shown.closest('.nadir-msg'))?.remove();
+    const line = outcome(item); const here = shown.contains(document.activeElement);
+    shown.replaceWith(line);
+    if (here) { line.tabIndex = -1; line.focus({ preventScroll: true }); } // keyboards and screen readers stay in place
+    scrollToEnd();
+  };
+  /** After Undo or Cancel, "make it an hour later" is about the event as it was before that change. */
+  const standAsBefore = proposal => {
+    if (proposal.was) lastEvent = { ...proposal.was, age: undefined };
+    else if (lastEvent?.eventId && !getState().calendarEvents.some(entry => entry.id === lastEvent.eventId)) lastEvent = { ...lastEvent, eventId: undefined, proposalId: null, age: undefined };
+  };
+  const takeBack = change => {
+    if (lastChange === change) lastChange = null;
+    const settled = holdStill();
+    change.undo();
+    const said = takenBack(change.summary);
+    const item = history.find(entry => entry.proposal?.id === change.id);
+    if (item) { if (item.proposal.event && !item.proposal.was) delete item.proposal.event.eventId; standAsBefore(item.proposal); settle(item, 'undone', said); }
+    settled();
+    return said;
+  };
+  /** What you had said when this card came up. */
+  const askedFor = item => history.slice(0, history.indexOf(item)).findLast(entry => entry.role === 'user')?.text || '';
+  /** The same command, read again: null when its day has passed or it can't be read without the talk around it. */
+  const remake = (item, now = new Date()) => {
+    if (item.ai) return null; // the AI suggested it: it has to be asked again
+    const { event, was } = item.proposal;
+    const read = () => {
+      if (event && !was) return stillAhead(event, new Date()) ? withEarly(eventProposal(event.parsed, event.options), event.options?.early, now) : null;
+      const { text, lang } = translate(askedFor(item)); const said = lang ? text : askedFor(item);
+      return was ? followUp(said, { ...was, age: 0 }, now) : severalThoughts(askedFor(item), now) || parseCommand(said, now) || understand(said, now);
+    };
+    try { const command = read(); return command?.apply ? command : null; } catch { return null; }
+  };
+  /** A card left waiting on an earlier visit works again, as long as it still means exactly what it says. */
+  const revive = item => {
+    const { proposal } = item; const made = new Date(item.at || 0); const dated = proposal.event && !proposal.was;
+    // Reading your words again takes a moment, so only for the last few messages.
+    if (!dated && (getDayKey(made) !== getDayKey() || history.length - history.indexOf(item) > 12)) return null;
+    const command = remake(item, dated ? new Date() : made);
+    if (!command || (command.summary !== proposal.summary && !(dated && !proposal.event.options?.early))) return null;
+    command.revived = true;
+    proposals.set(proposal.id, command);
+    return command;
+  };
+  const askAgain = item => {
+    const command = remake(item);
+    if (!command) { void sendMessage(askedFor(item)); return; }
+    settle(item, 'cancelled', 'Asked again: see below.');
+    offer(command, 'again');
+  };
+
+  /** The buttons under an answer: a page to open, a question to ask, words to finish, or something to do. */
+  const actionRow = (list, calls = false) => {
+    const row = h('div', { class: 'nadir-actions' });
+    list.forEach((action, at) => {
+      if (action.href) row.append(h('a', { class: `nadir-action${calls && !at ? ' primary' : ''}`, href: action.href }, action.label));
+      else if (action.ask || action.fill) {
+        const button = h('button', { type: 'button', class: 'nadir-action' }, action.label);
+        button.addEventListener('click', () => (action.fill ? ask({ fill: action.fill }) : void sendMessage(action.ask)));
+        row.append(button);
+      }
+      else if (action.id && actionsById[action.id]) {
+        const button = h('button', { type: 'button', class: 'nadir-action' }, action.label);
+        button.addEventListener('click', () => { const result = actionsById[action.id].run(); if (!result) return; toast(result); button.disabled = true; button.textContent = '✓ Done'; });
+        row.append(button);
+      }
+    });
+    return row;
+  };
+
   const render = item => {
     const bubble = h('div', { class: `nadir-msg ${item.role === 'user' ? 'nadir-user' : 'nadir-bot'}` });
+    const live = item.proposal && !item.proposal.status ? proposals.get(item.proposal.id) || revive(item) : null;
     if (item.role === 'user') item.text.split('\n').forEach((line, index) => { if (index) bubble.append(h('br')); bubble.append(line); });
-    else bubble.append(richText(item.text, 'span', 'nadir-text'));
-    if (item.actions?.length) {
-      const row = h('div', { class: 'nadir-actions' });
-      item.actions.forEach(action => {
-        if (action.href) row.append(h('a', { class: 'nadir-action', href: action.href }, action.label));
-        else if (action.ask || action.fill) {
-          const button = h('button', { type: 'button', class: 'nadir-action' }, action.label);
-          button.addEventListener('click', () => (action.fill ? ask({ fill: action.fill }) : void sendMessage(action.ask)));
-          row.append(button);
-        }
-        else if (action.id && actionsById[action.id]) {
-          const button = h('button', { type: 'button', class: 'nadir-action' }, action.label);
-          button.addEventListener('click', () => { const result = actionsById[action.id].run(); if (!result) return; toast(result); button.disabled = true; button.textContent = '✓ Done'; });
-          row.append(button);
-        }
-      });
-      bubble.append(row);
-    }
-    if (item.proposal) {
-      // A command Meridian understood: nothing changes until you confirm.
-      const status = item.proposal.status;
-      const card = h('div', { class: 'nadir-proposal', 'data-proposal': status || 'pending', 'data-pid': item.proposal.id }, h('p', { class: 'eyebrow' }, 'Review before it happens'), h('p', {}, item.proposal.summary));
-      if (!status) {
-        const pending = proposals.get(item.proposal.id);
-        if (!pending) card.append(h('p', { class: 'field-note' }, 'This request expired. Ask again to redo it.'));
-        else {
-          const yes = h('button', { type: 'button', class: 'nadir-action', 'data-confirm': '' }, item.proposal.confirm);
-          const no = h('button', { type: 'button', class: 'nadir-action ghost', 'data-cancel': '' }, 'Cancel');
-          // What happened is said right where you tapped, with Undo next to it, so no message covers the chat.
-          const finish = (done, message, change = null) => {
-            item.proposal.status = done ? 'done' : 'cancelled'; item.proposal.result = message; proposals.delete(item.proposal.id); saveHistory(history);
-            logAction(item.proposal.tool || pending.kind, pending.summary, done ? 'completed' : 'cancelled');
-            const line = h('p', { class: 'nadir-proposal-result' }, message);
-            if (done) $$('[data-undo]', log).forEach(button => button.remove()); // only the last change can be taken back
-            if (change) {
-              const back = h('button', { type: 'button', class: 'nadir-action ghost', 'data-undo': '', 'aria-label': `Undo: ${change.summary}` }, 'Undo');
-              back.addEventListener('click', () => {
-                if (lastChange === change) lastChange = null;
-                change.undo(); item.proposal.result = `Undone: ${change.summary}`; saveHistory(history);
-                line.replaceChildren(item.proposal.result);
-              });
-              line.append(' ', back);
-            }
-            card.replaceWith(line);
-            scrollToEnd();
-          };
-          // A study plan is a small editable list: untick a session or change its title, day or time first.
-          let rows = null;
-          if (pending.sessions) {
-            rows = pending.sessions.map(session => {
-              const keep = h('input', { type: 'checkbox', checked: '', 'aria-label': `Keep ${session.title}` });
-              const title = h('input', { type: 'text', value: session.title, maxlength: '60', 'aria-label': 'Session title' });
-              const date = h('input', { type: 'date', value: session.date, 'aria-label': 'Day' });
-              const time = h('input', { type: 'time', value: session.time || '', 'aria-label': 'Time' });
-              return { session, keep, title, date, time, row: h('li', { class: 'nadir-plan-row' }, keep, title, date, time, h('span', { class: 'field-note' }, `${session.minutes} min`)) };
-            });
-            card.append(h('ul', { class: 'nadir-plan', 'data-plan-edit': '' }, ...rows.map(entry => entry.row)));
-          }
-          yes.addEventListener('click', () => {
-            let message;
-            try {
-              message = rows ? pending.apply(rows.map(entry => ({ ...entry.session, keep: entry.keep.checked, title: entry.title.value.trim().slice(0, 60), date: entry.date.value, time: entry.time.value }))) : pending.apply();
-            } catch {
-              message = 'That didn’t save. Nothing was changed.';
-              item.proposal.status = 'cancelled'; logAction(item.proposal.tool || pending.kind, pending.summary, 'rejected', 'Saving failed');
-            }
-            // A change that can be undone (moving or deleting an event) offers Undo.
-            if (message && typeof message === 'object') {
-              const { text: said, undo } = message;
-              // Saved: "make it 7 instead" now changes this event.
-              if (message.eventId && lastEvent?.proposalId === item.proposal.id) lastEvent = { ...lastEvent, proposalId: null, eventId: message.eventId, age: undefined };
-              const change = undo ? { summary: pending.summary, undo } : null;
-              lastChange = change;
-              finish(true, said, change);
-              return;
-            }
-            lastChange = null; // the last change can't be taken back, and undoing an older one would be a surprise
-            finish(true, message);
-          });
-          no.addEventListener('click', () => finish(false, 'Cancelled. Nothing was changed.'));
-          card.append(h('div', { class: 'nadir-actions' }, yes, no, pending.href ? h('a', { class: 'nadir-action ghost', href: pending.href }, 'Open') : null));
-        }
-        bubble.append(card);
-      } else bubble.append(h('p', { class: 'nadir-proposal-result' }, item.proposal.result || (status === 'done' ? 'Done.' : 'Cancelled.')));
+    else {
+      // Someone to call or text comes right after the first sentence, so it's on screen before the longer words.
+      const calls = item.actions?.some(action => /^(?:tel|sms):/.test(action.href || ''));
+      const first = (calls && /^[^\n]{5,140}?[.!?](?=\s)/.exec(item.text)?.[0]) || item.text;
+      if (live || !onlyLead(item)) bubble.append(richText(first, 'span', onlyLead(item) ? 'nadir-text nadir-lead' : 'nadir-text'));
+      // A card comes before other things you could do next.
+      if (item.proposal) bubble.append(live ? cardFor(item, live) : item.proposal.status ? outcome(item) : leftOver(item));
+      if (item.actions?.length) bubble.append(actionRow(item.actions, calls));
+      if (first !== item.text) bubble.append(richText(item.text.slice(first.length).trim(), 'span', 'nadir-text'));
     }
     if (item.blocked) bubble.append(h('p', { class: 'field-note', 'data-blocked': '' }, `I suggested a change the app didn’t allow: ${item.blocked} Nothing was changed.`));
     if (item.aiError) bubble.append(h('p', { class: 'field-note', 'data-ai-error': '' }, `Why: ${item.aiError}`));
@@ -752,7 +866,7 @@ export function mountNadir(root) {
     if (item.role !== 'user' && canSpeak() && item.text.trim()) {
       const listen = h('button', { type: 'button', class: 'nadir-bad nadir-listen', 'aria-label': 'Read this answer out loud', title: 'Read out loud', 'aria-pressed': 'false' }, '🔊');
       listen.addEventListener('click', () => {
-        const on = toggleSpeak(item.text, listen, () => { listen.setAttribute('aria-pressed', 'false'); listen.textContent = '🔊'; });
+        const on = toggleSpeak(inWords(item), listen, () => { listen.setAttribute('aria-pressed', 'false'); listen.textContent = '🔊'; });
         listen.setAttribute('aria-pressed', String(on));
         listen.textContent = on ? '⏹' : '🔊';
         if (on) listen.setAttribute('aria-label', 'Stop reading'); else listen.setAttribute('aria-label', 'Read this answer out loud');
@@ -784,8 +898,8 @@ export function mountNadir(root) {
       });
       tools.push(bad);
     }
-    if (tools.length) bubble.append(h('div', { class: 'nadir-tools' }, ...tools));
-    if (getState().appPrefs.chatTimestamps && item.at) bubble.append(h('time', { class: 'nadir-time', datetime: new Date(item.at).toISOString() }, formatTime(item.at)));
+    const time = getState().appPrefs.chatTimestamps && item.at ? h('time', { class: 'nadir-time', datetime: new Date(item.at).toISOString() }, formatTime(item.at)) : null;
+    if (time || tools.length) bubble.append(h('div', { class: 'nadir-tools' }, time, ...tools));
     log.append(bubble);
     scrollToEnd();
   };
@@ -797,12 +911,38 @@ export function mountNadir(root) {
   const scrollToEnd = (force = false) => {
     if (drawing || (fold && !fold.open) || (!force && !getState().appPrefs.chatAutoScroll)) return;
     const last = log.lastElementChild;
-    const tall = last?.matches('.nadir-bot') && !last.querySelector('[data-confirm]') && last.offsetHeight > log.clientHeight - 24;
-    const top = tall ? log.scrollTop + last.getBoundingClientRect().top - log.getBoundingClientRect().top - 10 : log.scrollHeight;
+    const tall = last?.matches('.nadir-bot') && last.offsetHeight > log.clientHeight - 24;
+    const yes = tall && last.querySelector('[data-confirm]'); const talk = log.getBoundingClientRect();
+    // A card that doesn't fit shows what it will do and its main button.
+    const top = yes ? log.scrollTop + yes.getBoundingClientRect().bottom - talk.bottom + 14 : tall ? log.scrollTop + last.getBoundingClientRect().top - talk.top - 10 : log.scrollHeight;
     // Opening a chat starts at its end; a new message glides in.
     log.scrollTo({ top, behavior: force ? 'instant' : 'auto' });
   };
   fold?.addEventListener('toggle', () => { if (fold.open) scrollToEnd(true); });
+  /** Saving something redraws Today above the chat: whatever changes size up there, the chat stays under your finger. */
+  const holdStill = () => {
+    const top = root.getBoundingClientRect().top;
+    const fix = () => { const moved = root.getBoundingClientRect().top - top; if (Math.abs(moved) > 1) scrollBy({ top: moved, behavior: 'instant' }); };
+    return () => { fix(); requestAnimationFrame(() => { fix(); requestAnimationFrame(fix); }); };
+  };
+  // What's around the messages, so the whole chat fits one screen (style-luxury.css): also with big letters, or a long message
+  // in the box.
+  const measure = () => { const talk = log.getBoundingClientRect(); if (talk.height) root.style.setProperty('--around', `${Math.round(talk.top - root.getBoundingClientRect().top + form.getBoundingClientRect().bottom - talk.bottom)}px`); };
+  if (typeof ResizeObserver !== 'undefined') { const sizes = new ResizeObserver(measure); [$('.nadir-head', root), $('[data-nadir-note]', root), chips, form].forEach(part => part && sizes.observe(part)); }
+  /** You sent something: the end of the talk and the message box are on screen, above the bottom bar or the keyboard. */
+  let leftAt = -1;
+  const bringUp = () => {
+    if (fold && !fold.open) return;
+    measure();
+    const dock = $('.dock')?.getBoundingClientRect(); const view = window.visualViewport;
+    // The bar at the bottom is 64 px tall at its full size (it shrinks while you scroll down).
+    const floor = Math.min(dock?.height ? Math.min(dock.top, dock.bottom - 64) : innerHeight, view ? view.offsetTop + view.height : innerHeight) - 6;
+    const head = $('#site-header')?.getBoundingClientRect().bottom || 0;
+    const box = form.getBoundingClientRect(); const talk = log.getBoundingClientRect();
+    const seen = Math.min(talk.bottom, floor) - Math.max(talk.top, head);
+    if (box.bottom > floor + 1 || seen < Math.min(talk.height - 40, 220)) scrollBy({ top: box.bottom - floor, behavior: 'instant' });
+    leftAt = scrollY;
+  };
   /** Every message of this chat, then to the end of it once. */
   const drawAll = () => { drawing = true; history.forEach(render); drawing = false; scrollToEnd(true); };
   // Actions are stored by id so the buttons keep working after a reload.
@@ -818,6 +958,8 @@ export function mountNadir(root) {
     history.push(item);
     saveHistory(history);
     render(item);
+    // Not if you scrolled away while an answer was on its way.
+    if (role === 'user' || (leftAt >= 0 && Math.abs(scrollY - leftAt) < 4)) bringUp();
     if (role === 'user' && history.filter(entry => entry.role === 'user').length === 1) showChats();
     // Asked out loud with 🎤: the answer is read back too.
     if (talkBack && role === 'assistant') { talkBack = false; log.querySelector('.nadir-msg:last-of-type .nadir-listen')?.click(); }
@@ -834,12 +976,122 @@ export function mountNadir(root) {
     send.classList.toggle('is-stop', on);
   };
   const stopReply = (next = '') => { queued = next.trim(); controller?.abort(); };
-  const propose = (command, intro, extra = {}) => {
+  const propose = command => {
     const id = `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     proposals.set(id, command);
     logAction(command.tool || command.kind, command.summary, 'proposed');
-    lastEvent = command.followable ? { ...command.followable, proposalId: id } : null; // "make it 7" is about the newest card
-    return { ...extra, proposal: { id, summary: command.summary, confirm: command.confirm, tool: command.tool || command.kind, ...(command.sessions ? { sessions: command.sessions } : {}) }, intro };
+    // What the card is about is saved with it, so it can still be used after you leave the page and come back.
+    const event = command.followable; const changes = command.kind === 'event-change';
+    // Changed again before you said yes: "before" is still the event as it is on the calendar.
+    const earlier = lastEvent?.proposalId && history.find(entry => entry.proposal?.id === lastEvent.proposalId)?.proposal.was;
+    const was = changes && (earlier || (lastEvent?.eventId && { parsed: lastEvent.parsed, options: lastEvent.options, eventId: lastEvent.eventId }));
+    lastEvent = event ? { ...event, proposalId: id } : null; // "make it 7" is about the newest card
+    return { proposal: { id, summary: command.summary, confirm: command.confirm, tool: command.tool || command.kind, ...(command.href ? { href: command.href } : {}), ...(event ? { event: { ...event } } : {}), ...(was ? { was } : {}), ...(command.sessions ? { sessions: command.sessions } : {}) } };
+  };
+  /** Shows a card, under a line that says what to do with it (in your language, when you wrote in Spanish, French or Portuguese). */
+  const offer = (command, kind = 'first', lang = '') => { const { proposal } = propose(command); add('assistant', lang ? SAID[lang].lead(command.confirm) : leadOver(command.confirm, kind), [], { lead: true, proposal }); };
+
+  /* ---------- What you say about a card (js/meridian-talk.js reads it) ---------- */
+  /** Something serious came just before: what js/safety.js needs to answer a few words about it, or null. */
+  const heavyBefore = () => {
+    const last = history.at(-2);
+    const kindOf = entry => (entry?.role !== 'assistant' ? '' : entry.text === CRISIS_TEXT ? 'crisis' : entry.safety ? (entry.safety === true ? 'safety' : entry.safety) : entry.care ? 'care' : '');
+    const kind = kindOf(last);
+    if (kind) return { kind, actions: last.actions || [], before: last.text };
+    // Something else came in between: "i did it" is still taken seriously for a while.
+    return history.slice(-9, -1).some(entry => kindOf(entry) === 'crisis' && Date.now() - entry.at < 30 * 60000) ? { kind: 'crisis', danger: true } : null;
+  };
+  const eventOf = item => { const id = item.proposal.event?.eventId; return id ? getState().calendarEvents.find(entry => entry.id === id) : null; };
+  /** Answers "yes", "nvm", "did you add it?", "wrong day"… about the newest card. False when the message isn't about one. */
+  const answerAboutCard = (plain, ai) => {
+    const last = history.at(-2);
+    const near = last?.about ? history.find(entry => entry.proposal?.id === last.about) : last?.proposal ? last : null;
+    // With the AI on, only the card right above: anything later is a conversation it follows better.
+    const item = near || (ai ? null : history.findLast(entry => entry.proposal));
+    const told = aboutCard(plain, item ? { button: item.proposal.confirm, title: titleIn(item.proposal.summary) } : {});
+    if (!told) return false;
+    const { does, clear, weak } = told;
+    const say = (words, links = [], extra = {}) => { add('assistant', words, links, extra); return true; };
+    if (!item || !(near || clear)) {
+      if (item || ai || !clear) return false;
+      if (does === 'yes') return say('Nothing is waiting for a yes right now. Tell me what’s coming up, like “Chem test Friday at 8”, and I’ll show you a card to check.', [{ label: 'What can you do?', ask: 'help' }]);
+      if (does === 'no') return say('There’s nothing to cancel right now. To take something off your calendar, say its name, like “delete dentist”.');
+      if (does === 'edit') return say('Which one? Say its name, like “move dentist to 5” or “move chem test to Friday”.');
+      if (does === 'again') return say('There’s nothing to put back right now. Tell me what to add, like “Chem test Friday at 8”.');
+      return say('I haven’t added anything in this chat yet. Tell me what’s coming up, like “Chem test Friday at 8”.', [{ label: 'What’s on my calendar?', ask: 'What’s on my calendar this week?' }]);
+    }
+    const { proposal } = item; const { confirm: button, result, event } = proposal; const title = titleIn(proposal.summary);
+    const about = { about: proposal.id };
+    const state = proposal.status || (proposals.has(proposal.id) && place(proposal.id) ? 'waiting' : 'expired');
+    // The AI wrote what's above its own card: "what does that mean?" is about that.
+    if (ai && item.ai && (['how', 'where', 'wait', 'edit', 'again'].includes(does) || (state !== 'waiting' && !clear))) return false;
+    const change = () => {
+      if (!event) return say('Tell me again the way you want it, and I’ll make a new card.', askedFor(item) ? [{ label: 'Edit my message', fill: askedFor(item) }] : [], about);
+      if (state === 'waiting') lastEvent = { ...event, eventId: proposal.was ? event.eventId : undefined, proposalId: proposal.id };
+      else if (!lastEvent) lastEvent = { ...(proposal.was && state !== 'done' ? proposal.was : event) };
+      lastEvent.age = undefined; // the next message is the answer
+      return say(`What should I change${near || !title ? '' : ` about “${title}”`}? Say it like “make it 5pm”, “Thursday instead” or “call it Checkup”.`, [], { ...about, unsure: true });
+    };
+    if (state === 'waiting') {
+      // "Ok" after "What should I change?" or "No rush" isn't a yes to the card.
+      const rest = `No rush. It ${notYet(button)}: tap “${button}” above, or say “yes” or “no”.`;
+      if (last?.unsure && (weak || (last.unsure === true && !clear && /^(?:yes|no)$/.test(does)))) return say(rest, [], { ...about, unsure: 'later' });
+      if (does === 'yes') { $('[data-confirm]', place(proposal.id))?.click(); return say(proposal.status === 'done' ? `${proposal.result}${lastChange ? ' Say “undo” to take it back.' : ''}` : proposal.result || 'That didn’t save. Nothing was changed.', [], about); }
+      if (does === 'no') { $('[data-cancel]', place(proposal.id))?.click(); if (lastEvent) lastEvent.age = undefined; return say('OK, nothing was changed.', [], about); }
+      if (does === 'edit') return change();
+      if (does === 'check') return say(`Not yet. Tap “${button}” above, or say “yes”.`, [], about);
+      if (does === 'how') return say(`Tap “${button}” on the card above, or just say “yes”. Say “no” to forget it.`, [], about);
+      if (does === 'thanks') return say(`You’re welcome! One thing: it ${notYet(button)}. Tap “${button}” above, or say “yes”.`, [], about);
+      return say(rest, [], { ...about, unsure: 'later' });
+    }
+    if (does === 'thanks' || does === 'wait') return false;
+    if (state === 'done') {
+      const mine = lastChange?.id === proposal.id; const hint = mine ? ' Say “undo” to take it back.' : '';
+      const open = proposal.href ? [{ label: openPage(proposal.href), href: proposal.href }] : [];
+      if (does === 'yes' && !clear) return false;
+      if (does === 'yes' || does === 'again') return say(`That’s done already. ${result}${hint}`, [], about);
+      if (does === 'no') {
+        // "Cancel it" right after adding something: that's undone. After a move, "delete it" is about the event itself.
+        const adds = /^(?:add|set|save|log)/i.test(button);
+        if (clear && mine && adds) return say(takeBack(lastChange), [], about);
+        if (clear && !adds && /\b(?:delete|remove|erase|take|get rid)\b/i.test(plain)) return false;
+        if (clear && adds && eventOf(item)) { offer(deleteProposal(eventOf(item)), 'off'); return true; }
+        return say(`It’s done already. ${result}${hint}`, mine ? [{ label: 'Undo', ask: 'undo' }] : [], about);
+      }
+      if (does === 'edit') { if (eventOf(item)) return change(); return say('Tell me what it should be, and I’ll make a new card.', askedFor(item) ? [{ label: 'Edit my message', fill: askedFor(item) }] : [], about); }
+      return say(does === 'where' ? result : does === 'how' ? `Nothing left to do. ${result}${hint}` : `It’s done. ${result}`, open, about);
+    }
+    // Undone, cancelled, or from another day.
+    if (does === 'yes' && !clear && state !== 'expired') return false;
+    if (does === 'yes' || does === 'again') {
+      const command = remake(item);
+      if (command) { if (state === 'expired') settle(item, 'cancelled', 'Asked again: see below.'); offer(command, 'again'); return true; }
+      return say(event && !stillAhead(event, new Date()) ? 'That day has passed. Tell me the new one, like “dentist Friday at 4”.' : 'I can’t bring that one back. Tell me again, like “Chem test Friday at 8”.', askedFor(item) && !proposal.was ? [{ label: 'Edit my message', fill: askedFor(item) }] : [], about);
+    }
+    if (does === 'no') return say('OK, nothing was changed.', [], about);
+    if (does === 'edit') return change();
+    return say(`${state === 'undone' ? result : state === 'cancelled' ? 'That one was cancelled, so nothing changed.' : 'That card is from before, so nothing changed.'} Say “do it” if you want it after all.`, [], about);
+  };
+  /** Back on this page: "make it 5" is still about the card or event you were talking about a while ago. */
+  const pickUp = () => {
+    lastEvent = null;
+    const at = history.findLastIndex(entry => entry.proposal); const item = history[at];
+    const { id, event, was, status } = item?.proposal || {};
+    if (!event || Date.now() - (item.proposal.at || item.at || 0) > 3 * 3600000) return;
+    const age = history.slice(at + 1).filter(entry => entry.role === 'user').length - 1;
+    const about = status === 'done' ? (eventOf(item) ? event : null) : was && (status || !proposals.has(id)) ? was : { ...event, eventId: was ? event.eventId : undefined, proposalId: status ? null : id };
+    lastEvent = about && { ...about, age };
+  };
+  const undoLast = () => {
+    if (lastChange) { const { id } = lastChange; add('assistant', takeBack(lastChange), [], { about: id }); return; }
+    const item = history.findLast(entry => entry.proposal); const status = item?.proposal.status;
+    if (status === 'undone') { add('assistant', 'That’s undone already.', [], { about: item.proposal.id }); return; }
+    if (status === 'cancelled') { add('assistant', 'Nothing was changed, so there’s nothing to undo.', [], { about: item.proposal.id }); return; }
+    if (item && !status && proposals.has(item.proposal.id)) { add('assistant', 'Nothing was changed yet, so there’s nothing to undo. Say “no” to put the card away.', [], { about: item.proposal.id }); return; }
+    // Added before you left this page: it can't be undone in one go anymore, but it can be taken off again.
+    const event = status === 'done' && item.proposal.tool === 'event' ? eventOf(item) : null;
+    if (event) { offer(deleteProposal(event), 'off'); return; }
+    add('assistant', 'I can only undo the last thing you confirmed here since you opened this page. Tell me what to change instead, like “delete chem test” or “move chem to 5”.');
   };
 
   async function sendMessage(text) {
@@ -854,52 +1106,34 @@ export function mountNadir(root) {
     if (mayNeedHelp(text)) { add('assistant', CRISIS_TEXT, CRISIS_ACTIONS); setBusy(false); return; }
     // Hurt, threatened, in an emergency, or with nowhere to go: the same calm answer with real help (js/safety.js).
     const help = safetyReply(text);
-    if (help) { add('assistant', help.text, help.actions, { care: true, safety: true }); setBusy(false); return; }
+    if (help) { add('assistant', help.text, help.actions, { care: true, safety: help.id }); setBusy(false); return; }
     const plain = toEnglish(text);
+    const ai = mode.dataset.mode === 'ai';
+    // A few words right after something serious ("i did it", "no") are about that, never a card, a command or small talk.
+    const after = heavyBefore();
+    if (after && !ai) { const next = stillHere(text, after); if (next) { add('assistant', next.text, next.actions, { care: true, ...(next.safety ? { safety: next.safety } : {}) }); setBusy(false); return; } }
     if (lastEvent) lastEvent.age = (lastEvent.age ?? -1) + 1; // how many messages ago it was
-    // "Yes" right after a card presses its button, so nobody thinks something was saved when it wasn't.
-    const card = history.at(-2)?.about ? history.find(entry => entry.proposal?.id === history.at(-2).about)?.proposal : history.at(-2)?.proposal;
-    const waiting = card && !card.status && proposals.has(card.id) ? log.querySelector(`[data-pid="${CSS.escape(card.id)}"]`) : null;
-    if (waiting && YES.test(plain)) {
-      $('[data-confirm]', waiting)?.click();
-      add('assistant', card.status === 'done' ? `${card.result}${lastChange ? ' Say “undo” to take it back.' : ''}` : card.result || 'That didn’t save. Nothing was changed.');
-      setBusy(false);
-      return;
-    }
-    if (waiting && NO.test(plain)) { $('[data-cancel]', waiting)?.click(); lastEvent = null; add('assistant', 'OK, nothing was changed.'); setBusy(false); return; }
-    if (waiting && THANKS.test(plain)) { add('assistant', `You’re welcome! One thing: it isn’t added yet. Tap “${card.confirm}” above, or say “yes”.`, [], { about: card.id }); setBusy(false); return; }
+    if ((!after || after.danger) && answerAboutCard(plain, ai)) { setBusy(false); return; }
     if (isHelp(text) || isHelp(plain)) { add('assistant', helpText(), STARTERS.filter(item => item.fill).map(item => ({ label: item.label, fill: item.fill }))); setBusy(false); return; }
     // Commands ("add X to my goals", "create a physics study session tomorrow") are understood here
     // and shown for review; Meridian never changes anything without your tap.
     // Tutor mode still takes calendar and reminder commands ("remind me…", "move chem to 5"); it just
     // doesn't turn study talk like "I want to learn…" into goals.
-    if (/^(?:please\s+|can you\s+)?(?:undo(?:\s+(?:that|it|this|the last (?:one|change|thing)))?|take (?:that|it|this) back)[.!?]*$/i.test(plain.trim())) {
-      const change = lastChange; lastChange = null;
-      if (change) { change.undo(); $$('[data-undo]', log).forEach(button => button.remove()); }
-      add('assistant', change ? `Undone: ${change.summary}` : 'I can only undo the last thing you confirmed here since you opened this page. Tell me what to change instead, like “delete chem test” or “move chem to 5”.');
-      setBusy(false);
-      return;
-    }
-    const ai = mode.dataset.mode === 'ai';
+    if (/^(?:please\s+|can you\s+)?(?:undo(?:\s+(?:that|it|this|the last (?:one|change|thing)))?|take (?:that|it|this) back)[.!?]*$/i.test(plain.trim())) { undoLast(); setBusy(false); return; }
     // Spanish, French or Portuguese: the command words are read in English; names stay as you wrote them.
     // Anything not understood goes to the AI as you wrote it.
     const { text: english, lang, swaps } = translate(text);
     const reading = lang ? english : text;
     const yours = command => (lang && command?.followable && command.kind === 'event' ? withEarly(eventProposal({ ...command.followable.parsed, title: restoreTitle(command.followable.parsed.title, swaps) }, command.followable.options), command.followable.options?.early) : command);
-    const intro = (fallback) => (lang ? SAID[lang].intro : fallback);
     // "Make it 7 instead", "actually Thursday", "call it chem review": a change to the last event.
     const follow = lastEvent ? followUp(reading, lastEvent) : null;
     if (follow) {
       // The card it replaces can't be confirmed anymore.
       const old = lastEvent.proposalId && history.find(entry => entry.proposal?.id === lastEvent.proposalId && !entry.proposal.status);
-      if (old && follow.kind !== 'show') {
-        const gone = follow.kind === 'drop' ? 'Cancelled. Nothing was changed.' : 'Changed: see below.';
-        old.proposal.status = 'cancelled'; old.proposal.result = gone; proposals.delete(old.proposal.id); saveHistory(history);
-        log.querySelector(`[data-pid="${CSS.escape(old.proposal.id)}"]`)?.replaceWith(h('p', { class: 'nadir-proposal-result' }, gone));
-      }
+      if (old && follow.kind !== 'show') settle(old, 'cancelled', follow.kind === 'drop' ? 'Cancelled. Nothing was changed.' : 'Changed: see below.');
       if (follow.kind === 'drop') { lastEvent = null; add('assistant', follow.text); }
       else if (follow.kind === 'show') add('assistant', follow.text, follow.links || []);
-      else { const { intro: said, ...extra } = propose(follow, intro(follow.kind === 'event-change' ? 'Here’s the change. Check it, then confirm.' : follow.kind === 'event' ? 'Here it is with that change. Check it, then confirm.' : 'Here’s what I’d do. Check it, then confirm.')); add('assistant', said, [], extra); }
+      else offer(follow, follow.kind === 'event-change' ? 'change' : follow.kind === 'event' ? 'changed' : 'first', lang);
       setBusy(false);
       return;
     }
@@ -922,10 +1156,12 @@ export function mountNadir(root) {
       : /^(?:please\s+|can you\s+)?(?:remind|schedule|move|reschedule|push|delete|cancel|add\s.*\b(?:calendar|reminder)\b)/i.test(reading.trim()) ? parseCommand(reading) : null);
     if (command) {
       if (command.kind === 'show') add('assistant', lang ? `${SAID[lang].note} ${command.text}` : command.text, command.links || []);
-      else { const { intro: said, ...extra } = propose(command, intro('Here’s what I’d do. Check it, then confirm.')); add('assistant', said, [], extra); }
+      else offer(command, 'first', lang);
       setBusy(false);
       return;
     }
+    // "Make it 5", with nothing left it could be about. (The AI can work it out from the talk.)
+    if (!ai && CHANGE_IT.test(plain.trim())) { add('assistant', 'Which one? Say its name, like “move dentist to 5” or “move chem test to Friday”.'); setBusy(false); return; }
     // "What's my workout today?" gets your real plan (the same answer as the Workouts coach), AI or not.
     const planned = tutorChatOn() ? null : planWorkoutReply(text) || planWorkoutReply(fixTypos(text));
     if (planned) { add('assistant', planned.text, planned.actions); chime(false); setBusy(false); return; }
@@ -950,8 +1186,9 @@ export function mountNadir(root) {
     live?.remove();
     typing.remove();
     const written = answer && !answer.failed && (answer.ai || answer.stopped);
-    const result = written ? answer : answer?.failed && tutor ? { text: 'I couldn’t reach the AI to answer that, so tutor mode can’t help right now.', actions: [link('Open Study', 'focus.html#study')] } : (tutor ? tutorOfflineReply() : offlineReply(text, context, { guest: !answer?.failed && supabaseConfigured && !aiLocked(), care: Boolean(before?.care) }));
-    const extra = answer?.ai ? { ai: true, ...(tutor ? { tutor: true } : {}) } : result.care ? { care: true } : {};
+    const serious = !written && tutor && after ? stillHere(text, { ...after, any: true }) : null;
+    const result = written ? answer : serious ? { ...serious, care: true } : answer?.failed && tutor ? { text: 'I couldn’t reach the AI to answer that, so tutor mode can’t help right now.', actions: [link('Open Study', 'focus.html#study')] } : (tutor ? tutorOfflineReply() : offlineReply(text, context, { after, guest: !answer?.failed && supabaseConfigured && !aiLocked(), care: Boolean(before?.care) }));
+    const extra = answer?.ai ? { ai: true, ...(tutor ? { tutor: true } : {}) } : result.care ? { care: true, ...(result.safety ? { safety: result.safety } : {}) } : {};
     const replyActions = [...(result.actions || [])];
     let reply = resolveCalc(result.text || '');
     if (answer?.ai) {
@@ -968,7 +1205,6 @@ export function mountNadir(root) {
         if (built.error) extra.blocked = built.error;
         else if (built.kind === 'show') replyActions.push(...built.links);
         else Object.assign(extra, propose(built));
-        delete extra.intro;
       }
       parts.next.forEach(label => replyActions.push({ label, ask: label }));
     }
@@ -991,7 +1227,7 @@ export function mountNadir(root) {
     if (queued) { const next = queued; queued = ''; void sendMessage(next); }
   }
 
-  const defaultPlaceholder = input.placeholder;
+  const defaultPlaceholder = matchMedia('(max-width: 700px)').matches ? 'Ask or add something…' : input.placeholder;
   const defaultLength = input.maxLength;
   const tutorToggle = $('[data-tutor-toggle]', root);
   // 📷 types up a photo into the message box for you to check before sending: in Tutor mode your handwritten work
@@ -1079,7 +1315,8 @@ export function mountNadir(root) {
   });
   showChips();
   input.addEventListener('input', event => { if (event.inputType) talkBack = false; });
-  input.addEventListener('input', () => { input.style.height = ''; input.style.height = `${Math.min(input.scrollHeight, 160)}px`; });
+  // The box grows with what you type (its border counts too, or it would shrink by two pixels at the first letter).
+  input.addEventListener('input', () => { const was = input.style.height; input.style.height = ''; if (input.value) input.style.height = `${Math.min(input.scrollHeight + input.offsetHeight - input.clientHeight, 160)}px`; if (input.style.height !== was) measure(); });
   keepDraft(input, 'chat', { keep: TODAY_ONLY });
   form.addEventListener('submit', event => {
     event.preventDefault();
@@ -1100,13 +1337,15 @@ export function mountNadir(root) {
     picker.hidden = chats.length < 2;
     picker.replaceChildren(...chats.map(chat => h('option', { value: chat.id, ...(chat.open ? { selected: '' } : {}) }, `${chat.title}${chat.open ? '' : ` · ${new Date(chat.at).toLocaleDateString([], { month: 'short', day: 'numeric' })}`}`)));
   };
+  // The + of the page makes room while the chat is on screen: here you can type anything it adds.
+  if (typeof IntersectionObserver !== 'undefined') new IntersectionObserver(entries => document.documentElement.toggleAttribute('data-chatting', entries.at(-1).isIntersecting)).observe(form);
   const reopen = () => {
     if (busy) stopReply();
     stopSpeaking();
     history = loadHistory();
-    lastEvent = null;
     log.replaceChildren();
     if (history.length) drawAll(); else greet();
+    pickUp();
     showChats();
   };
   $('[data-nadir-new]', root)?.addEventListener('click', () => { newChat(); reopen(); input.focus(); });
@@ -1127,6 +1366,7 @@ export function mountNadir(root) {
     add('assistant', opening.text, opening.actions);
   }
   if (history.length) drawAll(); else greet();
+  pickUp();
   showChats();
   // Speaking first: "Chem test in 3 days. Study today?" (once a day, only when nothing's planned).
   const first = firstWord(getState());
@@ -1150,7 +1390,7 @@ export function mountNadir(root) {
         h('p', {}, 'Never sent: your journal, prayers, gratitude, the words of your study notes, your vision board, your sleep, your life wheel, or height and weight.'),
         h('a', { href: 'settings.html#chat' }, 'Change what Meridian can see')));
     }
-    else if (supabaseConfigured) note.replaceChildren('Guest mode: basic built-in replies. ', h('a', { href: 'login.html' }, 'Sign in free for full AI answers'), '. Typed requests like “add a goal” work either way.');
+    else if (supabaseConfigured) note.replaceChildren('Basic replies. ', h('a', { href: 'login.html' }, 'Sign in free for AI answers'), '.');
     else note.replaceChildren('Using the built-in offline coach. Replies are written in this browser.');
   };
   showMode(false);

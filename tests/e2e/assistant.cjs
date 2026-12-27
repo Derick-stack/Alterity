@@ -30,7 +30,7 @@ const SEED = { onboarding: { completed: true, skipped: true, startedAt: 1 }, goa
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(BASE + 'index.html#nadir', { waitUntil: 'networkidle' });
-  await page.waitForSelector('[data-nadir-mode][data-mode="ai"]');
+  await page.waitForSelector('[data-nadir-mode][data-mode="ai"]', { state: 'attached' });
   const ask = async text => { await page.fill('#chatInput', text); await page.click('[data-nadir-form] button[type="submit"]'); };
   const lastBot = () => page.locator('.nadir-bot').last();
   const settle = () => page.waitForFunction(() => document.querySelector('[data-nadir-form] button[type="submit"]').textContent === 'Send');
@@ -129,7 +129,7 @@ const SEED = { onboarding: { completed: true, skipped: true, startedAt: 1 }, goa
   // 10. Minimal personalization: no goals, no tools except open_page.
   await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('lassitude')); s.appPrefs.aiLevel = 'minimal'; localStorage.setItem('lassitude', JSON.stringify(s)); });
   await page.reload({ waitUntil: 'networkidle' });
-  await page.waitForSelector('[data-nadir-mode][data-mode="ai"]');
+  await page.waitForSelector('[data-nadir-mode][data-mode="ai"]', { state: 'attached' });
   await ask('hi again');
   await settle();
   ok(!/electrical/i.test(calls.at(-1).context) && JSON.stringify(calls.at(-1).tools) === '["open_page"]', 'minimal: no goals sent, no change tools', calls.at(-1).context);

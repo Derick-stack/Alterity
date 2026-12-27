@@ -112,6 +112,7 @@ export function initWorkouts() {
       fillFilters();
       renderLibrary();
       coach.renderWeek();
+      coach.pickUp();
       renderPrograms();
       renderRoutineExercises();
       // A workout picked up from before was drawn without its instructions; fill them in now.
@@ -206,13 +207,14 @@ export function initWorkouts() {
     coach.renderWeek();
   }
 
+  /** Resolves to false when it didn't start (another workout is still going and stays open). */
   function startRoutine(id) {
     const routine = getState().workoutRoutines.find(item => item.id === id);
-    if (!routine) return;
+    if (!routine) return false;
     draft = routine;
     routineSelect.value = id;
     renderBuilder();
-    startWorkout();
+    return startWorkout();
   }
 
   function renderPrograms() {
@@ -251,7 +253,7 @@ export function initWorkouts() {
       if (index >= 0) draftState.workoutRoutines[index] = routine; else draftState.workoutRoutines.push(routine);
     });
     renderRoutineSelect();
-    startRoutine(id);
+    return startRoutine(id);
   }
 
   function renderRoutineSelect() {
@@ -377,12 +379,12 @@ export function initWorkouts() {
   async function startWorkout() {
     if (!draft?.id || !draft.exercises.length) {
       $('#routine-status').textContent = 'Save a routine with at least one exercise before starting.';
-      return;
+      return false;
     }
     // One workout at a time: sets already logged in another one are saved, never dropped.
     const before = activeRun || readWorkoutRun();
     if (before && setsLogged(before)) {
-      if (!(await confirmDialog({ title: 'Start a new workout?', message: `“${before.title}” isn’t finished, with ${setsLabel(before)} logged. It’s saved first.`, confirmLabel: 'Save it and start' }))) return;
+      if (!(await confirmDialog({ title: 'Start a new workout?', message: `“${before.title}” isn’t finished, with ${setsLabel(before)} logged. It’s saved first.`, confirmLabel: 'Save it and start' }))) return false;
       const waiting = !activeRun;
       activeRun = before;
       finishWorkout({ finishedAt: waiting ? before.activeAt : Date.now() });
@@ -397,6 +399,7 @@ export function initWorkouts() {
       openSession();
       $('#active-workout').scrollIntoView({ behavior: 'instant', block: 'start' });
     });
+    return true;
   }
 
   function openSession() {

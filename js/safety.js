@@ -155,3 +155,67 @@ export function safetyReply(message) {
   const found = REPLIES.find(([, patterns]) => patterns.some(pattern => pattern.test(full)));
   return found ? { id: found[0], text: found[2], actions: found[3] } : null;
 }
+
+/* ---------- The next few words ---------- */
+// After something this hard comes "i did it", "no" or "idk". Read as small talk, "i did it" got "That's great!", so these
+// have answers of their own, for when the AI is off or can't be reached.
+const SOON = /^(?:(?:i'm|i am|just|so|i think i'm) )*(?:gonna|going to|about to|doing|finna) (?:do )?(?:it|this|that)(?: (?:now|tonight|soon|anyway))?$|^(?:(?:i'll|i will|just|please|should i|let me) )*do (?:it|this|that)(?: (?:now|tonight|anyway))?$|^(?:(?:it's|it is|already) )*too late(?: now)?$|^(?:this is )?(?:good ?bye|bye+|farewell)(?: .{0,20})?$/;
+const DID = /^(?:i(?:'ve| have)? )?(?:(?:just|already|think i|kinda) )*(?:did|done|tried|took)(?: (?:it|that|this|them|something|some))?(?: (?:already|now))?$|^(?:it's|it is) done$/;
+const TOLD = /^(?!.*\b(?:no ?one|nobody|didn't|don't|doesn't|won't|never)\b)(?:i )?(?:(?:just|already) )*(?:(?:told|called|texted|messaged|talked (?:to|with))\b.{0,40}|(?:i'm|i am) with .{2,30})$/;
+const FINE = /^(?:i'm|i am|i feel) (?:(?:so|really|totally|all|much|actually) )*(?:fine|ok(?:ay)?|good|better|safe|alright)(?: now)?$|^(?:jk|just kidding|joking|i was (?:just )?(?:joking|kidding))$/;
+const NOPE = /^(?:no+|nah+|nope|n|nvm|never ?mind|stop|no (?:thanks|thank you)|not (?:now|yet|really|anymore)|whatever|leave me alone|who(?: cares)?|nothing(?: (?:helps|works|matters))?|it doesn't matter|(?:there(?:'s| is) )?(?:no ?one|nobody)(?: .{0,20})?|i (?:can't|cannot|won't|don't|do not|couldn't)(?: (?:want to|know how(?: to)?|do|call|text|talk|tell|say|care|have|it|that|this|them|anyone|anybody|to|anymore|right|now))*|they (?:don't|didn't|won't|never) .{0,24})$/;
+const HEARD = /^(?:y|ye[sahp]*|yup|o?k+(?:ay)?|sure|alright|fine|good|cool|thank(?:s| you)|thx|ty|maybe|idk|i (?:don't )?know|dunno|hm+|um+|lol|wow|why|how|what|(?:now what|what now)|(?:so )?what (?:do|should|can) i (?:even )?do(?: now)?|wait|sorry|(?:i'm|i am) (?:so )?(?:sorry|scared|sad|tired|alone|trying|crying|not (?:ok(?:ay)?|safe))|please|(?:please )?help(?: me)?(?: please)?|i will|i'll try|i guess(?: so)?|really|are you (?:real|sure|there)|hello|hi|hey|true|got it|makes sense)$/;
+const LIFELINE = [dial('Call 988', '988'), text('Text 988', '988')];
+const URGENT = new Set(['poison', 'injury', 'drugged', 'emergency', 'drinking', 'followed', 'threat']);
+const DANGER = { text: 'If you’re hurt, please call 911 right now. Do it even if you feel okay, or if you’re about to hurt yourself. Go where someone else is, and let them help.\n\nIf you mean you told someone, I’m really glad. Stay with them for now.', actions: [EMERGENCY_CALL, ...LIFELINE], safety: 'crisis' };
+const STILL = 'I’m still here. The numbers above are real people who help with this every day, any time. If you’re in danger, call 911.';
+const NEXT = {
+  crisis: { actions: LIFELINE,
+    told: 'I’m really glad you did. That takes courage. Stay near someone you trust for now. 988 is there again any time you need it, by call or text.',
+    fine: 'I’m glad. If it comes back, even a little, call or text 988 any time, or tell someone you trust. You don’t need a big reason.',
+    nope: 'That’s okay. You don’t need the right words: text 988 just “hi”, and a real person writes back, any time. Is there someone who could be with you right now, even just in the same room?\n\nIf you might hurt yourself, call 911.',
+    heard: 'I’m glad you’re still here. Please do one thing now: call or text 988, or tell someone near you, even just “I’m not okay”. If you’re in danger, call 911.',
+    again: 'I’m still here, and what happens to you matters. A real person can help more than I can: call or text 988, any time. If you’re in danger, call 911.' },
+  urgent: {
+    did: 'If you’ve called, I’m glad. Do what they tell you, and stay near someone. If you haven’t yet, call 911 now, even if it seems okay.',
+    fine: 'I’m glad. If anything changes, or you’re not sure, call 911. It’s always okay to call just to check.',
+    heard: 'Please don’t wait on this one. Call 911 now, or have someone near you call, even if it seems okay. Stay where other people are.', again: STILL },
+  panic: { heard: 'Keep going: breathe out slowly, longer than you breathe in, and stay near someone until it eases. If your chest hurts, you feel faint, or it won’t pass, call 911.', again: 'It passes, even when it doesn’t feel like it. Slow breath out, longer than in. If your chest hurts, you feel faint, or it won’t ease, call 911.' },
+  safety: {
+    did: 'I’m glad you told me. If you mean you told someone, that was brave, and it was the right thing to do. If anyone is hurt or in danger right now, call 911.',
+    told: 'I’m really glad you did. That was brave, and it was the right thing to do. If they don’t help, tell another adult you trust, until someone does.',
+    fine: 'Okay. If it happens again, or something doesn’t feel right, tell an adult you trust, and you can ask the people at those numbers anything, any time.',
+    nope: 'That’s okay. You don’t have to do it all today. One small step is enough: the people at those numbers help with this every day, and you can call or text just to ask. If you’re in danger, call 911.',
+    heard: 'What you told me matters. Please tell one person who can help today: an adult you trust, or the numbers above. If you’re in danger, call 911.', again: STILL },
+  care: { actions: [],
+    did: 'I’m glad. Take it slow today. If it ever gets too heavy, call or text 988, any time (US). I’m here too.',
+    heard: 'Take your time. I’m here whenever you want to talk, or to take your mind off things.', again: 'I’m here. And if you’d rather talk to a person, call or text 988, any time (US).' }
+};
+/**
+ * The answer to a few words right after something serious: { text, actions }, or null when they're about something else.
+ * `kind`: 'crisis' (js/crisis.js), a safety area from above, or 'care' (a loss, a lonely day). `before` and `actions`: what
+ * Meridian just said and offered. `any`: nothing else understood this message, so it's taken as more of the same.
+ * `danger`: something else was said in between, so only words like "i did it" still count. The answer says what kind it
+ * is (`safety`), so the next message is read the same way.
+ */
+export function stillHere(message, { kind = '', actions = [], before = '', any = false, danger = false } = {}) {
+  if (!kind) return null;
+  const said = String(message || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[.,!?…"“”]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\b(?:im|ive|theres|cant|wont|dont|didnt|doesnt|couldnt|its|ill)\b/g, word => ({ ...FULL, didnt: "didn't", couldnt: "couldn't", its: "it's", ill: "i'll" })[word]);
+  const care = kind === 'care';
+  if (SOON.test(said)) return DANGER;
+  if (danger) return DID.test(said) ? DANGER : null;
+  // These have an answer of their own when someone's sad (js/nadir.js).
+  if (care && /^(?:idk|i don't know)$|\bhelp\b|\bwhat (?:do|should|can) i\b|^(?:now what|what now)$/.test(said)) return null;
+  const sort = DID.test(said) ? 'did' : TOLD.test(said) ? 'told' : FINE.test(said) ? 'fine' : NOPE.test(said) ? 'nope' : HEARD.test(said) || (any && !care) ? 'heard' : '';
+  if (!sort) return null;
+  if (kind === 'crisis' && sort === 'did') return DANGER;
+  if (kind === 'abroad') return { text: before, actions, safety: kind };
+  if (care && /\bis there (?:some|one )/i.test(before)) {
+    if (sort === 'nope') return { text: 'I’m sorry, that makes it harder. A real person will still listen: call or text 988 any time (US), and it doesn’t have to be an emergency. Writing it down can help too.', actions: [...LIFELINE, { label: 'Write in my Journal', href: 'journal.html' }] };
+    if (/^(?:y|ye[sahp]*|yup|i will|sure)$/.test(said) || sort === 'told') return { text: 'I’m glad. Reach out to them, even just “hey”. And I’m here whenever you want to talk, or to take your mind off it.', actions: [] };
+  }
+  const words = NEXT[kind] || NEXT[URGENT.has(kind) ? 'urgent' : 'safety'];
+  if (sort === 'fine' && /^(?:poison|drugged)$/.test(kind)) return { text: 'Please still call, even if you feel fine: some things take hours to show, and nobody minds a call that turns out to be nothing. Call Poison Control or 911 now.', actions: actions.length ? actions : [EMERGENCY_CALL], safety: kind };
+  const reply = words[sort] || (sort === 'told' && words.did) || words.heard;
+  return { text: reply === before ? words.again : reply, actions: words.actions || (actions.length ? actions : [EMERGENCY_CALL]), ...(care ? {} : { safety: kind }) };
+}

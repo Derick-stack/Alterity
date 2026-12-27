@@ -5,12 +5,12 @@ import { $$, loadAgain, toast } from './ui.js';
 let typedAt = 0;
 globalThis.document?.addEventListener?.('input', () => { typedAt = Date.now(); }, true);
 
-/** True while loading the page again would interrupt something: typing, a dialog, music, a running timer or workout, a card or answer from Meridian. */
+/** True while loading the page again would interrupt something: typing, a dialog, music, a running timer or workout, a card or answer from Meridian (not a card from an earlier visit: it survives). */
 export function pageBusy(doc = document) {
   const active = doc.activeElement;
   if (active && (active.matches?.('input, textarea, select, [contenteditable="true"]'))) return true;
   if (Date.now() - typedAt < 30_000) return true;
-  return Boolean(doc.querySelector('dialog[open], iframe, #timer-card[data-running], #active-workout:not([hidden]), [data-proposal="pending"] [data-confirm], .ai-typing-indicator, .is-live, audio.is-playing'));
+  return Boolean(doc.querySelector('dialog[open], iframe, #timer-card[data-running], #active-workout:not([hidden]), [data-proposal="pending"]:not([data-revived]) [data-confirm], .ai-typing-indicator, .is-live, audio.is-playing'));
 }
 
 const LOADED = 'alterity-shown-fresh';

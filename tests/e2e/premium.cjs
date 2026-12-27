@@ -130,6 +130,17 @@ const swipeOn = (page, selector, points, gapMs = 0, holdMs = 0) => page.evaluate
   await p.getByRole('button', { name: 'End tour' }).click();
   ok(await p.locator('.tour-spot').count() === 0, 'End tour removes it');
 
+  // In the morning, with no plan from last night (or no sleep question), nothing says "null" on Today.
+  {
+    const early = await p.context().browser().newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } });
+    await early.addInitScript(() => { if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 } })); });
+    const dawn = await early.newPage(); const at = new Date(); at.setHours(7, 30, 0, 0); await dawn.clock.install({ time: at });
+    await dawn.goto(BASE + 'index.html', { waitUntil: 'networkidle' }); await dawn.waitForFunction(() => document.documentElement.dataset.ready === 'true');
+    const said = await dawn.evaluate(() => { const box = document.querySelector('[data-today-moment]'); return { hidden: box.hidden, text: box.textContent }; });
+    ok(!said.hidden && /This morning/.test(said.text) && !/null|undefined/.test(said.text), 'the morning strip on Today has no stray “null”', JSON.stringify(said));
+    await early.close();
+  }
+
   // No literal "null" on Faith (shared prayers) or anywhere on the main pages.
   for (const page of ['faith.html', 'habits.html', 'index.html']) {
     await p.goto(BASE + page, { waitUntil: 'networkidle' });

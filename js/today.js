@@ -114,7 +114,7 @@ function renderMoment(card) {
     const planned = plan.date === today && plan.text;
     const ask = sleepQuestion(hours => { toast(`${hoursText(Number(hours))} of sleep saved. See the week on Progress.`); renderMoment(card); });
     box.hidden = !planned && !ask;
-    box.replaceChildren(h('p', { class: 'eyebrow' }, 'This morning'), planned ? h('p', {}, h('strong', {}, 'Your plan from last night: '), plan.text) : null, ask);
+    box.replaceChildren(...[h('p', { class: 'eyebrow' }, 'This morning'), planned ? h('p', {}, h('strong', {}, 'Your plan from last night: '), plan.text) : null, ask].filter(Boolean));
     return;
   }
   if (when !== 'evening') { box.hidden = true; box.replaceChildren(); return; }

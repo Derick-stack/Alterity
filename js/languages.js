@@ -176,9 +176,9 @@ export function restoreTitle(title, swaps) {
 
 /** The few words Meridian says around a card, in that language. The card itself is in English for now. */
 export const SAID = {
-  es: { intro: 'Esto es lo que haría (en inglés por ahora). Revísalo y confirma.', note: 'Entendí tu mensaje en español.' },
-  fr: { intro: 'Voici ce que je ferais (en anglais pour l’instant). Vérifie, puis confirme.', note: 'J’ai compris ton message en français.' },
-  pt: { intro: 'Veja o que eu faria (em inglês por enquanto). Confira e confirme.', note: 'Entendi sua mensagem em português.' }
+  es: { lead: button => `Esto es lo que haría (en inglés por ahora). Revísalo y toca “${button}” o di “sí”.`, note: 'Entendí tu mensaje en español.' },
+  fr: { lead: button => `Voici ce que je ferais (en anglais pour l’instant). Vérifie, puis appuie sur « ${button} » ou dis « oui ».`, note: 'J’ai compris ton message en français.' },
+  pt: { lead: button => `Veja o que eu faria (em inglês por enquanto). Confira e toque em “${button}” ou diga “sim”.`, note: 'Entendi sua mensagem em português.' }
 };
 
 // Without the AI: a hello, a thank you and a hard day still get an answer in your language. Anyone sad or alone is
