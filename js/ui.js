@@ -311,6 +311,7 @@ export function toast(message, { actionLabel, onAction, duration = 4000, success
   if (leaving && !actionLabel && typeof message === 'string') try { sessionStorage.setItem(CARRIED, JSON.stringify({ message, success, detail })); } catch { /* storage blocked: it's shown for as long as this page lasts */ }
   const region = $('#toast-region');
   if (!region) return;
+  if (/^Undo/.test(actionLabel || '')) duration = Math.max(duration, 6000);
   const text = h('span', { class: 'toast-text' }, message, detail ? h('small', { class: 'toast-detail' }, detail) : null);
   const item = h('div', { class: `toast${success ? ' toast-success' : ''}`, role: 'status' }, success ? h('span', { class: 'toast-icon', 'aria-hidden': 'true' }, '✓') : null, text);
   if (actionLabel && onAction) item.append(h('button', { class: 'ghost toast-action', type: 'button' }, actionLabel));
