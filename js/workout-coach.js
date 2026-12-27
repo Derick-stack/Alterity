@@ -24,6 +24,8 @@ const readers = () => (reading ||= Promise.all([import('./meridian-talk.js'), im
 
 const REST_OK = 'Good call. Rest is when you get stronger.';
 const TAKE_CARE = 'Take it easy today. If it comes back or gets worse, stop and get help. Your plan will be here when you’re ready.';
+const CHANGES_IT = /^(?:(?:no|nah|actually|wait|ok) )*(?:(?:make|move|change|switch|put) (?:it|that|them|the|my)|it'?s (?!ok|fine|good)|should be|i meant|not (?!bad|sure|now|yet)|(?:sun|mon|tues|wednes|thurs|fri|satur)day not)\b|^(?:no|nah|actually|wait)(?: on)? (?:sun|mon|tues|wednes|thurs|fri|satur)day\b/;
+const STILL_GOING = { text: 'OK. Your other workout is still going, at the top of this page.' };
 const NOTHING_MORE = { text: '' }; // the change itself already said what happened
 
 const loadHistory = () => { try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]').slice(-30); } catch { return []; } };
@@ -385,7 +387,8 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     const label = card?.button?.textContent || '';
     const plain = text.toLowerCase().replace(/[.!,]+/g, '').trim();
     const said = read ? read.aboutCard(text, { button: label, title: card?.title || '' }) : /^(?:y|yes|yeah|yep|ok|okay|confirm|save(?: it)?|apply(?: it)?)$/.test(plain) ? { does: 'yes' } : /^(?:no|nah|nope|cancel)$/.test(plain) ? { does: 'no' } : null;
-    if (!said) return null;
+    // "No, Thursday", "make it 5 sets": the plan it read needs a change, so it's put back in the box.
+    if (!said) return near && card?.edit && card.over !== 'yes' && CHANGES_IT.test(plain.replace(/[\u2018\u2019]/g, "'")) ? { ...card.edit(), about: true } : null;
     const { does, clear, weak } = said;
     // "OK" is about what's right above it. "Confirm" and "save it" find the newest card, also a few messages later.
     const about = card && (near || clear) ? card : null;
@@ -400,7 +403,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     const over = about.over === 'yes' || about.button?.disabled;
     const tap = about.many ? 'Tap Equip under the one you want, or say its name, like “Push / Pull / Legs”.' : `Tap “${label}”, or just say “yes”.`;
     if (about.care && !about.button) return { text: TAKE_CARE, about: true };
-    if (does === 'no') { if (over) return { text: takeBack ? 'It’s done already. Say “undo” to put your plan back how it was.' : 'OK. I’m here when you need me.', about: true }; about.over = 'no'; return { text: about.no, about: true }; }
+    if (does === 'no') { if (over) return { text: about.care ? about.no : takeBack ? 'It’s done already. Say “undo” to put your plan back how it was.' : 'OK. I’m here when you need me.', about: true }; about.over = 'no'; return { text: about.no, about: true }; }
     if (does === 'check' && about.starts && !clear) return { text: 'Nice work! Workouts you do with Start are saved in your History on their own.' };
     if (does === 'check') return { text: over ? about.done || 'Yes, that’s done.' : `Not yet. ${tap}`, about: true };
     if (does === 'how') return { text: over ? about.done || 'That’s done already.' : tap, about: true };
@@ -438,10 +441,11 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     }
     // "Start it" under Thursday's workout is that one; after feeling dizzy, not yet.
     if (wantsToStart(text)) {
-      if (near && card?.care) return { text: 'Not yet. Wait until you feel completely normal, and skip today if you’re not sure. Your plan will still be here.', about: true };
-      if (near && card?.starts && !/today/.test(lower)) { const started = await card.yes(); return started || { text: 'OK. Your other workout is still going, further down this page.' }; }
+      if (near && card?.care === 'unwell') return { text: 'Not yet. Wait until you feel completely normal, and skip today if you’re not sure. Your plan will still be here.', about: true };
+      if (near && card?.care) return { text: 'Skip anything that makes it hurt, and stop if it gets worse. Ready? Say “start” once more.' };
+      if (near && card?.starts && !/today/.test(lower)) return await card.yes() || STILL_GOING;
       // "Let's do it" under a plan it read is a yes to that plan.
-      if (!(near && card && read?.aboutCard(text, { button: card.button?.textContent || '', title: card.title })?.does === 'yes')) return await startToday() || { text: 'OK. Your other workout is still going, further down this page.' };
+      if (!(near && card && read?.aboutCard(text, { button: card.button?.textContent || '', title: card.title })?.does === 'yes')) return await startToday() || STILL_GOING;
     }
     const answer = await answerCard(text, read);
     if (answer) return answer;
@@ -545,7 +549,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
     if (event.target.value !== 'gym' && activeRoutines().length) { say('user', EQUIPMENT[event.target.value]); reply(swapCard(event.target.value)); }
     else toast(`Equipment: ${EQUIPMENT[event.target.value]}`);
   });
-  $('#coach-clear').addEventListener('click', () => { history = []; saveHistory(history); log.replaceChildren(); greet(); });
+  $('#coach-clear').addEventListener('click', () => { history = []; card = null; saveHistory(history); log.replaceChildren(); greet(); });
   syncEquipmentSelect();
 
   function greet() {

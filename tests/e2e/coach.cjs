@@ -74,6 +74,7 @@ const ok = (l, c, e = '') => console.log(`${c ? 'PASS' : 'FAIL'} ${l}${e ? ' —
     ok('Plan: “how do I save it” names the button', /Save to my week/.test(how) && !HELPLESS.test(how), how);
     const wrong = await say('wrong day');
     ok('Plan: “wrong day” puts your plan back in the box', /back in the box/i.test(wrong) && /Bench press 3x10/.test(await page.inputValue('#coach-input')), wrong);
+    for (const words of ['no, friday', 'make it 5 sets', 'its friday not thursday']) { const got = await say(words); ok(`Plan: so does “${words}”`, /back in the box/i.test(got) && /Bench press 3x10/.test(await page.inputValue('#coach-input')), got); }
   });
   await talk('undo', mine, async ({ page, say, dialog, state, last }) => {
     await say(PLAN); await say('yes'); await dialog('confirm');
@@ -107,6 +108,19 @@ const ok = (l, c, e = '') => console.log(`${c ? 'PASS' : 'FAIL'} ${l}${e ? ' —
     ok('Start: without a plan it offers one you can do right now', /full-body workout/.test(offer) && /Start it now/.test(offer), offer);
     await say('yes');
     ok('Start: and “yes” starts it', /full-body/.test(await training()), await last());
+  });
+  await talk('one at a time', mine, async ({ page, say, dialog, training, last }) => {
+    await say('start'); await page.click('text=Skip warm-up'); await page.locator('.set-log-form button[type=submit]').click(); await page.waitForTimeout(200);
+    const logged = await page.evaluate(() => JSON.parse(localStorage.getItem('alterity-workout-run')).exercises.some(item => item.sets.length));
+    await page.fill('#coach-input', 'start'); await page.click('#coach-form button[type=submit]'); await page.waitForTimeout(900);
+    ok('Start: with sets logged in one that’s still going, it asks first', logged === true && await page.locator('dialog[open]').count() === 1, `${logged} | ${await last()}`);
+    if (await page.locator('dialog[open]').count()) await dialog('cancel');
+    ok('Start: and says the other one is still going when you don’t want that', /still going, at the top/.test(await last()) && await training() === 'Push', await last());
+  });
+  await talk('clear', [], async ({ page, say }) => {
+    await say(PLAN); await page.click('#coach-clear');
+    const got = await say('confirm');
+    ok('Plan: after “Clear chat” there’s nothing left to confirm', !await page.locator('dialog[open]').count() && /What would you like/.test(got), got);
   });
   await talk('rest day', [{ ...mine[1], days: [(today + 2) % 7] }], async ({ say, training, last }) => {
     const rest = await say('start my workout');
@@ -174,6 +188,10 @@ const ok = (l, c, e = '') => console.log(`${c ? 'PASS' : 'FAIL'} ${l}${e ? ' —
     const easy = await say('yes');
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('lassitude')).workoutPrefs.avoid);
     ok('Pain: “yes” leaves hard exercises for it out of suggestions', saved.join() === 'back' && !HELPLESS.test(easy), `${saved} | ${easy}`);
+    const no = await say('no');
+    ok('Pain: “no” after that is about your back, not your plan', /take it easy/i.test(no), no);
+    await say('my back hurts'); const first = await say('start');
+    ok('Pain: “start” with something hurting gets a reminder first', /skip anything that makes it hurt/i.test(first), first);
     for (const words of ['i hurt my knee', 'i pulled a muscle', 'my shoulder hurts what can i do', 'my ankle is swollen']) { const got = await say(words); ok(`Pain: “${words}”`, /doctor/.test(got) && !/good options|don’t have a plan/.test(got), got.slice(0, 200)); }
     const legs = await say('my legs are so sore');
     ok('Sore: “my legs are so sore” isn’t answered with leg exercises', /sore muscle|normal/.test(legs) && !/good options/.test(legs), legs);
