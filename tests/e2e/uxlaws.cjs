@@ -174,7 +174,7 @@ const measure = page => page.evaluate(() => {
     const top = selector => page.locator(selector).first().evaluate(el => Math.round(el.getBoundingClientRect().top + scrollY));
     const inReach = selector => page.locator(selector).first().evaluate(el => { scrollTo(0, 0); const box = el.getBoundingClientRect(); return box.height > 0 && box.bottom <= document.querySelector('.dock').getBoundingClientRect().top; });
     await go('index');
-    const today = { three: await top('#today'), habits: await top('.home-habits'), news: await top('#whats-new'), more: await top('#partners') };
+    const today = { three: await top('#today'), habits: await top('.home-habits'), news: await top('#whats-new'), more: await top('#more-today') };
     ok(today.three < today.habits && today.habits < today.news && today.habits < today.more, 'Today: your habits come right after your Daily Three, before any news', JSON.stringify(today));
 
     await go('habits');

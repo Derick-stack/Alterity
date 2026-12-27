@@ -68,8 +68,11 @@ export function initWorkouts() {
   mountMusic();
   const coach = initWorkoutCoach({ getLibrary: () => library, programs, startRoutine, showGroup, onPlanChanged, quickStart });
   mountBuildPlanner({ container: $('#goal-plan'), getLibrary: () => library, equip: program => coach.equipProgram(program) });
-  // With a plan already in place, the form for making one folds away like the other tools.
-  if (getState().workoutRoutines.some(routine => routine.active !== false && routine.exercises.length)) { const maker = $('#goal-plan'); maker.dataset.fold = 'wk-goal'; maker.dataset.foldDefault = 'closed'; makeFold(maker); }
+  // The form for making a plan folds away like the other tools; “Make me a plan” in your week opens it.
+  const maker = $('#goal-plan');
+  Object.assign(maker.dataset, { fold: 'wk-goal', foldDefault: 'closed' });
+  makeFold(maker);
+  if (location.hash === '#goal-plan') maker.unfold?.();
   renderMuscleGroups();
   const loaded = loadLibrary();
   renderPrograms();

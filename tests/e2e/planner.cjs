@@ -27,7 +27,7 @@ async function setup(browser, { signedIn = false, plan = null, buildProfile = un
   // 1. Guest: training for a sport, 4 days, built on the device, then equipped.
   {
     const { ctx, page, calls, errors } = await setup(browser);
-    await page.goto(BASE + 'workouts.html', { waitUntil: 'networkidle' });
+    await page.goto(BASE + 'workouts.html', { waitUntil: 'networkidle' }); await page.evaluate(() => document.querySelector('#goal-plan').unfold?.());
     const card = page.locator('#goal-plan');
     ok(await card.isVisible(), 'Workouts shows Plan for my goal');
     const goals = await card.locator('.build-option strong').allInnerTexts();
@@ -74,7 +74,7 @@ async function setup(browser, { signedIn = false, plan = null, buildProfile = un
     ] };
     // Someone who picked “V-taper” before: it opens on the same training under its new name.
     const { ctx, page, calls, errors } = await setup(browser, { signedIn: true, plan, buildProfile: { build: 'v-taper', age: '18-29', height: '', weight: '', days: 3, minutes: 45 } });
-    await page.goto(BASE + 'workouts.html', { waitUntil: 'networkidle' });
+    await page.goto(BASE + 'workouts.html', { waitUntil: 'networkidle' }); await page.evaluate(() => document.querySelector('#goal-plan').unfold?.());
     const card = page.locator('#goal-plan');
     await card.getByText('Add height and weight').click();
     await card.getByLabel('Weight (optional)').fill('150 lb');

@@ -28,7 +28,7 @@ const SYNONYMS = [
 ];
 
 const normalize = name => {
-  let text = ` ${name.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ')} `;
+  let text = ` ${name.toLowerCase().replace(/['\u2018\u2019]/g, '').replace(/[^a-z0-9\s-]/g, ' ')} `;
   SYNONYMS.forEach(([pattern, replacement]) => { text = text.replace(pattern, replacement); });
   // Singularize: "raises" → "raise", "presses" → "press", "lunges" → "lunge".
   return text.replace(/-/g, ' ').split(/\s+/).filter(Boolean).map(word => word.length <= 3 ? word : /(?:sses|ches|shes|xes)$/.test(word) ? word.slice(0, -2) : word.endsWith('ies') ? `${word.slice(0, -3)}y` : /[^s]s$/.test(word) ? word.slice(0, -1) : word);
@@ -41,10 +41,23 @@ const EQUIPMENT_WORDS = { dumbbell: 'Dumbbell', barbell: 'Barbell', kettlebell: 
 const MODIFIERS = new Set(['reverse', 'rear', 'front', 'lateral', 'incline', 'decline', 'chest', 'overhead', 'hammer', 'close', 'wide', 'narrow', 'diamond', 'side', 'romanian', 'bulgarian', 'goblet', 'sumo', 'single', 'sliding', 'hanging', 'bent', 'floor', 'split', 'jump', 'jumping', 'towel', 'russian', 'bicycle', 'mountain', 'spider', 'preacher', 'concentration', 'zottman', 'pike', 'archer', 'decline', 'clap', 'nordic', 'glute', 'hip', 'calf', 'leg', 'arm', 'deficit', 'pause', 'tempo', 'isometric', ...Object.keys(EQUIPMENT_WORDS)]);
 const HARMLESS_EXTRAS = new Set(['bent', 'over', 'seated', 'standing', 'lying', 'supine', 'prone', 'half', 'kneeling', 'alternating', 'forearm', 'bodyweight', 'basic', 'classic', 'dumbbell', 'triceps', 'biceps']);
 
+// What people call an exercise that the library lists under a longer name. Only the whole name counts: anything more
+// ("dumbbell overhead press") goes through the matching below.
+const ALSO_CALLED = {
+  'overhead press': 'overhead-press', 'military press': 'overhead-press', 'strict press': 'overhead-press', 'barbell overhead press': 'overhead-press', 'standing press': 'overhead-press',
+  'back squat': 'back-squat', 'bent over row': 'barbell-row', 'bent row': 'barbell-row', 'pendlay row': 'barbell-row',
+  'face pull': 'face-pull', 'incline bench press': 'incline-barbell-press', 'incline press': 'incline-barbell-press', 'cable fly': 'cable-fly', 'cable crossover': 'cable-fly',
+  'farmer walk': 'farmers-carry', 'farmer carry': 'farmers-carry', 'upright row': 'upright-row', 'russian twist': 'russian-twist',
+  'burpee': 'burpee', 't bar row': 't-bar-row', 'tbar row': 't-bar-row', 'pec deck': 'pec-deck', 'pec fly': 'pec-deck', 'machine fly': 'pec-deck'
+};
+
 /** Finds the closest library exercise for a free-typed name, or null. With strict, it never swaps in a different exercise. */
 export function matchExercise(name, library, { strict = false } = {}) {
   const words = normalize(name);
   if (!words.length) return null;
+  const known = ALSO_CALLED[words.join(' ')];
+  const called = known && library.find(exercise => exercise.id === known);
+  if (called) return called;
   let best = null;
   let bestScore = 0;
   const named = words.filter(word => EQUIPMENT_WORDS[word]).map(word => EQUIPMENT_WORDS[word]);

@@ -101,6 +101,8 @@ export function mountToday() {
   renderMoment(card);
 }
 
+let askTomorrow = false;
+
 // The strip under the list. Morning: last night's plan for today. Evening: one line about today and
 // the first thing for tomorrow. Rendered on its own so typing isn't wiped when the list re-renders.
 function renderMoment(card) {
@@ -138,7 +140,12 @@ function renderMoment(card) {
     parts.push(form);
   }
   if (planned) parts.push(h('p', { class: 'field-note' }, `✓ Tomorrow starts with: ${plan.text}`));
-  else {
+  else if (!reflected && !askTomorrow) {
+    // One question at a time: tomorrow comes after today, or when you ask for it.
+    const later = h('button', { type: 'button', class: 'link-btn' }, 'Plan tomorrow');
+    later.addEventListener('click', () => { askTomorrow = true; renderMoment(card); $('#tomorrow-plan', card)?.focus(); });
+    parts.push(later);
+  } else {
     const input = h('input', { type: 'text', id: 'tomorrow-plan', maxlength: '120', placeholder: 'e.g. Finish essay' });
     const form = h('form', { class: 'row today-moment-form' }, h('label', { for: 'tomorrow-plan' }, 'First thing tomorrow'), input, h('button', { class: 'ghost small' }, 'Plan it'));
     form.addEventListener('submit', event => {

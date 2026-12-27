@@ -74,16 +74,22 @@ export function mountPartners() {
 
   const myCountFor = key => doneCount(getState(), key);
 
+  const spot = document.createComment('partners');
+  card.before(spot);
+  const backInPlace = () => { if (card.previousSibling !== spot) spot.after(card); };
   const renderGuest = () => {
     const invite = localStorage.getItem(INVITE_KEY);
     // Guests without an invite get one short line instead of a full card: it can't do anything until they sign in.
     card.classList.toggle('is-teaser', !invite);
+    // Nothing to do here yet, so it waits under “More for today” (unless a link led here).
+    if (!invite && location.hash !== '#partners') document.querySelector('#more-today')?.append(card); else backInPlace();
     body.replaceChildren(
       h('p', {}, invite ? 'Someone invited you to be their accountability partner. Sign in or create a free account to accept.' : 'Partners and groups: a friend or your youth group can see your Daily Three score, never your notes.'),
       h('a', { class: invite ? 'btn small' : 'link-btn', href: 'login.html' }, invite ? 'Sign in to accept' : 'Free account to start'));
   };
 
   const renderSignedIn = () => {
+    backInPlace();
     card.classList.remove('is-teaser');
     const today = getDayKey();
     const rows = data.partners.map(partner => {
