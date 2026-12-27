@@ -110,7 +110,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
       box.replaceChildren(h('div', { class: 'week-empty' },
         h('p', { class: 'week-empty-title' }, 'No plan equipped yet'),
         h('p', {}, `Start a short full-body workout for ${EQUIPMENT[getState().workoutPrefs.equipment].toLowerCase()} right now. To plan your week, paste the routine you follow or equip a ready-made program.`),
-        h('div', { class: 'coach-actions' }, actionButton('Start today’s workout', () => quickStart?.()), actionButton('Paste my plan', () => startPaste(), 'ghost'), actionButton('Equip a program', () => reply(programCard()), 'ghost'))));
+        h('div', { class: 'coach-actions' }, actionButton('Start today’s workout', () => quickStart?.()), actionButton('Paste my plan', () => startPaste(), 'ghost'), actionButton('Equip a program', () => reply(programCard()), 'ghost'), h('a', { class: 'link-btn', href: '#goal-plan' }, 'Make me a plan'))));
       return;
     }
     // What you came for is on top: today's workout with its Start button. The seven days fold away on a phone.

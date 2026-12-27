@@ -3350,6 +3350,13 @@ test('the workout coach reads “start”, a program’s name, and pain before e
   for (const words of ['chest exercises', 'back workout', 'leg day', 'back day today', 'calf raises', 'no pain no gain', 'what’s my workout today?', 'arms', 'i like pull ups', 'side plank', 'how much rest between sets', 'tight schedule this week', 'i broke my bench pr', 'i pulled a 300 pound deadlift', 'it won’t hurt to try', 'how do i avoid injury']) assert.equal(trouble(words), '', words);
 });
 
+test('a pasted plan knows the names people use for exercises, and never swaps in a different one', () => {
+  const read = name => parseRoutineText(`Monday\n${name} 3x10`, library).routines[0].exercises[0].id;
+  for (const [name, id] of [['Overhead press', 'overhead-press'], ['OHP', 'overhead-press'], ['Military Press', 'overhead-press'], ['Back squat', 'back-squat'], ['Bent over rows', 'barbell-row'], ['Bent-over row', 'barbell-row'], ['Face pulls', 'face-pull'], ['Russian twists', 'russian-twist'], ['Incline bench', 'incline-barbell-press'], ['Cable flyes', 'cable-fly'], ['Pec deck', 'pec-deck'], ['Burpees', 'burpee'], ['Farmers walk', 'farmers-carry'], ["Farmer's walk", 'farmers-carry'], ['T-bar row', 't-bar-row'], ['T bar rows', 't-bar-row'], ['Upright row', 'upright-row']]) assert.equal(read(name), id, name);
+  for (const [name, id] of [['Reverse pec deck', 'reverse-pec-deck'], ['Incline dumbbell press', 'incline-db-press'], ['Barbell row', 'barbell-row'], ['Seated cable row', 'seated-cable-row']]) assert.equal(read(name), id, name);
+  assert.match(read('Dumbbell pec fly machine thing'), /^custom-/);
+});
+
 test('opening a page: every file it starts with is named up front, so they all arrive in one trip', async () => {
   const { filesFor, pages, withPreloads } = await import(new URL('scripts/preloads.mjs', root));
   assert.ok(pages().length >= 17);

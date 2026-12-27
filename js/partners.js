@@ -78,6 +78,7 @@ export function mountPartners() {
     const invite = localStorage.getItem(INVITE_KEY);
     // Guests without an invite get one short line instead of a full card: it can't do anything until they sign in.
     card.classList.toggle('is-teaser', !invite);
+    if (!invite) document.querySelector('#more-today')?.append(card); // nothing to do here yet, so it waits under “More for today”
     body.replaceChildren(
       h('p', {}, invite ? 'Someone invited you to be their accountability partner. Sign in or create a free account to accept.' : 'Partners and groups: a friend or your youth group can see your Daily Three score, never your notes.'),
       h('a', { class: invite ? 'btn small' : 'link-btn', href: 'login.html' }, invite ? 'Sign in to accept' : 'Free account to start'));

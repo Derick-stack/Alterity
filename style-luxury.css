@@ -2839,3 +2839,20 @@ main>.hero+.habit-layout .habit-main>.workout-section:first-child{margin-top:.75
 .today-card:hover>.spotlight{opacity:1}
 :is([data-mode=light],[data-motion=reduce]) .spotlight{display:none}
 @media(prefers-reduced-motion:reduce){.spotlight{display:none}}
+
+/* ---------- A calmer Today, a shorter Workouts ---------- */
+.part-label{margin:1.6rem 0 .3rem;color:var(--muted)}
+section.workout-section[data-folded]{margin-block:0;padding-block:.5rem;border-bottom:1px solid var(--line)}
+section.workout-section[data-folded]>.section-heading{margin:0;flex-wrap:nowrap;align-items:center}
+section.workout-section[data-folded] .eyebrow,section.workout-section[data-folded]>.section-heading>:not(:first-child):not(.fold-btn){display:none}
+section.workout-section[data-folded] h2{margin:0;font-size:1.08rem;color:var(--text)}
+section.card.workout-section[data-folded]{padding-inline:0;border-width:0 0 1px;border-radius:0;background:none!important;box-shadow:none!important;backdrop-filter:none;-webkit-backdrop-filter:none}
+section.card.workout-section[data-folded]::before{display:none}
+section.workout-section[data-folded]+.journal-link{margin-top:1.2rem}
+@media(max-width:700px){
+	/* What's next says it all; the other two wait on one line each. */
+	.today-item:not(:has(.today-go:not(.quiet))){grid-template-columns:auto 1fr auto;padding-block:.5rem}
+	.today-item:not(:has(.today-go:not(.quiet))) small{display:none}
+	.today-item .today-go.quiet{grid-column:3;justify-self:end}
+}
+.card.one-line{margin-bottom:1.2rem}
