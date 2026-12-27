@@ -56,8 +56,10 @@ const seed = { name: 'Sam', onboarding: { completed: true, skipped: true, starte
   p = await open('progress.html');
   const roll = await p.evaluate(async () => { const el = document.querySelector('[data-stat="xp"], [data-stat]'); const was = el.textContent; const still = el.classList.contains('is-rolling'); el.textContent = '120'; const until = async t => { const end = Date.now() + 4000; while (!t() && Date.now() < end) await new Promise(r => setTimeout(r, 15)); }; await until(() => Number(getComputedStyle(el).getPropertyValue('--roll')) > 0); const mid = Number(getComputedStyle(el).getPropertyValue('--roll')); const during = el.classList.contains('is-rolling'); await until(() => !el.classList.contains('is-rolling')); return { was, still, mid, during, text: el.textContent, after: el.classList.contains('is-rolling') }; });
   ok(!roll.still && roll.during && roll.mid > 0 && roll.mid <= 120 && roll.text === '120' && !roll.after, 'a number rolls when it changes, and only then', JSON.stringify(roll));
+  // Slowed down eight times, so a busy computer still sees it halfway.
+  await p.addStyleTag({ content: '#levels::details-content{transition-duration:2s!important}' });
   const fold = await p.evaluate(async () => {
-    const d = document.querySelector('#levels'); const frame = () => new Promise(r => requestAnimationFrame(r)); const rest = async () => { const end = Date.now() + 900; let n = 0; while (Date.now() < end || n < 10) { await frame(); n += 1; } };
+    const d = document.querySelector('#levels'); d.querySelector('summary').click(); const frame = () => new Promise(r => requestAnimationFrame(r)); const rest = async () => { const end = Date.now() + 2600; let n = 0; while (Date.now() < end || n < 10) { await frame(); n += 1; } };
     d.open = true; await rest(); const full = d.offsetHeight; d.open = false; await rest(); const shut = d.offsetHeight;
     const between = () => d.offsetHeight > shut + 4 && d.offsetHeight < full - 4;
     d.open = true; let grew = false; for (let i = 0; i < 60 && !grew; i += 1) { await frame(); grew = between(); }

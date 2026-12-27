@@ -322,6 +322,8 @@ function initMoves() {
       if (Math.abs(now.rows - old.rows) === 1 && Math.abs(now.height - old.height) > 1) list.animate([{ height: `${old.height}px`, overflow: 'clip' }, { height: `${now.height}px`, overflow: 'clip' }], ease);
     }
   });
+  // A fold unfolds smoothly from the first tap on it (css: details[data-tapped]).
+  addEventListener('click', event => { const fold = event.target.closest?.('summary')?.parentElement; if (fold) { fold.dataset.tapped = ''; void fold.offsetHeight; } }, { capture: true });
   const look = event => {
     if (reduced()) return;
     observer.disconnect(); before.clear(); clearTimeout(forget);
