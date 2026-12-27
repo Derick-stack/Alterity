@@ -359,6 +359,24 @@ function slideChoice(row) {
   });
 }
 
+// Charts draw themselves the first time you scroll to them: bars grow, lines run from left to right. Never again when
+// their numbers are drawn anew, and the numbers themselves are there from the start.
+const CHARTS = '.chart-plot, .week-bars, .momentum-line';
+const drawn = new Set();
+const seenCharts = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => entries.forEach(({ isIntersecting, target }) => {
+  if (!isIntersecting) return;
+  seenCharts.unobserve(target);
+  const name = chartName(target);
+  if (drawn.has(name) || reduced()) return;
+  drawn.add(name);
+  const ease = { duration: 520, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' };
+  target.querySelectorAll('.chart-bar, .week-bar').forEach((bar, index) => bar.animate([{ transform: 'scaleY(0)' }, { transform: 'none' }], { ...ease, delay: Math.min(index, 12) * 35 }));
+  target.querySelectorAll('.chart-line, .momentum-trace').forEach(line => { const length = line.getTotalLength(); line.animate([{ strokeDasharray: `${length}`, strokeDashoffset: `${length}` }, { strokeDasharray: `${length}`, strokeDashoffset: '0' }], { ...ease, duration: 800 }); });
+  target.querySelectorAll('.chart-dot, .momentum-dot').forEach((dot, index, all) => dot.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 700 * (index + 1) / all.length, fill: 'backwards' }));
+}), { threshold: 0.25 }) : null;
+const chartName = chart => `${chart.closest('[id]')?.id || ''} ${chart.className?.baseVal ?? chart.className}`;
+const watchCharts = () => { if (seenCharts && document.documentElement.dataset.ready === 'true') document.querySelectorAll(CHARTS).forEach(chart => { if (!drawn.has(chartName(chart))) seenCharts.observe(chart); }); };
+
 const withMouse = () => matchMedia('(hover: hover) and (pointer: fine)').matches;
 
 /** The main button on Today leans toward the mouse, 6 px at most. Never on a phone. */
@@ -510,8 +528,12 @@ export function initInteractions() {
   });
   watch();
   let queued = false;
-  new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; watch(); }); } }).observe(document.body, { subtree: true, characterData: true, childList: true });
+  new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; watch(); watchCharts(); }); } }).observe(document.body, { subtree: true, characterData: true, childList: true });
 
+  // Pages can finish without another change: look once more when this one is ready.
+  if (document.documentElement.dataset.ready === 'true') watchCharts(); else addEventListener('alterity-ready', () => setTimeout(watchCharts, 0), { once: true });
+  // The tick draws itself when you tick a box, not when a page opens with it ticked.
+  document.addEventListener('change', event => { if (event.target.matches?.('input[type=checkbox]:not(.switch)') && event.target.checked) replay(event.target, 'just-ticked'); });
   initMoves();
   initMagnet();
   initSpotlight(document.querySelector('.today-card'));

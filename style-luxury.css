@@ -2824,7 +2824,7 @@ main>.hero+.habit-layout .habit-main>.workout-section:first-child{margin-top:.75
 	.tick{display:inline-block;animation:tick-draw .28s var(--ease-out)}
 	[data-motion=reduce] .tick{animation:none}
 }
-@keyframes tick-draw{from{clip-path:inset(0 100% 0 0);transform:scale(.6)}to{clip-path:inset(0 -10% 0 0);transform:none}}
+@keyframes tick-draw{from{clip-path:inset(0 100% 0 0);scale:.6}to{clip-path:inset(0 -10% 0 0);scale:1}}
 /* The menu icon turns into a cross. */
 .nav-toggle svg path{d:path("M4 6L20 6M4 12L20 12M4 18L20 18");transition:d .22s var(--ease-out)}
 .nav-toggle[aria-expanded=true] svg path{d:path("M6 6L18 18M12 12L12 12M6 18L18 6")}
@@ -2856,3 +2856,18 @@ section.workout-section[data-folded]+.journal-link{margin-top:1.2rem}
 	.today-item .today-go.quiet{grid-column:3;justify-self:end}
 }
 .card.one-line{margin-bottom:1.2rem}
+
+/* ---------- Charts, ticks and waiting ---------- */
+.chart-bar{transform-box:fill-box;transform-origin:bottom}
+.week-bar{transform-origin:bottom}
+@media(prefers-reduced-motion:no-preference){
+	html:not([data-motion=reduce]) input[type=checkbox].just-ticked:checked::after{animation:tick-draw .24s var(--ease-out)}
+	/* Listening: the microphone breathes until you stop. */
+	html:not([data-motion=reduce]) .nadir-mic[aria-pressed=true]{animation:mic-listens 1.6s ease-out infinite}
+	html:not([data-motion=reduce]) .ai-typing-indicator::after{animation:still-thinking .4s ease 2.5s both}
+}
+@keyframes mic-listens{from{box-shadow:0 0 0 0 color-mix(in srgb,var(--danger,#ff8a80) 45%,transparent)}to{box-shadow:0 0 0 12px transparent}}
+/* A long wait says what it is, not only that it's busy. */
+.ai-typing-indicator{align-items:center}
+.ai-typing-indicator::after{content:'Still thinking';max-width:0;overflow:hidden;opacity:0;white-space:nowrap;font-size:.85rem;color:var(--muted)}
+@keyframes still-thinking{to{max-width:8rem;margin-left:.35rem;opacity:1}}
