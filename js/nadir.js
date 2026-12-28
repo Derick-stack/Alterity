@@ -698,7 +698,7 @@ export function mountNadir(root) {
       return { session, keep, title, date, time, row: h('li', { class: 'nadir-plan-row' }, keep, title, date, time, h('span', { class: 'field-note' }, `${session.minutes} min`)) };
     });
     if (rows) card.append(h('ul', { class: 'nadir-plan', 'data-plan-edit': '' }, ...rows.map(entry => entry.row)));
-    const yes = h('button', { type: 'button', class: 'nadir-action primary', 'data-confirm': '' }, proposal.confirm);
+    const yes = h('button', { type: 'button', class: 'nadir-action primary', 'data-confirm': '', 'data-haptic': '' }, proposal.confirm);
     const no = h('button', { type: 'button', class: 'nadir-action ghost', 'data-cancel': '' }, 'Cancel');
     yes.addEventListener('click', event => {
       feelDone(); // confirmed, felt right away (an iPhone only lets a tap make it)

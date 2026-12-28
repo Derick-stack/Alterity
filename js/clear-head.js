@@ -22,7 +22,7 @@ export function mountClearHead() {
       const pick = h('input', { type: 'checkbox', checked: '', id: `clear-${index}` });
       return { item, pick, row: h('li', { class: 'clear-row' }, pick, h('label', { for: `clear-${index}` }, h('span', { class: 'clear-icon', 'aria-hidden': 'true' }, item.icon), h('span', {}, item.summary), h('small', {}, item.line))) };
     });
-    const add = h('button', { type: 'button' }, `Add ${rows.length === 1 ? 'it' : `all ${rows.length}`}`);
+    const add = h('button', { type: 'button', 'data-haptic': '' }, `Add ${rows.length === 1 ? 'it' : `all ${rows.length}`}`);
     const cancel = h('button', { type: 'button', class: 'ghost' }, 'Cancel');
     const count = () => { const picked = rows.filter(row => row.pick.checked).length; add.textContent = picked === rows.length ? `Add ${picked === 1 ? 'it' : `all ${picked}`}` : `Add ${picked}`; add.disabled = !picked; };
     rows.forEach(row => row.pick.addEventListener('change', count));
