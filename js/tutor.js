@@ -6,6 +6,7 @@
 // and come back for review 1, 3 and 7 days later; right on all three clears one, a miss starts it over.
 import { supabaseConfigured } from './config.js';
 import { aiLocked, getState, update } from './store.js';
+import { askAiConsent } from './ai-consent.js';
 import { confirmDialog, h, toast } from './ui.js';
 import { confirmAiStudy, videoSearch } from './mastery.js';
 import { photoWorkButton } from './study-files.js';
@@ -98,9 +99,10 @@ export async function askCoach(body) {
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return { error: 'signed-out' };
-    if (!(await confirmAiStudy())) return { error: 'declined' };
+    // A photo in the chat is part of the chat (Groq or Claude); everything else here is a study tool.
+    if (!(await (body.kind === 'photo' ? askAiConsent(session.user.id) : confirmAiStudy()))) return { error: 'declined' };
     const { data, error } = await supabase.functions.invoke('nadir-coach', { body });
-    if (error) return { error: error?.context?.status === 429 ? 'busy' : error?.context?.status === 413 ? 'too-big' : 'failed' };
+    if (error) return { error: error?.context?.status === 429 ? 'busy' : error?.context?.status === 413 ? 'too-big' : error?.context?.status === 415 ? 'no-pdf' : 'failed' };
     return { data };
   } catch {
     return { error: 'failed' };
@@ -137,6 +139,7 @@ const ERRORS = {
   declined: 'Okay. Nothing was sent.',
   busy: 'The tutor is busy right now. Try again in a minute.',
   failed: 'The tutor couldn’t answer right now. Try again.',
+  'no-pdf': 'PDFs can’t be read right now. Take a photo or screenshot of the page, or paste the text.',
   'too-big': 'That file is too big. Try a smaller photo or fewer pages (up to 4 MB).'
 };
 export const aiError = code => ERRORS[code] || ERRORS.failed;
@@ -222,7 +225,7 @@ export function tutorSection({ root, back }) {
       reasonsLine(missed),
       h('div', { class: 'tutor-actions' }, review, clear)) : null,
     h('details', { class: 'tutor-checker', id: 'work-checker' }, h('summary', {}, 'Check my work'), h('p', { class: 'field-note' }, 'Type a problem and your steps, or snap a photo of handwritten work. The tutor finds the exact step that went wrong.'), checkForm),
-    h('p', { class: 'field-note' }, 'AI can be wrong: check anything odd with your teacher. Study text goes to Google Gemini (', h('a', { href: 'privacy.html' }, 'Privacy'), ').'));
+    h('p', { class: 'field-note' }, 'AI can be wrong: check anything odd with your teacher. Study text goes to an AI company: Google Gemini, Groq or Anthropic (', h('a', { href: 'privacy.html' }, 'Privacy'), ').'));
 }
 
 function reasonsLine(missed) {

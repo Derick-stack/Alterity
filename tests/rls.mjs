@@ -187,6 +187,48 @@ await db.exec(`insert into public.calendar_events (user_id, event_id, event_date
 ok((await db.query(`select title from public.calendar_feed_events($1)`, [fresh])).rows?.[0]?.title === 'Chem test', 'the feed has your events');
 ok((await db.query(`select * from public.calendar_feed_events($1)`, [feed])).rows.length === 0, 'an old code shows nothing');
 ok(!(await as(A, `delete from public.calendar_feeds where user_id = $1`, [A])).error && (await db.query(`select * from public.calendar_feed_events($1)`, [fresh])).rows.length === 0, 'turning the link off stops it');
+// ---- blocking and words that aren't allowed ----
+{
+  const { BAD_WORDS, hasBadWords } = await import('../js/clean-words.js');
+  ok(schema.includes(`~ '${BAD_WORDS.replaceAll('\\b', '\\y')}'`), 'the database and the app use the same word list');
+  const bad = ['what the fuck', 'FUCKING hell', 'f.u.c.k', 'f*ck this', 'sh1t', 'bullshit', 'b1tch', 'you n1gger', 'niggas', 'kys', 'go kill yourself', 'Fu\u0301ck', 'a$$hole', 'send nudes'];
+  const fine = ['Pray for my exam on Friday', 'My family in Nigeria and Niger', 'help me quit porn', 'I was assaulted, please pray', 'the ass and the ox', 'He was hit by a car', 'It’s hit me hard', 'Scunthorpe', 'class assignment', 'snigger', 'niggardly', 'shiitake', 'Matthew 5:22 hell', 'cocktail', 'spice', 'Dick Van Dyke', 'I want to stop hurting myself', 'thank God!!! 100%', 'pray I pass 3 tests @ 7:15', 'f u n c k', 'Shitake mushrooms', 'Uncle Fagan', ''];
+  for (const [list, want] of [[bad, true], [fine, false]]) for (const text of list) {
+    const here = (await db.query('select public.has_bad_words($1) as bad', [text])).rows[0].bad;
+    ok(here === want && hasBadWords(text) === want, `${want ? 'stopped' : 'allowed'}: ${JSON.stringify(text)}`, `database ${here}, app ${hasBadWords(text)}`);
+  }
+  await db.exec(`reset role; delete from public.partnerships; delete from public.group_members; delete from public.groups; delete from public.shared_prayers; delete from public.blocked_people; delete from public.daily_status; delete from public.cheers;
+    insert into public.partnerships (user_a, user_b, name_a, name_b) values ('${A}', '${B}', 'Ann', 'fuck you');`);
+  ok((await db.query('select name_b from public.partnerships')).rows[0].name_b === '', 'a bad display name is left blank');
+  const share = (who, body, group = null) => as(who, 'insert into public.shared_prayers (owner, owner_name, body, group_id) values ($1, $2, $3, $4)', [who, 'N', body, group]);
+  const sees = async who => (await as(who, 'select owner from public.shared_prayers')).rows.map(row => row.owner);
+  ok(/not allowed/.test((await share(A, 'pray for this shit')).error || ''), 'a request with a bad word is refused by the database');
+  ok(!(await share(A, 'Pray for my exam')).error && !(await share(B, 'Pray for my dad')).error, 'ordinary requests go through');
+  await as(A, `insert into public.daily_status (user_id, day, done_count) values ($1, '2026-12-27', 2)`, [A]);
+  ok((await sees(A)).includes(B) && (await sees(B)).includes(A), 'partners see each other before blocking');
+  ok(!(await as(A, 'insert into public.blocked_people (blocked) values ($1)', [B])).error, 'you can block someone');
+  ok(!(await sees(A)).includes(B) && !(await sees(B)).includes(A), 'after blocking, neither sees the other’s requests');
+  ok((await as(B, 'select * from public.daily_status where user_id = $1', [A])).rows.length === 0, 'or their score');
+  ok(/row-level security/.test((await as(B, `insert into public.cheers (from_user, to_user, kind, day) values ($1, $2, 'pray', '2026-12-27')`, [B, A])).error || ''), 'and a blocked person can’t send cheers');
+  ok((await as(B, 'select * from public.blocked_people')).rows.length === 0, 'the other person can’t see that they’re blocked');
+  ok(/permission denied/.test((await as(B, 'select public.blocked_between($1, $2)', [A, B])).error || ''), 'or ask the database');
+  ok(/row-level security/.test((await as(B, 'insert into public.blocked_people (owner, blocked) values ($1, $2)', [A, C])).error || ''), 'nobody can block on someone else’s behalf');
+  ok(/check constraint/.test((await as(A, 'insert into public.blocked_people (blocked) values ($1)', [A])).error || ''), 'you can’t block yourself');
+  // Groups: members who blocked each other don't see each other; the leader still sees all.
+  ok(/not allowed/.test((await as(C, `select public.create_group('Bitches', 'Cy')`)).error || ''), 'a group name with a bad word is refused');
+  const g = (await as(C, `select public.create_group('Youth', 'Cy') as id`)).rows[0].id;
+  await db.exec(`insert into public.group_members (group_id, user_id, display_name) values ('${g}', '${A}', 'Ann'), ('${g}', '${B}', 'Ben')`);
+  ok(!(await share(B, 'For my group', g)).error, 'a member shares with the group');
+  await as(B, 'insert into public.blocked_people (blocked) values ($1)', [C]);
+  ok((await sees(C)).includes(B), 'a leader still sees requests from someone who blocked them');
+  ok(!(await sees(A)).includes(B), 'a member who blocked them doesn’t');
+  ok(/not allowed/.test((await as(C, `update public.groups set note = 'shit' where id = $1`, [g])).error || ''), 'a group note with a bad word is refused');
+  await as(A, 'delete from public.blocked_people where owner = $1', [A]);
+  ok((await sees(A)).includes(B), 'unblocking brings them back');
+  const part = schema.slice(schema.indexOf('-- ===== Blocking and words'));
+  let twice = ''; try { await db.exec(part); await db.exec(schema); } catch (error) { twice = error.message; }
+  ok(!twice, 'the new part runs by itself and again', twice);
+}
 const open = (await db.query(`select tablename from pg_tables where schemaname = 'public' and not rowsecurity`)).rows.map(row => row.tablename);
 ok(open.length === 0, 'row level security is on for every public table', open.join(', '));
 const anonGrants = (await db.query(`select distinct table_name from information_schema.role_table_grants where grantee = 'anon' and table_schema = 'public' and privilege_type in ('INSERT','UPDATE','DELETE')`)).rows.map(row => row.table_name).filter(name => name !== 'problem_reports'); // guests may file a problem report (rate-limited)

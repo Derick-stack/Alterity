@@ -13,7 +13,7 @@ const SEED = { onboarding: { completed: true, skipped: true, startedAt: 1 }, goa
   await ctx.addInitScript(({ me, seed }) => {
     if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ ...seed, accountSync: { migratedUserId: me.id } }));
     localStorage.setItem('alterity-folds', JSON.stringify({ 'home-more': 'open' }));
-    if (!localStorage.getItem('sb-tkibyqkudkttsuruasyd-auth-token')) localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: me }));
+    if (!localStorage.getItem('sb-tkibyqkudkttsuruasyd-auth-token')) localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: me })); if (!localStorage.getItem('alterity-ai-ok')) localStorage.setItem('alterity-ai-ok', JSON.stringify({ user: me.id, ok: true }));
   }, { me: ME, seed: SEED });
   await ctx.route('**/auth/v1/user**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ME) }));
   await ctx.route('**/rest/v1/**', r => r.fulfill({ status: 201, contentType: 'application/json', body: '[]' }));

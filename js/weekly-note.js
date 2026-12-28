@@ -2,7 +2,8 @@
 // Everyone gets a note written on this device. Signed-in people get a more personal one from the coach
 // AI (the same Edge Function as chat), sent only counts like "prayed 5 of 7 days", never journal text.
 import { mayHaveSession, supabaseConfigured } from './config.js';
-import { getDayKey, getState, update } from './store.js';
+import { aiLocked, getDayKey, getState, update } from './store.js';
+import { aiChoice } from './ai-consent.js';
 import { AREA_INFO, isDone, threeStreak } from './daily-three.js';
 import { $, h } from './ui.js';
 
@@ -70,11 +71,12 @@ export function localNote(summary, grace = false) {
 }
 
 async function aiNote(summary) {
-  if (!supabaseConfigured || !mayHaveSession()) return '';
+  if (!supabaseConfigured || !mayHaveSession() || aiLocked()) return '';
   try {
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
-    if (!session) return '';
+    // This card shows up by itself, so it never asks: AI writes it only if they already said yes.
+    if (!session || aiChoice(session.user.id) !== true) return '';
     const { data, error } = await supabase.functions.invoke('nadir-coach', { body: { task: 'weekly', summary: describeWeek(summary) } });
     return !error && typeof data?.reply === 'string' ? data.reply.trim().slice(0, 1200) : '';
   } catch {

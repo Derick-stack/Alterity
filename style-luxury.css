@@ -2843,3 +2843,6 @@ section.workout-section[data-folded]+.journal-link{margin-top:1.2rem}
 .ai-typing-indicator{align-items:center}
 .ai-typing-indicator::after{content:'Still thinking';max-width:0;overflow:hidden;opacity:0;white-space:nowrap;font-size:.85rem;color:var(--muted)}
 @keyframes still-thinking{to{max-width:8rem;margin-left:.35rem;opacity:1}}
+
+/* The question before the first AI answer: two short facts, no bullets. */
+.ai-consent ul { list-style: none; margin: 0 0 .9rem; padding: 0; display: grid; gap: .6rem; }

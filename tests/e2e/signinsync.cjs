@@ -41,7 +41,7 @@ const allErrors = [];
   {
     const d = await device(browser);
     ok(await waitFor(async () => await dot(d.page) === 'ok'), 'signed in: the account chip shows synced', String(await dot(d.page)));
-    ok(/Synced/.test(await d.page.locator('.account-chip').getAttribute('title')), 'and says so on hover / to screen readers');
+    ok(await waitFor(async () => /Synced/.test(await d.page.locator('.account-chip').getAttribute('title'))), 'and says so on hover / to screen readers');
     // Opening the next page never flashes “Sign in” at someone who's signed in.
     await d.page.addInitScript(() => { window.asked = 0; new MutationObserver(() => { if (document.querySelector('.auth-link')) window.asked += 1; }).observe(document, { childList: true, subtree: true }); });
     await d.page.goto(BASE + 'habits.html'); await d.page.locator('.account-chip').waitFor();

@@ -3,6 +3,7 @@
 import { mayHaveSession, supabaseConfigured } from './config.js';
 import { getDayKey, getState } from './store.js';
 import { isDone } from './daily-three.js';
+import { hasBadWords } from './clean-words.js';
 
 let ready = null;
 /** Resolves to { client, user } when signed in, otherwise null. */
@@ -16,7 +17,8 @@ export function socialSession() {
 }
 
 export function displayName(user) {
-  return (getState().name || user?.user_metadata?.display_name || user?.email?.split('@')[0] || '').trim().slice(0, 40);
+  const name = (getState().name || user?.user_metadata?.display_name || user?.email?.split('@')[0] || '').trim().slice(0, 40);
+  return hasBadWords(name) ? '' : name; // Others see “Someone” instead.
 }
 
 let lastPublished = '';
@@ -77,8 +79,25 @@ const BLOCK_KEY = 'alterity-blocked';
 export function blockedPeople() {
   try { return new Set(JSON.parse(localStorage.getItem(BLOCK_KEY) || '[]')); } catch { return new Set(); }
 }
-export function setBlocked(userId, blocked) {
-  const set = blockedPeople();
-  if (blocked) set.add(userId); else set.delete(userId);
-  localStorage.setItem(BLOCK_KEY, JSON.stringify([...set].slice(-200)));
+const keepBlocked = ids => localStorage.setItem(BLOCK_KEY, JSON.stringify([...ids].slice(-200)));
+
+/** Your block list from your account, joined with this device's. Resolves to false when the account can't keep one. */
+export async function loadBlocked(session) {
+  const { data, error } = await session.client.from('blocked_people').select('blocked');
+  if (error) return false;
+  keepBlocked(new Set([...blockedPeople(), ...(data || []).map(row => row.blocked)]));
+  return true;
+}
+/** Blocks someone here and in your account. Resolves to true when the account saved it (so it works both ways, everywhere). */
+export async function blockPerson(session, userId) {
+  keepBlocked(blockedPeople().add(userId));
+  const { error } = await session.client.from('blocked_people').insert({ owner: session.user.id, blocked: userId });
+  return !error || error.code === '23505';
+}
+export async function unblockEveryone(session) {
+  const { error } = await session.client.from('blocked_people').delete().eq('owner', session.user.id);
+  // An account without a block list has nothing to undo there; any other failure keeps the blocks as they are.
+  if (error && !/blocked_people/.test(error.message || '')) return false;
+  localStorage.removeItem(BLOCK_KEY);
+  return true;
 }

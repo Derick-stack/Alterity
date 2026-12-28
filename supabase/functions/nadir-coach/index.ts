@@ -1,11 +1,9 @@
 // Meridian's AI replies and AI flashcards. Which AI answers depends on the secrets you set:
-// - Coach chat: Groq (GROQ_API_KEY) if set, otherwise Claude (ANTHROPIC_API_KEY).
-// - Study tools (flashcards, practice tests, note clean-up): Gemini (GEMINI_API_KEY) if set,
-//   otherwise Groq, otherwise Claude.
-// - Workout plans (height, weight, age): Groq, otherwise Claude. Never Gemini.
-// - Photos sent from the coach chat (kind "photo"): a Groq vision model (GROQ_VISION_MODEL), otherwise Claude. Never Gemini.
-// Coach chats can hold prayers and health details, so they never go to Gemini's free tier, which
-// Google may use to improve its products. Optional GROQ_MODEL / GEMINI_MODEL override the models.
+// - Coach chat, study tools, workout and vision plans: Groq (GROQ_API_KEY) if set, otherwise Claude (ANTHROPIC_API_KEY).
+// - Photos (chat photos, notes, handwritten work): a Groq vision model (GROQ_VISION_MODEL), otherwise Claude.
+// - PDFs: Claude only (Groq's models can't open them); without ANTHROPIC_API_KEY the app suggests a photo instead.
+// Google's Gemini isn't used: its API terms rule out apps that people under 18 are likely to use, and
+// Alterity is for ages 13 and up. Optional GROQ_MODEL overrides the model.
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.0';
 
@@ -135,23 +133,6 @@ const backupModels = () => [...new Set([groqModel(), 'openai/gpt-oss-120b', 'ope
 const MODEL_GONE = [400, 403, 404];
 // gpt-oss models think before they answer, and the thinking counts against max_tokens: keep it short.
 const groqExtras = (model: string) => (model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {});
-const geminiModel = () => Deno.env.get('GEMINI_MODEL') || 'gemini-flash-latest';
-// Speed: study tools don't need long reasoning. Gemini 2.5 turns thinking off with a budget of 0;
-// Gemini 3 and later take a thinking level ("low" works on every model). If a model refuses the
-// setting, the request is sent once more without it, so this can never make things slower than before.
-const thinking = () => (/2\.5/.test(geminiModel()) ? { thinkingBudget: 0 } : { thinkingLevel: 'low' });
-async function geminiFetch(url: string, payload: Record<string, unknown>) {
-  const send = (config: Record<string, unknown>) => fetch(url, {
-    method: 'POST',
-    headers: { 'x-goog-api-key': Deno.env.get('GEMINI_API_KEY') || '', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...payload, generationConfig: config }),
-    // A stuck request moves on to the next service instead of leaving "Writing cards…" spinning.
-    signal: AbortSignal.timeout(30_000)
-  });
-  const config = payload.generationConfig as Record<string, unknown>;
-  const fast = await send({ ...config, thinkingConfig: thinking() });
-  return fast.status === 400 ? send(config) : fast;
-}
 class ProviderError extends Error { constructor(public status: number) { super(`provider ${status}`); } }
 
 type Turn = { role: 'user' | 'assistant'; content: string };
@@ -182,18 +163,6 @@ async function askGroqModel(model: string, system: string, messages: Turn[], { j
   return String(data?.choices?.[0]?.message?.content || '').trim();
 }
 
-async function askGemini(system: string, text: string) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel())}:generateContent`;
-  const response = await geminiFetch(url, {
-    systemInstruction: { parts: [{ text: system }] },
-    contents: [{ role: 'user', parts: [{ text }] }],
-    generationConfig: { responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 8000 }
-  });
-  if (!response.ok) throw new ProviderError(response.status);
-  const data = await response.json();
-  return (data?.candidates?.[0]?.content?.parts || []).map((part: { text?: string }) => part.text || '').join('').trim();
-}
-
 async function askClaude(system: string, messages: Turn[], { json = false, maxTokens = 4000, schema = CARD_SCHEMA as Record<string, unknown> } = {}) {
   const response = await anthropic.beta.messages.create({
     model: 'claude-opus-5-5',
@@ -208,19 +177,12 @@ async function askClaude(system: string, messages: Turn[], { json = false, maxTo
   return response.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
 }
 
-type StudyJob = { system: string; input: string; schema: Record<string, unknown>; shape: string; maxTokens: number; gemini: boolean };
+type StudyJob = { system: string; input: string; schema: Record<string, unknown>; shape: string; maxTokens: number };
 
-// Try each configured service in order; a failure (limit reached, outage, bad JSON) moves on to the
-// next. Study notes may go to Gemini; anything with health details (workout plans) never does.
+// Try each configured service in order; a failure (limit reached, outage, bad JSON) moves on to the next.
 async function runJSON(job: StudyJob): Promise<{ value?: Record<string, unknown>; status: number }> {
   const attempts: Array<() => Promise<string>> = [];
-  const gemini = () => askGemini(job.system + job.shape, job.input);
-  const groq = () => askGroq(job.system + job.shape, [{ role: 'user', content: job.input }], { json: true, maxTokens: Math.min(job.maxTokens, 6000) });
-  // STUDY_FIRST=groq tries Groq (usually the fastest) before Gemini for study tools.
-  const groqFirst = Deno.env.get('STUDY_FIRST') === 'groq' && Deno.env.get('GROQ_API_KEY');
-  if (groqFirst) attempts.push(groq);
-  if (job.gemini && Deno.env.get('GEMINI_API_KEY')) attempts.push(gemini);
-  if (Deno.env.get('GROQ_API_KEY') && !groqFirst) attempts.push(groq);
+  if (Deno.env.get('GROQ_API_KEY')) attempts.push(() => askGroq(job.system + job.shape, [{ role: 'user', content: job.input }], { json: true, maxTokens: Math.min(job.maxTokens, 6000) }));
   if (Deno.env.get('ANTHROPIC_API_KEY')) attempts.push(() => askClaude(job.system, [{ role: 'user', content: job.input }], { json: true, maxTokens: job.maxTokens, schema: job.schema }));
   if (!attempts.length) return { status: 500 };
   let status = 502;
@@ -241,7 +203,7 @@ const clip = (value: unknown, max: number) => (typeof value === 'string' ? value
 const JSON_SHAPE = '\nReply with JSON only, exactly in this shape: {"cards":[{"front":"question","back":"answer"}]}';
 
 async function writeFlashcards(text: string, headers: Record<string, string>) {
-  const result = await runJSON({ system: FLASHCARD_PROMPT, input: `<notes>\n${text}\n</notes>`, schema: CARD_SCHEMA, shape: JSON_SHAPE, maxTokens: 8000, gemini: true });
+  const result = await runJSON({ system: FLASHCARD_PROMPT, input: `<notes>\n${text}\n</notes>`, schema: CARD_SCHEMA, shape: JSON_SHAPE, maxTokens: 8000 });
   if (!result.value) return failure(result.status, 'Flashcards', headers);
   const cards = (Array.isArray(result.value.cards) ? result.value.cards : [])
     .filter((card: { front?: unknown; back?: unknown }) => clip(card?.front, 220) && clip(card?.back, 600))
@@ -277,7 +239,7 @@ const QUIZ_SHAPE = '\nReply with JSON only, exactly in this shape: {"questions":
 
 async function writeQuiz(text: string, difficulty: string, count: number, headers: Record<string, string>) {
   const input = `Difficulty: ${difficulty}. Number of questions: ${count}.\n<notes>\n${text}\n</notes>`;
-  const result = await runJSON({ system: QUIZ_PROMPT, input, schema: QUIZ_SCHEMA, shape: QUIZ_SHAPE, maxTokens: 8000, gemini: true });
+  const result = await runJSON({ system: QUIZ_PROMPT, input, schema: QUIZ_SCHEMA, shape: QUIZ_SHAPE, maxTokens: 8000 });
   if (!result.value) return failure(result.status, 'Practice tests', headers);
   const questions = (Array.isArray(result.value.questions) ? result.value.questions : [])
     .filter((item: Record<string, unknown>) => clip(item?.q, 300) && Array.isArray(item.choices) && item.choices.length === 4 && item.choices.every(choice => clip(choice, 200)) && Number.isInteger(item.answer) && Number(item.answer) >= 0 && Number(item.answer) < 4)
@@ -309,8 +271,7 @@ const PLAN_SCHEMA = {
 const PLAN_SHAPE = '\nReply with JSON only, exactly in this shape: {"title":"","summary":"","notes":[""],"days":[{"title":"","exercises":[{"id":"","sets":3,"reps":10,"unit":"reps","rest":90,"why":""}]}]}';
 
 async function writePlan(profile: string, catalog: string, headers: Record<string, string>) {
-  // Height, weight and age are health details: never sent to Gemini's free tier.
-  const result = await runJSON({ system: PLAN_PROMPT, input: `${profile}\n\nExercise list:\n${catalog}`, schema: PLAN_SCHEMA, shape: PLAN_SHAPE, maxTokens: 6000, gemini: false });
+  const result = await runJSON({ system: PLAN_PROMPT, input: `${profile}\n\nExercise list:\n${catalog}`, schema: PLAN_SCHEMA, shape: PLAN_SHAPE, maxTokens: 6000 });
   if (!result.value) return failure(result.status, 'Workout planning', headers);
   const plan = result.value;
   const days = (Array.isArray(plan.days) ? plan.days : []).slice(0, 7).map((day: Record<string, unknown>) => ({
@@ -340,8 +301,7 @@ const VISION_SCHEMA = {
 const VISION_SHAPE = '\nReply with JSON only, exactly in this shape: {"steps":[{"when":"By Jun 2027","text":""}],"habit":{"title":"","floor":""}}';
 
 async function planVision(dream: string, headers: Record<string, string>) {
-  // Dreams can be personal: kept off Gemini's free tier, like health details.
-  const result = await runJSON({ system: VISION_PROMPT, input: `<dream>\n${dream}\n</dream>`, schema: VISION_SCHEMA, shape: VISION_SHAPE, maxTokens: 2000, gemini: false });
+  const result = await runJSON({ system: VISION_PROMPT, input: `<dream>\n${dream}\n</dream>`, schema: VISION_SCHEMA, shape: VISION_SHAPE, maxTokens: 2000 });
   if (!result.value) return failure(result.status, 'Vision planning', headers);
   const plan = result.value;
   const steps = (Array.isArray(plan.steps) ? plan.steps : []).slice(0, 7).map((step: Record<string, unknown>) => ({ when: clip(step?.when, 40), text: clip(step?.text, 200) })).filter((step: { text: string }) => step.text);
@@ -360,7 +320,7 @@ const NOTES_PROMPT = `You are a careful study assistant editing a student's note
 const NOTES_SCHEMA = { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false };
 
 async function editNotes(text: string, action: string, headers: Record<string, string>) {
-  const result = await runJSON({ system: `${NOTES_PROMPT}\nTask: ${NOTE_ACTIONS[action]}`, input: `<notes>\n${text}\n</notes>`, schema: NOTES_SCHEMA, shape: '\nReply with JSON only, exactly in this shape: {"text":"the edited notes"}', maxTokens: 8000, gemini: true });
+  const result = await runJSON({ system: `${NOTES_PROMPT}\nTask: ${NOTE_ACTIONS[action]}`, input: `<notes>\n${text}\n</notes>`, schema: NOTES_SCHEMA, shape: '\nReply with JSON only, exactly in this shape: {"text":"the edited notes"}', maxTokens: 8000 });
   const edited = clip(result.value?.text, 20000);
   if (!edited) return failure(result.value ? 502 : result.status, 'AI notes', headers);
   return Response.json({ text: edited }, { status: 200, headers });
@@ -369,7 +329,7 @@ async function editNotes(text: string, action: string, headers: Record<string, s
 // Tutor: teach for understanding in steps (cheat sheet, teach, try it, quiz, grade, simpler).
 // The app keeps the score, the progress and the missed questions; the AI only writes each step.
 // Tutor mode in the coach chat. Chats can hold personal details, so like coach chats they go to
-// Groq or Claude, never to Gemini.
+// Groq or Claude.
 // Shared by the tutor chat and the step-by-step tutor. Generic on purpose: no names, no personal details.
 const TUTOR_RULES = `Thinking:
 - Work out what the student is really asking before you answer.
@@ -526,26 +486,24 @@ export function shapeTutor(step: string, value: Tutor) {
 }
 
 // Reading a file: a PDF or photo of notes, a study guide or a past test becomes note text; a photo of
-// handwritten work becomes typed lines for the work checker. Study files only (the app asks first),
-// so Gemini may read them; Claude is the fallback. Groq can't read files.
+// handwritten work becomes typed lines for the work checker. The app asks before the first one.
 const EXTRACT_MAX_BYTES = 4_500_000;
-const EXTRACT_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif'];
+const EXTRACT_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp']; // the app turns iPhone HEIC photos into JPEG
 const EXTRACT_TASKS: Record<string, string> = {
   notes: 'Transcribe the study material in this file (class notes, a study guide or a past test) into clean plain-text notes. Keep every fact, term, formula, question and answer choice. For a test, keep each question with its choices, and the correct answer only if the file marks it. Use simple Markdown: ## headings, - bullets, and "Term: meaning" lines for definitions. Never add facts that are not in the file. If part is unreadable, write [unreadable]. Give a short title.',
   work: 'Transcribe the student\'s handwritten work in this photo exactly as written, one step per line, top to bottom. Do NOT fix, finish or comment on mistakes: the student\'s own errors must stay exactly as they are. Write math simply, like x^2, sqrt(x), 3/4, ->. If a part is unreadable, write [unreadable]. Title: the problem, if it is written on the page, otherwise empty.'
 };
-// Everyday photos sent from the coach chat (a flyer, a schedule, a menu, a pill bottle): never Gemini, because coach
-// chats and health details stay off it. Groq's vision models read them first, then Claude.
+// Everyday photos sent from the coach chat (a flyer, a schedule, a menu, a pill bottle).
 EXTRACT_TASKS.photo = 'Type up the words in this photo (a flyer, schedule, syllabus, assignment sheet, whiteboard, menu, label or screenshot) as plain text, keeping dates, times and names exactly. If it has few or no words, describe what it shows in one or two plain sentences. Never guess names, addresses or other private details that are not written in it. Put a short label for the photo in title.';
 // GROQ_VISION_MODEL first; Groq changes which models take images, so a few are tried in turn.
 const visionModels = () => [...new Set([Deno.env.get('GROQ_VISION_MODEL') || '', 'meta-llama/llama-4-scout-17b-16e-instruct', 'meta-llama/llama-4-maverick-17b-128e-instruct', 'qwen/qwen3.6-27b'].filter(Boolean))];
-async function readPhotoWithGroq(system: string, mime: string, data: string) {
+async function readPhotoWithGroq(system: string, mime: string, data: string, maxTokens = 2000) {
   let last: unknown = new ProviderError(404);
   for (const model of visionModels()) {
     const response = await fetch(GROQ_URL, {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${Deno.env.get('GROQ_API_KEY')}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, max_tokens: 2000, temperature: 0.1, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system + EXTRACT_SHAPE }, { role: 'user', content: [{ type: 'text', text: 'Read this photo.' }, { type: 'image_url', image_url: { url: `data:${mime};base64,${data}` } }] }] }),
+      body: JSON.stringify({ model, max_tokens: maxTokens, temperature: 0.1, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system + EXTRACT_SHAPE }, { role: 'user', content: [{ type: 'text', text: 'Read this photo.' }, { type: 'image_url', image_url: { url: `data:${mime};base64,${data}` } }] }] }),
       signal: AbortSignal.timeout(30_000)
     });
     if (response.ok) return String((await response.json())?.choices?.[0]?.message?.content || '').trim();
@@ -556,18 +514,6 @@ async function readPhotoWithGroq(system: string, mime: string, data: string) {
 }
 const EXTRACT_SCHEMA = { type: 'object', properties: { title: { type: 'string' }, text: { type: 'string' } }, required: ['title', 'text'], additionalProperties: false };
 const EXTRACT_SHAPE = '\nReply with JSON only, exactly in this shape: {"title":"","text":""}';
-
-async function readFileWithGemini(system: string, mime: string, data: string) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel())}:generateContent`;
-  const response = await geminiFetch(url, {
-    systemInstruction: { parts: [{ text: system }] },
-    contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mime, data } }, { text: 'Read this file.' }] }],
-    generationConfig: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 8000 }
-  });
-  if (!response.ok) throw new ProviderError(response.status);
-  const json = await response.json();
-  return (json?.candidates?.[0]?.content?.parts || []).map((part: { text?: string }) => part.text || '').join('').trim();
-}
 
 async function readFileWithClaude(system: string, mime: string, data: string) {
   const block = mime === 'application/pdf'
@@ -587,14 +533,13 @@ async function extractFile(body: Record<string, unknown>, headers: Record<string
   const data = typeof body.data === 'string' ? body.data.replace(/\s/g, '') : '';
   if (!EXTRACT_TASKS[kind] || !EXTRACT_TYPES.includes(mime) || !data || !/^[A-Za-z0-9+/]+=*$/.test(data)) return Response.json({ error: 'A PDF or image file is required.' }, { status: 400, headers });
   if (data.length * 0.75 > EXTRACT_MAX_BYTES) return Response.json({ error: 'File too large.' }, { status: 413, headers });
-  // HEIC photos (iPhone) are read by Gemini only.
   const system = `${kind === 'photo' ? 'You read a photo someone shared in a chat.' : 'You read study files for a high-school student.'} Output plain text only inside each field.\nTask: ${EXTRACT_TASKS[kind]}`;
   const attempts: Array<() => Promise<string>> = [];
-  if (kind === 'photo') {
-    if (!mime.startsWith('image/') || mime.startsWith('image/hei')) return Response.json({ error: 'Use a JPG, PNG or WebP photo.' }, { status: 400, headers });
-    if (Deno.env.get('GROQ_API_KEY')) attempts.push(() => readPhotoWithGroq(system, mime, data));
-  } else if (Deno.env.get('GEMINI_API_KEY')) attempts.push(() => readFileWithGemini(system + EXTRACT_SHAPE, mime, data));
-  if (Deno.env.get('ANTHROPIC_API_KEY') && !mime.startsWith('image/hei')) attempts.push(() => readFileWithClaude(system, mime, data));
+  const picture = mime.startsWith('image/');
+  if (kind === 'photo' && !picture) return Response.json({ error: 'Use a JPG, PNG or WebP photo.' }, { status: 400, headers });
+  if (picture && Deno.env.get('GROQ_API_KEY')) attempts.push(() => readPhotoWithGroq(system, mime, data, kind === 'photo' ? 2000 : 6000));
+  if (Deno.env.get('ANTHROPIC_API_KEY')) attempts.push(() => readFileWithClaude(system, mime, data));
+  if (!attempts.length && !picture && Deno.env.get('GROQ_API_KEY')) return Response.json({ error: 'PDFs can’t be read here. Use a photo.' }, { status: 415, headers });
   if (!attempts.length) return failure(500, 'Reading files', headers);
   let status = 502;
   for (const attempt of attempts) {
@@ -627,7 +572,7 @@ async function tutorStep(body: Tutor, headers: Record<string, string>) {
     step === 'quiz' ? `Number of questions: ${Math.min(10, Math.max(3, Number.parseInt(String(body.count), 10) || 5))}` : '',
     avoid.length ? `Already asked:\n${avoid.map(item => `- ${item}`).join('\n')}` : ''
   ].filter(Boolean).join('\n\n');
-  const result = await runJSON({ system: `${TUTOR_PROMPT}\nTask: ${job.task}`, input: parts, schema: job.schema, shape: `\nReply with JSON only, exactly in this shape: ${job.shape}`, maxTokens: job.maxTokens, gemini: true });
+  const result = await runJSON({ system: `${TUTOR_PROMPT}\nTask: ${job.task}`, input: parts, schema: job.schema, shape: `\nReply with JSON only, exactly in this shape: ${job.shape}`, maxTokens: job.maxTokens });
   const shaped = result.value ? shapeTutor(step, result.value) : null;
   if (!shaped) return failure(result.value ? 502 : result.status, 'The tutor', headers);
   return Response.json(shaped, { status: 200, headers });

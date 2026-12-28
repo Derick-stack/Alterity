@@ -50,6 +50,7 @@
 <link rel="modulepreload" href="js/phone-calendar.js">
 <link rel="modulepreload" href="js/meridian-actions.js">
 <link rel="modulepreload" href="js/device-data.js">
+<link rel="modulepreload" href="js/ai-consent.js">
 <link rel="modulepreload" href="js/lead.js">
 <link rel="modulepreload" href="js/mesh.js">
 <link rel="modulepreload" href="js/motion.js">
@@ -100,6 +101,7 @@
 <link rel="modulepreload" href="js/bible-plans.js">
 <link rel="modulepreload" href="js/verses.js">
 <link rel="modulepreload" href="js/sleep.js">
+<link rel="modulepreload" href="js/clean-words.js">
 </head>
 <body data-page="settingsPage">
 <header id="site-header"></header>
@@ -254,6 +256,7 @@
 <div class="setting-group">
 <h3>AI replies</h3>
 <p class="setting-hint" id="ai-status"></p>
+<div class="setting-row" id="ai-allow-row" hidden><div class="setting-text"><label for="ai-allow">Use AI for answers</label><p>Sends what you ask to Groq, or to Anthropic (Claude) if Groq is busy. Off: Meridian uses its built-in answers and nothing is sent.</p></div><input type="checkbox" role="switch" class="switch" id="ai-allow"></div>
 <p class="setting-hint">Meridian gives general guidance only. It is not a doctor, counselor or pastor. In a crisis in the U.S., call or text 988.</p>
 </div>
 </section>
