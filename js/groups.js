@@ -6,6 +6,7 @@ import { getDayKey, getState, socialLocked, subscribe } from './store.js';
 import { $, h, confirmDialog, toast, skeleton } from './ui.js';
 import { chunkCode } from './interactions.js';
 import { plainError } from './plain-errors.js';
+import { BAD_WORDS_NOTE, hasBadWords } from './clean-words.js';
 import { displayName, publishStatus, reportContent, showLinkDialog, socialSession } from './social.js';
 
 export const GROUP_KEY = 'alterity-group-code';
@@ -124,6 +125,7 @@ export function mountGroups() {
       event.preventDefault();
       const name = input.value.trim();
       if (!name) return;
+      if (hasBadWords(name)) { toast(BAD_WORDS_NOTE); input.focus(); return; }
       create.disabled = true;
       const { error } = await session.client.rpc('create_group', { p_name: name, p_display: displayName(session.user) });
       dialog.close();
@@ -176,6 +178,7 @@ export function mountGroups() {
     const field = h('textarea', { id: 'group-note-field', maxlength: '280', rows: '3', placeholder: 'This week: read James 1, and pray for someone by name.' }, group.note);
     const ok = await confirmDialog({ title: 'Note for the group', message: 'Every member sees this under the group name. A verse, a challenge, or what’s on this week.', confirmLabel: 'Post note', body: h('div', {}, h('label', { for: 'group-note-field', class: 'sr' }, 'Note'), field) });
     if (!ok) return;
+    if (hasBadWords(field.value)) { toast(BAD_WORDS_NOTE); return; }
     const { error } = await session.client.from('groups').update({ note: field.value.trim().slice(0, 280) }).eq('id', group.id);
     if (error) { toast('Could not post the note.'); return; }
     toast(field.value.trim() ? 'Note posted.' : 'Note removed.', { success: true });

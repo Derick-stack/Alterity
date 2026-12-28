@@ -388,13 +388,13 @@ function labelSaveShortcuts() {
   });
 }
 
-export function confirmDialog({ title, message, confirmLabel = 'Continue', danger = false, body = null }) {
+export function confirmDialog({ title, message, confirmLabel = 'Continue', cancelLabel = 'Cancel', danger = false, body = null }) {
   return new Promise(resolve => {
     const dialog = h('dialog', { class: 'dialog', 'aria-labelledby': 'confirm-title', 'aria-describedby': 'confirm-message' },
       h('form', { method: 'dialog' },
         h('h2', { id: 'confirm-title' }, title), h('p', { id: 'confirm-message' }, message), body,
         h('div', { class: 'dialog-actions' },
-          h('button', { value: 'cancel', class: 'ghost' }, 'Cancel'),
+          h('button', { value: 'cancel', class: 'ghost' }, cancelLabel),
           h('button', { value: 'confirm', class: danger ? 'danger' : '' }, confirmLabel))));
     dialog.addEventListener('close', () => {
       resolve(dialog.returnValue === 'confirm');

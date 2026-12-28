@@ -14,6 +14,7 @@ import { addToPhoneCalendar, dailyEvent } from '../phone-calendar.js';
 import { clearLog, readLog } from '../meridian-actions.js';
 import { clearPersonal } from '../device-data.js';
 import { askToSignOut } from '../auth-ui.js';
+import { aiChoice, askAiConsent, setAiChoice } from '../ai-consent.js';
 
 const THEME_LABELS = { midnight: 'Midnight gold', emerald: 'Emerald', royal: 'Royal blue', ocean: 'Ocean', sunset: 'Warm sunset', rose: 'Rose', violet: 'Midnight violet' };
 const THEME_SWATCH = { midnight: '#d9b25c', emerald: '#58d6a0', royal: '#6f97ff', ocean: '#5cc8e8', sunset: '#ff9a5c', rose: '#f08aa8', violet: '#b48cff' };
@@ -273,8 +274,27 @@ function setupChat() {
     toast('Chat history cleared');
   });
   $('#ai-status').textContent = supabaseConfigured
-    ? 'When you are signed in and AI replies are enabled on the server, Meridian answers with AI (Groq) using your recent messages and a short summary of today’s progress. Coach chats are never sent to Google. Guests use the built-in offline coach.'
+    ? 'If you are signed in and allow it, Meridian answers with AI (Groq, or Anthropic’s Claude) using your recent messages and a short summary of today’s progress. Coach chats are never sent to Google. Guests use the built-in offline coach.'
     : 'Meridian is using its built-in offline coach. Nothing you type leaves this browser.';
+  void setupAiAllow();
+}
+
+// The same yes or no as the question before the first AI answer (js/ai-consent.js), for signed-in people.
+async function setupAiAllow() {
+  if (!supabaseConfigured || !mayHaveSession()) return;
+  try {
+    const { supabase } = await import('../auth.js');
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) return;
+    const user = session.user.id;
+    const input = $('#ai-allow');
+    input.checked = aiChoice(user) === true;
+    input.addEventListener('change', async () => {
+      if (input.checked) input.checked = await askAiConsent(user, { again: true }); else setAiChoice(user, false);
+      toast(input.checked ? 'AI answers are on' : 'AI answers are off. Nothing is sent.');
+    });
+    $('#ai-allow-row').hidden = false;
+  } catch { /* The question still comes before the first AI answer. */ }
 }
 
 const sha256 = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`alterity-family:${text}`)))].map(byte => byte.toString(16).padStart(2, '0')).join('');

@@ -5,6 +5,7 @@ import { jointSafe } from './joints.js';
 // details). Otherwise, or if the AI is busy, a built-in planner makes one from the same choices.
 import { supabaseConfigured } from './config.js';
 import { aiLocked, getState, update } from './store.js';
+import { askAiConsent } from './ai-consent.js';
 import { defaultDays } from './workout-plan.js';
 import { h, toast } from './ui.js';
 
@@ -114,7 +115,7 @@ async function aiPlan(profile, library) {
   try {
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
-    if (!session) return null;
+    if (!session || !(await askAiConsent(session.user.id))) return null;
     const pool = usableExercises(library, profile.equipment, profile.avoid || []);
     const catalog = pool.map(item => `${item.id} | ${item.muscle} | ${item.equipment}`).join('\n');
     const { data, error } = await supabase.functions.invoke('nadir-coach', { body: { task: 'plan', profile: describeProfile(profile), catalog } });

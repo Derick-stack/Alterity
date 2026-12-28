@@ -49,8 +49,9 @@ export async function readStudyFile(file, kind = 'notes') {
     const text = (await file.text()).replace(/\r\n?/g, '\n').trim().slice(0, 20000);
     return text ? { title: titleFrom(file.name), text } : { error: 'That file is empty.' };
   }
-  const ready = await shrink(file, kind === 'photo');
-  if (!AI_TYPES.includes(ready.type)) return { error: 'Use a PDF, a photo (JPG, PNG, HEIC) or a text file.' };
+  const ready = await shrink(file, kind === 'photo' || /hei[cf]/.test(file.type));
+  if (!AI_TYPES.includes(ready.type)) return { error: 'Use a PDF, a photo or a text file.' };
+  if (/hei[cf]/.test(ready.type)) return { error: 'This browser can’t open that iPhone photo. Take a screenshot of it and use that.' };
   if (ready.size > MAX_FILE_BYTES) return { error: aiError('too-big') };
   const data = (await dataUrl(ready)).split(',')[1] || '';
   const { data: result, error } = await askCoach({ task: 'extract', kind, mime: ready.type, data });
