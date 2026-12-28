@@ -4,7 +4,8 @@ import { supabaseConfigured } from './config.js';
 import { socialLocked } from './store.js';
 import { $, h, confirmDialog, toast, skeleton } from './ui.js';
 import { disableWithReason, heartPop } from './interactions.js';
-import { blockedPeople, displayName, reportContent, setBlocked, socialSession } from './social.js';
+import { blockedPeople, blockPerson, displayName, loadBlocked, reportContent, socialSession, unblockEveryone } from './social.js';
+import { BAD_WORDS_NOTE, hasBadWords } from './clean-words.js';
 
 export const MAX_OPEN = 10;
 const ago = iso => {
@@ -42,10 +43,11 @@ export function mountSharedPrayers() {
       event.preventDefault();
       const value = text.value.trim();
       if (!value) return;
+      if (hasBadWords(value)) { toast(BAD_WORDS_NOTE); text.focus(); return; }
       send.disabled = true;
       const { error } = await session.client.from('shared_prayers').insert({ owner: me, owner_name: displayName(session.user), body: value.slice(0, 200), group_id: audience.value || null });
       send.disabled = false;
-      if (error) { toast('Could not share that. Try again.'); return; }
+      if (error) { toast(/not allowed/.test(error.message || '') ? BAD_WORDS_NOTE : 'Could not share that. Try again.'); return; }
       toast(audience.value ? `Shared with ${audience.selectedOptions[0].textContent}.` : 'Shared with your partners.', { success: true });
       await load();
     });
@@ -80,28 +82,29 @@ export function mountSharedPrayers() {
         }
         const report = h('button', { type: 'button', class: 'link-btn' }, 'Report');
         report.addEventListener('click', () => reportContent(session, { kind: 'prayer', target: item.id, groupId: item.group_id, label: item.owner_name, snapshot: item.body }));
-        const hide = h('button', { type: 'button', class: 'link-btn' }, 'Hide this person');
+        const hide = h('button', { type: 'button', class: 'link-btn' }, 'Block this person');
         hide.addEventListener('click', async () => {
-          if (!(await confirmDialog({ title: `Hide ${item.owner_name || 'this person'}’s requests?`, message: 'Only on this device. They aren’t told. You can show them again below.', confirmLabel: 'Hide' }))) return;
-          setBlocked(item.owner, true);
+          if (!(await confirmDialog({ title: `Block ${item.owner_name || 'this person'}?`, message: 'You won’t see their requests anymore. They aren’t told. You can unblock them below. To have a request looked at, use Report too.', confirmLabel: 'Block', danger: true }))) return;
+          const saved = await blockPerson(session, item.owner);
+          toast(saved ? 'Blocked. You won’t see each other’s requests.' : 'Blocked on this device.', { success: true });
           render();
         });
         actions.push(report, hide);
       }
       return h('li', { class: `shared-prayer${item.answered ? ' is-answered' : ''}`, 'data-shared': item.id },
         h('span', { class: 'shared-meta' }, `${mine ? 'You' : item.owner_name || 'Someone'} · ${label(item)} · ${ago(item.created_at)}`),
-        h('p', {}, item.body),
+        h('p', {}, !mine && hasBadWords(item.body) ? 'Hidden: this has words that aren’t allowed here.' : item.body),
         h('div', { class: 'shared-actions' },
           h('small', {}, item.answered ? 'Answered ✓' : praying.length ? `${praying.length} praying` : 'Be the first to pray'), ...actions));
     });
     body.replaceChildren(...[form, rows.length ? h('ul', { class: 'shared-list' }, ...rows) : h('p', { class: 'empty' }, 'No shared requests yet.'),
-      hiddenCount ? unhideButton(hiddenCount) : null,
+      blocked.size ? unhideButton(hiddenCount) : null,
       h('p', { class: 'field-note' }, 'Partner requests are seen by your partners; group requests by that group. Text can’t be edited after sharing, only deleted. Anything wrong? Tap Report.')].filter(Boolean));
   };
 
   function unhideButton(count) {
-    const button = h('button', { type: 'button', class: 'link-btn', 'data-unhide': '' }, `Show ${count} hidden ${count === 1 ? 'request' : 'requests'}`);
-    button.addEventListener('click', () => { localStorage.removeItem('alterity-blocked'); render(); });
+    const button = h('button', { type: 'button', class: 'link-btn', 'data-unhide': '' }, count ? `Unblock everyone (${count} hidden ${count === 1 ? 'request' : 'requests'})` : 'Unblock everyone');
+    button.addEventListener('click', async () => { if (await unblockEveryone(session)) await load(); else toast('Could not unblock. Try again.'); });
     return button;
   }
 
@@ -109,7 +112,8 @@ export function mountSharedPrayers() {
     const { client, user } = session;
     const [mine, list] = await Promise.all([
       client.from('group_members').select('group_id').eq('user_id', user.id),
-      client.from('shared_prayers').select('id,owner,owner_name,group_id,body,answered,created_at').order('created_at', { ascending: false }).limit(40)
+      client.from('shared_prayers').select('id,owner,owner_name,group_id,body,answered,created_at').order('created_at', { ascending: false }).limit(40),
+      loadBlocked(session)
     ]);
     if (list.error) { body.replaceChildren(h('p', {}, 'Shared requests could not load right now.')); return; }
     const ids = (mine.data || []).map(row => row.group_id);

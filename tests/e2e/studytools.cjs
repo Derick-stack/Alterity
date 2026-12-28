@@ -22,7 +22,7 @@ async function setup(browser, extra = {}, { clock = false, noon = false } = {}) 
   await ctx.addInitScript(({ me, extra }) => {
     if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, studyNotebooks: ['General', 'Chem', 'French'], accountSync: { migratedUserId: me.id }, ...extra }));
     localStorage.setItem('alterity-ai-cards-ok', '1');
-    if (!localStorage.getItem('sb-tkibyqkudkttsuruasyd-auth-token')) localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: me }));
+    if (!localStorage.getItem('sb-tkibyqkudkttsuruasyd-auth-token')) localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: me })); if (!localStorage.getItem('alterity-ai-ok')) localStorage.setItem('alterity-ai-ok', JSON.stringify({ user: me.id, ok: true }));
     // A stand-in microphone: "hears" whatever the test sets.
     window.SpeechRecognition = class { start() { setTimeout(() => { this.onresult?.({ results: [[{ transcript: window.heard || '' }]] }); this.onend?.(); }, 20); } };
   }, { me: ME, extra });

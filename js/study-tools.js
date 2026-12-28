@@ -1,6 +1,7 @@
 // Study tools on the Study tab, each in a fold so the page stays short:
 //   Today's plan (from test dates) · units and cheat sheets · weak topics ·
 //   grade calculator · speaking practice · shared quizzes.
+import { BAD_WORDS_NOTE, hasBadWords } from './clean-words.js';
 import { supabaseConfigured } from './config.js';
 import { fromKey } from './calendar-utils.js';
 import { sessionsFor } from './study-plan.js';
@@ -142,6 +143,7 @@ const cleanError = message => (/Too many codes|20 shared quizzes|title/i.test(me
 export async function shareTest(test) {
   const { supabase, error } = await client();
   if (error) return { error: SHARE_ERRORS[error] };
+  if (hasBadWords(`${test.title} ${test.deck}`)) return { error: BAD_WORDS_NOTE };
   const questions = test.questions.map(({ q, choices, answer, explain, topic, level }) => ({ q, choices, answer, explain, topic, level }));
   const { data, error: failure } = await supabase.rpc('share_quiz', { p_title: test.title, p_deck: test.deck, p_questions: questions });
   return failure || typeof data !== 'string' ? { error: cleanError(failure?.message) } : { code: data };

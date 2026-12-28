@@ -879,3 +879,94 @@ language sql stable security definer set search_path = '' as $$
   limit 2000;
 $$;
 revoke all on function public.calendar_feed_events(text) from public, anon, authenticated;
+
+-- ===== Blocking and words that aren't allowed (December 2026) =====
+-- Safe to run by itself on a database that already has the parts above, and safe to run again.
+-- Who you've blocked. Only you can see your list; the other person isn't told.
+create table if not exists public.blocked_people (
+  owner uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  blocked uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (owner, blocked),
+  check (owner <> blocked)
+);
+create index if not exists blocked_people_blocked_idx on public.blocked_people(blocked);
+alter table public.blocked_people enable row level security;
+create or replace function public.my_block_count() returns integer
+language sql stable security definer set search_path = '' as $$
+  select count(*)::integer from public.blocked_people where owner = auth.uid();
+$$;
+revoke all on function public.my_block_count() from public, anon;
+grant execute on function public.my_block_count() to authenticated;
+drop policy if exists blocked_read on public.blocked_people;
+create policy blocked_read on public.blocked_people for select to authenticated using (owner = (select auth.uid()));
+drop policy if exists blocked_add on public.blocked_people;
+create policy blocked_add on public.blocked_people for insert to authenticated with check (owner = (select auth.uid()) and public.my_block_count() < 200);
+drop policy if exists blocked_remove on public.blocked_people;
+create policy blocked_remove on public.blocked_people for delete to authenticated using (owner = (select auth.uid()));
+revoke all on public.blocked_people from anon, authenticated;
+grant select, insert, delete on public.blocked_people to authenticated;
+
+-- True when either of you blocked the other. Not callable from the app: it would tell someone they're blocked.
+create or replace function public.blocked_between(a uuid, b uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.blocked_people where (owner = a and blocked = b) or (owner = b and blocked = a));
+$$;
+revoke all on function public.blocked_between(uuid, uuid) from public, anon, authenticated;
+
+-- Partners who blocked each other can't see scores or send cheers.
+create or replace function public.is_partner(other uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.partnerships
+    where (user_a = auth.uid() and user_b = other) or (user_b = auth.uid() and user_a = other))
+    and not public.blocked_between(auth.uid(), other);
+$$;
+-- The same for shared requests. A group's leader still sees every request in the group, so blocking
+-- the leader can't be used to hide a bad request from them.
+create or replace function public.can_see_prayer(p uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.shared_prayers s where s.id = p and (
+    s.owner = auth.uid()
+    or (s.group_id is null and public.is_partner(s.owner))
+    or (s.group_id is not null and public.is_group_member(s.group_id) and public.in_group(s.group_id, s.owner)
+      and (public.is_group_leader(s.group_id) or not public.blocked_between(auth.uid(), s.owner)))));
+$$;
+
+-- The same short word list as js/clean-words.js (tests/rls.mjs checks that both agree).
+create or replace function public.has_bad_words(words text) returns boolean
+language sql immutable set search_path = '' as $$
+  select translate(lower(regexp_replace(normalize(coalesce(words, ''), NFKD), '[\u0300-\u036f\u200b-\u200d]', '', 'g')), '013457@$', 'oieastas') ~ 'f+[._*-]*(u+|v+|[*])[._*-]*c+[._*-]*k+|\y(bull|horse|dumb|dip)?s+[._*-]*h+[._*-]*i+[._*-]*t+(s|y|ty|ting|ter|head|heads|hole|holes)?\y|\yb+[._*-]*i+[._*-]*t+[._*-]*c+[._*-]*h+(es|y|ing|ass)?\y|\yc+[._*-]*u+[._*-]*n+[._*-]*t+s?\y|\yn+[._*-]*i+[._*-]*g+[._*-]*g+[._*-]*(e+[._*-]*r+|a+h*|u+h+)s*\y|\y(fag|fags|faggot|faggots|kike|kikes|spic|spics|chink|chinks|wetback|wetbacks|tranny|trannies|retard|retards|retarded)\y|\y(asshole|assholes|dickhead|dickheads|cocksucker|cocksuckers|slut|sluts|slutty|pussy|pussies)\y|\y(kys|send nudes|kill (yourself|urself|yourselves)|go die)\y';
+$$;
+create or replace function public.keep_words_clean() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if tg_table_name = 'shared_prayers' then
+    if public.has_bad_words(new.body) then raise exception 'Some words are not allowed.'; end if;
+    if public.has_bad_words(new.owner_name) then new.owner_name := ''; end if;
+  elsif tg_table_name = 'groups' then
+    if public.has_bad_words(new.name) or public.has_bad_words(new.note) then raise exception 'Some words are not allowed.'; end if;
+  elsif tg_table_name = 'group_members' then
+    if public.has_bad_words(new.display_name) then new.display_name := ''; end if;
+  elsif tg_table_name = 'partnerships' then
+    if public.has_bad_words(new.name_a) then new.name_a := ''; end if;
+    if public.has_bad_words(new.name_b) then new.name_b := ''; end if;
+  elsif tg_table_name = 'partner_invites' then
+    if public.has_bad_words(new.inviter_name) then new.inviter_name := ''; end if;
+  elsif tg_table_name = 'shared_quizzes' then
+    if public.has_bad_words(new.title) or public.has_bad_words(new.deck) then raise exception 'Some words are not allowed.'; end if;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.keep_words_clean() from public, anon, authenticated;
+do $$
+declare spot text;
+begin
+  foreach spot in array array['shared_prayers', 'groups', 'group_members', 'partnerships', 'partner_invites', 'shared_quizzes'] loop
+    execute format('drop trigger if exists keep_words_clean on public.%I', spot);
+    -- Requests can't be edited after sharing, so marking an old one answered isn't checked again.
+    execute format('create trigger keep_words_clean before %s on public.%I for each row execute function public.keep_words_clean()',
+      case when spot = 'shared_prayers' then 'insert' else 'insert or update' end, spot);
+  end loop;
+end;
+$$;

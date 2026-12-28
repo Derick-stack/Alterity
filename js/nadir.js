@@ -1,5 +1,6 @@
 import { mayHaveSession, SUPABASE_ANON_KEY, SUPABASE_URL, supabaseConfigured } from './config.js';
 import { aiLocked, getDayKey, getState, markDevotionalRead, setWater, update } from './store.js';
+import { aiChoice, askAiConsent } from './ai-consent.js';
 import { isScheduled, parseHabitDate } from './habit-utils.js';
 import { threeStreak } from './streak.js';
 import { $, $$, h, toast } from './ui.js';
@@ -533,6 +534,9 @@ async function aiReply(history, context, tutor = false, onText = null, signal = 
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return null;
+    // Nothing goes to an AI company before they've said yes (asked once; js/ai-consent.js).
+    if (!(await askAiConsent(session.user.id))) return null;
+    if (signal?.aborted) return { stopped: true, text: '' };
     const messages = history.filter(item => item.role === 'user' || item.role === 'assistant').slice(-SEND_TURNS).map((item, at, all) => ({ role: item.role,
       // What someone said about not being safe stays on this device: the AI only hears that it came up, so it can be gentle.
       content: item.safety ? 'I gave them phone numbers that can help and asked them to tell an adult they trust. (Be gentle, and point back to that if it comes up.)' : item.role === 'user' && all[at + 1]?.safety ? '(I told you something hard about not being safe.)' : item.text }));
@@ -1185,11 +1189,12 @@ export function mountNadir(root) {
     controller = new AbortController();
     const [answer] = await Promise.all([aiReply(history, context, tutor, onText, controller.signal), new Promise(resolve => setTimeout(resolve, 350))]);
     controller = null;
+    if (signedInNow) showMode(true); // They may just have allowed AI, or said no.
     live?.remove();
     typing.remove();
     const written = answer && !answer.failed && (answer.ai || answer.stopped);
     const serious = !written && tutor && after ? stillHere(text, { ...after, any: true }) : null;
-    const result = written ? answer : serious ? { ...serious, care: true } : answer?.failed && tutor ? { text: 'I couldn’t reach the AI to answer that, so tutor mode can’t help right now.', actions: [link('Open Study', 'focus.html#study')] } : (tutor ? tutorOfflineReply() : offlineReply(text, context, { after, guest: !answer?.failed && supabaseConfigured && !aiLocked(), care: Boolean(before?.care) }));
+    const result = written ? answer : serious ? { ...serious, care: true } : answer?.failed && tutor ? { text: 'I couldn’t reach the AI to answer that, so tutor mode can’t help right now.', actions: [link('Open Study', 'focus.html#study')] } : (tutor ? (signedInNow && aiChoice() === false ? { text: 'Tutor mode needs AI, and AI answers are off. Turn them on in Settings, or review with your flashcards.', actions: [link('Open Settings', 'settings.html#chat'), link('Open Study', 'focus.html#study')] } : tutorOfflineReply()) : offlineReply(text, context, { after, guest: !answer?.failed && supabaseConfigured && !aiLocked() && !(signedInNow && aiChoice() === false), care: Boolean(before?.care) }));
     const extra = answer?.ai ? { ai: true, ...(tutor ? { tutor: true } : {}) } : result.care ? { care: true, ...(result.safety ? { safety: result.safety } : {}) } : {};
     const replyActions = [...(result.actions || [])];
     let reply = resolveCalc(result.text || '');
@@ -1231,6 +1236,7 @@ export function mountNadir(root) {
 
   const defaultPlaceholder = matchMedia('(max-width: 700px)').matches ? 'Ask or add something…' : input.placeholder;
   const defaultLength = input.maxLength;
+  let signedInNow = false;
   const tutorToggle = $('[data-tutor-toggle]', root);
   // 📷 types up a photo into the message box for you to check before sending: in Tutor mode your handwritten work
   // (or a worksheet); otherwise a flyer, schedule, menu or label (read by Groq or Claude, never Gemini).
@@ -1377,7 +1383,9 @@ export function mountNadir(root) {
   // Say plainly which coach is answering, so "offline" never reads as an error.
   const note = $('[data-nadir-note]', root);
   const showMode = rawSignedIn => {
-    const signedIn = rawSignedIn && !aiLocked();
+    signedInNow = rawSignedIn;
+    const saidNo = rawSignedIn && aiChoice() === false;
+    const signedIn = rawSignedIn && !aiLocked() && !saidNo;
     if (aiLocked()) { mode.textContent = 'Built-in coach'; delete mode.dataset.mode; note?.replaceChildren('AI replies are turned off in Settings › Family controls. The built-in coach answers.'); return; }
     mode.textContent = signedIn ? 'AI coach' : 'Built-in coach';
     if (signedIn) mode.dataset.mode = 'ai'; else delete mode.dataset.mode;
@@ -1391,6 +1399,15 @@ export function mountNadir(root) {
         h('p', {}, `Your messages here, recent chat, and ${shared.length ? shared.join(', ') : 'nothing else'}. Sent to the AI service (Groq, or Claude as a backup) only to write each reply.`),
         h('p', {}, 'Never sent: your journal, prayers, gratitude, the words of your study notes, your vision board, your sleep, your life wheel, or height and weight.'),
         h('a', { href: 'settings.html#chat' }, 'Change what Meridian can see')));
+    }
+    else if (saidNo) {
+      const allow = h('button', { type: 'button', class: 'link-btn', 'data-ai-allow': '' }, 'Turn on AI answers');
+      allow.addEventListener('click', async () => {
+        const { supabase } = await import('./auth.js');
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session) { await askAiConsent(session.user.id, { again: true }); showMode(true); }
+      });
+      note.replaceChildren('AI answers are off. ', allow);
     }
     else if (supabaseConfigured) note.replaceChildren('Basic replies. ', h('a', { href: 'login.html' }, 'Sign in free for AI answers'), '.');
     else note.replaceChildren('Using the built-in offline coach. Replies are written in this browser.');

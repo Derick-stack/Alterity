@@ -6,6 +6,7 @@
 // - A letter to your future self that stays sealed until the date you pick.
 // - A three-minute weekly review: did this week move each one?
 import { aiLocked, getDayKey, getState, removeItem, update } from './store.js';
+import { askAiConsent } from './ai-consent.js';
 import { habitWeek, weekKey } from './habit-utils.js';
 import { habitMomentum } from './momentum.js';
 import { $, confirmDialog, h, saved, toast } from './ui.js';
@@ -45,7 +46,7 @@ async function aiTrajectory(item, today = new Date()) {
   try {
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
-    if (!session) return null;
+    if (!session || !(await askAiConsent(session.user.id))) return null;
     const months = monthsUntil(item.target, today);
     const dream = [`Dream: ${item.title}`, item.why && `Why it matters: ${item.why}`, item.trade && `What they will trade for it: ${item.trade}`, `Target: ${monthLabel(fromMonth(item.target))} (${months} month${months === 1 ? '' : 's'} from now, today is ${monthLabel(today)})`, `Area: ${item.area}`].filter(Boolean).join('\n');
     const { data, error } = await supabase.functions.invoke('nadir-coach', { body: { task: 'vision', dream } });

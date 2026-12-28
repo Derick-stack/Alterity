@@ -23,7 +23,7 @@ async function setup(browser, { signedIn = true, locked = false } = {}) {
     if (!localStorage.getItem('lassitude')) localStorage.setItem('lassitude', JSON.stringify({ onboarding: { completed: true, skipped: true, startedAt: 1 }, studyNotebooks: ['General', 'Chem'], studyNotes: [{ id: 'n1', title: 'Moles', notebook: 'Chem', body: 'Mole: 6.022 x 10^23 particles\nMolar mass: grams per mole', createdAt: 1, updatedAt: 1 }], appPrefs: { noAI: locked }, accountSync: signedIn ? { migratedUserId: me.id } : {} }));
     localStorage.setItem('alterity-ai-cards-ok', '1');
     localStorage.setItem('alterity-folds', JSON.stringify({ 'home-more': 'open' }));
-    if (signedIn && !localStorage.getItem('sb-tkibyqkudkttsuruasyd-auth-token')) localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: me }));
+    if (signedIn && !localStorage.getItem('sb-tkibyqkudkttsuruasyd-auth-token')) localStorage.setItem('sb-tkibyqkudkttsuruasyd-auth-token', JSON.stringify({ access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: me })); if (!localStorage.getItem('alterity-ai-ok')) localStorage.setItem('alterity-ai-ok', JSON.stringify({ user: me.id, ok: true }));
   }, { me: ME, signedIn, locked });
   await ctx.route('**/auth/v1/user**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ME) }));
   await ctx.route('**/rest/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
