@@ -4,7 +4,6 @@ import { celebrate, tick } from '../haptics.js';
 import { glide, growInto, holdToConfirm } from '../interactions.js';
 import { clearWorkoutRun, isStaleWorkout, readWorkoutRun, resumedWorkout, saveWorkoutRun, setsLabel, setsLogged, trainingSeconds } from '../in-progress.js';
 import { initWorship } from '../worship.js';
-import { mountMusic, stopMusic } from '../music.js';
 import { initWorkoutCoach } from '../workout-coach.js';
 import { mountBuildPlanner } from '../build-planner.js';
 import { announceWorkout } from '../workout-habit.js';
@@ -66,7 +65,6 @@ export function initWorkouts() {
   const libraryList = $('#exercise-library');
 
   void initWorship();
-  mountMusic();
   const coach = initWorkoutCoach({ getLibrary: () => library, programs, startRoutine, showGroup, onPlanChanged, quickStart });
   mountBuildPlanner({ container: $('#goal-plan'), getLibrary: () => library, equip: program => coach.equipProgram(program) });
   // The form for making a plan folds away like the other tools; “Make me a plan” in your week opens it.
@@ -595,7 +593,6 @@ export function initWorkouts() {
     activeRun = null;
     clearWorkoutRun();
     $('#active-workout').hidden = true;
-    stopMusic($('#active-workout'));
     toast('Workout ended.');
   }
 
@@ -622,7 +619,6 @@ export function initWorkouts() {
     activeRun = null;
     clearWorkoutRun();
     $('#active-workout').hidden = true;
-    stopMusic($('#active-workout'));
     renderHistory();
     coach.renderWeek(); // today's card says it's done
     const habit = announceWorkout(done < planned ? 'Workout saved.' : 'Workout complete.', session.date);

@@ -3,7 +3,6 @@ import { clearFocusRun, finishFocusRun, focusUnderway, noteFocusBack, noteFocusL
 import { $, $$, arriveAt, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
 import { tick, success as feelDone } from '../haptics.js';
 import { addToParkingLot, dueCount, initNotes, initStudy } from '../study.js';
-import { mountMusic } from '../music.js';
 import { glide, replay } from '../interactions.js';
 
 const RING = 2 * Math.PI * 100;
@@ -81,7 +80,6 @@ export function initFocus() {
   pickUpRun();
   updateDisplay();
   initNotes();
-  mountMusic();
   initStudy(renderDueBadge);
   renderDueBadge();
 

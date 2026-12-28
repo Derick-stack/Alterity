@@ -1,4 +1,3 @@
-import { normalizeMusicPrefs, normalizePlaylists } from './music-links.js';
 import { normalizeGoal } from './goals.js';
 
 const STORAGE_KEY = 'lassitude';
@@ -8,7 +7,7 @@ export const DAILY_AREAS = ['faith', 'fitness', 'focus', 'study', 'habits'];
 // The life wheel's areas (Goals page): each scored 1 to 10 now and then, to see where life feels out of balance.
 export const LIFE_AREAS = [{ id: 'faith', label: 'Faith' }, { id: 'health', label: 'Health' }, { id: 'school', label: 'School or work' }, { id: 'family', label: 'Family' }, { id: 'friends', label: 'Friends' }, { id: 'rest', label: 'Rest and fun' }, { id: 'growth', label: 'Growth' }, { id: 'money', label: 'Money' }];
 // Sections a person can hide in Settings when they never use them.
-export const HIDEABLE = ['faith', 'workouts', 'music', 'calendar', 'future', 'challenge', 'motivation', 'partners', 'groups'];
+export const HIDEABLE = ['faith', 'workouts', 'calendar', 'future', 'challenge', 'motivation', 'partners', 'groups'];
 // Pages that belong to one area. Setup hides the ones you don't pick, and picking the area brings its page back.
 export const AREA_PAGES = { faith: 'faith', fitness: 'workouts' };
 export const THEMES = ['midnight', 'emerald', 'royal', 'ocean', 'sunset', 'rose', 'violet'];
@@ -37,7 +36,7 @@ const defaults = () => ({
   xp: 0,
   theme: 'midnight',
   light: false,
-  appPrefs: { mode: 'dark', textSize: 'default', reduceMotion: 'system', chatSound: false, haptics: true, chatAutoScroll: true, chatTimestamps: true, grace: false, bibleVersion: 'KJV', noAI: false, noSocial: false, music: 'on', familyPin: '', aiStyle: 'balanced', aiMemory: true, privateMode: false, soundTheme: 'soft', checkSounds: false, homeOrder: [], homePinned: [], smartReminders: { habits: true, tests: true, goals: true, time: '20:00' }, aiAccess: { goals: true, progress: true, study: true, workouts: true, calendar: true } },
+  appPrefs: { mode: 'dark', textSize: 'default', reduceMotion: 'system', chatSound: false, haptics: true, chatAutoScroll: true, chatTimestamps: true, grace: false, bibleVersion: 'KJV', noAI: false, noSocial: false, familyPin: '', aiStyle: 'balanced', aiMemory: true, privateMode: false, soundTheme: 'soft', checkSounds: false, homeOrder: [], homePinned: [], smartReminders: { habits: true, tests: true, goals: true, time: '20:00' }, aiAccess: { goals: true, progress: true, study: true, workouts: true, calendar: true } },
   meridianCorrections: [],
   glossary: [],
   cardioLogs: [],
@@ -107,8 +106,6 @@ const defaults = () => ({
   studyPrefs: { time: '16:00', confidence: false, noHints: false },
   // Study facts the tutor chat was asked to remember (shown in Study, deletable).
   studyMemory: [],
-  musicPlaylists: [],
-  musicPrefs: { pick: {}, large: false },
   weeklyNote: { week: '', text: '', source: '' }
 });
 
@@ -143,7 +140,6 @@ function migrate(value) {
     bibleVersion: ['KJV', 'WEB', 'NIV', 'ESV', 'NLT', 'NABRE', 'RSVCE', 'DRA'].includes(prefs.bibleVersion) ? prefs.bibleVersion : 'KJV',
     noAI: Boolean(prefs.noAI),
     noSocial: Boolean(prefs.noSocial),
-    music: ['on', 'builtin', 'worship', 'off'].includes(prefs.music) ? prefs.music : 'on',
     familyPin: typeof prefs.familyPin === 'string' && /^[0-9a-f]{64}$/.test(prefs.familyPin) ? prefs.familyPin : '',
     aiStyle: ['balanced', 'short', 'detailed', 'simple'].includes(prefs.aiStyle) ? prefs.aiStyle : 'balanced',
     aiMemory: prefs.aiMemory !== false,
@@ -418,8 +414,9 @@ function migrate(value) {
   next.restDay = Number.isInteger(next.restDay) && next.restDay >= 0 && next.restDay <= 6 ? next.restDay : -1;
   next.studyWeights = Object.fromEntries(Object.entries(objectOrEmpty(next.studyWeights)).filter(([name, weight]) => name && ['quiz', 'test', 'final', 'ap'].includes(weight)).slice(0, 100));
   next.studyPrefs = { time: ['07:00', '16:00', '19:00'].includes(next.studyPrefs?.time) ? next.studyPrefs.time : '16:00', confidence: next.studyPrefs?.confidence === true, noHints: next.studyPrefs?.noHints === true };
-  next.musicPlaylists = normalizePlaylists(next.musicPlaylists);
-  next.musicPrefs = normalizeMusicPrefs(next.musicPrefs);
+  // Music was taken out: drop the playlists saved before.
+  delete next.musicPlaylists;
+  delete next.musicPrefs;
   next.studyMemory = arrayOrEmpty(next.studyMemory).filter(item => item && typeof item.text === 'string' && item.text.trim()).slice(-20).map(item => ({
     id: typeof item.id === 'string' ? item.id.slice(0, 40) : `mem-${Math.random().toString(36).slice(2, 10)}`, text: item.text.trim().slice(0, 200), at: Number(item.at) || Date.now()
   }));

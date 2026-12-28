@@ -18,7 +18,7 @@ export const PLACES = [
   place('Ask Meridian', 'index.html#nadir', 'ai chat coach bot assistant question talk help', 'Today'),
   place('Partners', 'index.html#partners', 'friend accountability invite share buddy', 'Today'),
 
-  place('Focus timer', 'focus.html#timer', 'pomodoro session concentrate deep work clock break sounds music rain sound ocean forest brown pink white noise tasks to-do list', 'Focus'),
+  place('Focus timer', 'focus.html#timer', 'pomodoro session concentrate deep work clock break sounds rain sound ocean forest brown pink white noise tasks to-do list', 'Focus'),
   place('Notes', 'focus.html#notes', 'notebook class lecture write upload pdf photo paste', 'Focus'),
   place('Study: flashcards, quizzes and tests', 'focus.html#study', 'flash cards quiz practice test exam homework review memorize learn school class subject', 'Focus'),
   place('Tutor', 'focus.html#tutor', 'teach explain lesson homework help math problem check my work', 'Focus'),
@@ -41,7 +41,6 @@ export const PLACES = [
   place('Prayer requests', 'faith.html#prayer-request-form', 'pray for people answered list', 'Faith'),
   place('Scripture memory cards', 'faith.html#scripture-card-form', 'memorize verses flashcards bible', 'Faith'),
   place('Traditional prayers', 'faith.html#traditional-prayers', 'our father lord’s prayer hail mary creed rosary mass catholic', 'Faith'),
-  place('Worship music', 'faith.html#faith-music', 'songs playlist hymns', 'Faith'),
 
   place('Add an event', 'calendar.html#quick-add', 'new event appointment reminder schedule quick add', 'Calendar'),
 

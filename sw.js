@@ -1,7 +1,7 @@
 // Offline support. Network first, so a fresh deploy is picked up on the next
 // load; the cache is used when the network fails or takes over 3.5s, and serves images first. Bump VERSION when the
 // file list below changes.
-const VERSION = 'lassitude-v54';
+const VERSION = 'lassitude-v55';
 const PUSHED = 'alterity-pushed'; // see notePushed
 const PRECACHE = [
   './',
@@ -47,7 +47,7 @@ const PRECACHE = [
   'js/groups.js',
   'js/shared-prayers.js',
   'js/mastery.js',
-  'js/tutor.js', 'js/study-files.js', 'js/study-tools.js', 'js/calc.js', 'js/rich-text.js', 'js/tutor-context.js', 'js/music.js', 'js/music-links.js',
+  'js/tutor.js', 'js/study-files.js', 'js/study-tools.js', 'js/calc.js', 'js/rich-text.js', 'js/tutor-context.js',
   'js/momentum.js',
   'js/study-plan.js',
   'js/vision.js', 'js/goals.js', 'js/year-review.js', 'js/brand.js',

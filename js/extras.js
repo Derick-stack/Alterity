@@ -159,8 +159,7 @@ export const HOME_CARDS = [
   { id: 'devotional', label: 'Today’s devotional', selector: '#devotional' },
   { id: 'workout', label: 'Workout idea', selector: '#workout' },
   { id: 'motivation', label: 'Motivation', selector: '[data-section=motivation]' },
-  { id: 'challenge', label: 'Daily challenge', selector: '[data-section=challenge]' },
-  { id: 'music', label: 'Music', selector: '[data-section=music]' }
+  { id: 'challenge', label: 'Daily challenge', selector: '[data-section=challenge]' }
 ];
 export function homeLayout(state = getState()) {
   const order = state.appPrefs.homeOrder || [];

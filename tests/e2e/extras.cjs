@@ -26,7 +26,7 @@ const key = days => { const d = new Date(); d.setDate(d.getDate() - days); retur
 
   // Home layout: pin the devotional on top.
   await p.goto(BASE + 'settings.html', { waitUntil: 'networkidle' });
-  ok(await p.locator('#home-order li').count() === 8, 'home layout lists the cards');
+  ok(await p.locator('#home-order li').count() === 7, 'home layout lists the cards (no Music)');
   await p.locator('[data-pin=devotional]').check();
   await p.locator('[data-card=devotional] [data-move=up]').click();
   await p.locator('[data-card=devotional] [data-move=up]').click();

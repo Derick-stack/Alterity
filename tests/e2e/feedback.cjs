@@ -28,7 +28,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
   ok(bibleCalls >= 1 && bibleCalls <= 6, 'only the day’s chapters are fetched', String(bibleCalls));
   ok(await p.locator('#traditional-prayers summary').count() >= 5, 'traditional prayers are there');
   ok(/Today: the (Joyful|Sorrowful|Glorious|Luminous) Mysteries/.test(await p.locator('#rosary-today').textContent()), 'the Rosary names today’s mysteries');
-  ok(await p.locator('#faith-music [data-music-mount]').count() === 1, 'worship music plays on the Faith page');
+  ok(await p.locator('#faith-music, [data-music-mount], iframe').count() === 0, 'no music player on the Faith page');
 
   // ---------- Settings: Catholic versions, hide Faith, go easy on knees ----------
   await p.goto(BASE + 'settings.html', { waitUntil: 'networkidle' });
