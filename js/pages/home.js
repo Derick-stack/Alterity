@@ -230,13 +230,13 @@ function renderQuickHabits(items) {
   if (!items.length) { box.replaceChildren(h('a', { href: 'habits.html', class: 'quick-habit-link' }, 'Add a habit')); return; }
   const focused = box.contains(document.activeElement) ? document.activeElement.dataset.habit : '';
   const buttons = items.map(({ habit, done }) => {
-    const button = h('button', { type: 'button', class: 'quick-habit', 'data-habit': habit.id, 'aria-pressed': String(done) }, h('span', { 'aria-hidden': 'true' }, done ? '✓' : '○'), ` ${habit.title}`);
+    const button = h('button', { type: 'button', class: 'quick-habit', 'data-haptic': '', 'data-habit': habit.id, 'aria-pressed': String(done) }, h('span', { 'aria-hidden': 'true' }, done ? '✓' : '○'), ` ${habit.title}`);
     button.addEventListener('click', () => { if (done) clearHabitLog(habit.id); else { tick(); logHabit(habit.id, 'yes'); celebrate(habit.id); } });
     return button;
   });
   const remaining = items.filter(item => !item.done);
   // Done? Then it says so. A button that can't be pressed only makes you wonder why.
-  const all = remaining.length ? h('button', { type: 'button', class: 'ghost quick-habit-all', 'data-habit': '__all' }, 'Mark all done') : h('span', { class: 'quick-habit-done', role: 'status' }, '✓ All done today');
+  const all = remaining.length ? h('button', { type: 'button', class: 'ghost quick-habit-all', 'data-haptic': '', 'data-habit': '__all' }, 'Mark all done') : h('span', { class: 'quick-habit-done', role: 'status' }, '✓ All done today');
   if (remaining.length) all.addEventListener('click', () => { remaining.forEach(({ habit }) => logHabit(habit.id, 'yes')); toast('All of today’s habits are checked off.'); });
   box.replaceChildren(h('p', { class: 'quick-habits-title' }, 'Check off today'), h('div', { class: 'quick-habit-list' }, buttons, all));
   // Re-rendering replaces the buttons; keep keyboard focus where it was.

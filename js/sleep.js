@@ -69,5 +69,5 @@ export function sleepQuestion(onDone) {
   const pick = hours => { tick(); logSleep(hours, today); onDone?.(hours); };
   const other = h('input', { type: 'number', min: '0.5', max: '24', step: '0.25', inputmode: 'decimal', 'aria-label': 'Other number of hours', placeholder: 'Other', class: 'sleep-other' });
   other.addEventListener('change', () => { if (Number(other.value) > 0) pick(other.value); });
-  return h('div', { class: 'sleep-ask' }, h('span', {}, 'How long did you sleep?'), ...[6, 7, 8, 9].map(hours => { const button = h('button', { type: 'button', class: 'ghost small' }, `${hours}h`); button.addEventListener('click', () => pick(hours)); return button; }), other);
+  return h('div', { class: 'sleep-ask' }, h('span', {}, 'How long did you sleep?'), ...[6, 7, 8, 9].map(hours => { const button = h('button', { type: 'button', class: 'ghost small', 'data-haptic': '' }, `${hours}h`); button.addEventListener('click', () => pick(hours)); return button; }), other);
 }
