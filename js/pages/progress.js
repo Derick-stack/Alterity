@@ -7,6 +7,7 @@ import { activeDayCount, doneCount, threeStreak } from '../streak.js';
 import { $, emptyState, h, saved, toast } from '../ui.js';
 import { MONTHS, reviewYears, yearReview } from '../year-review.js';
 import { renderSleepCard } from '../sleep.js';
+import { tick } from '../haptics.js';
 
 export function initProgress() {
   mountYearReview();
@@ -15,6 +16,7 @@ export function initProgress() {
   renderDays();
   subscribe(renderDays);
   $('#wPlus').addEventListener('click', () => {
+    tick();
     const next = Math.min(99, (getState().water[getDayKey()] || 0) + 1);
     setWater(next);
     toast(`${next} of 8 glasses logged.`);

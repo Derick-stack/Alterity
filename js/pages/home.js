@@ -8,6 +8,7 @@ import { mountNadir, STARTERS } from '../nadir.js';
 import { announceWorkout } from '../workout-habit.js';
 import { celebrate } from '../milestones.js';
 import { mountToday } from '../today.js';
+import { tick } from '../haptics.js';
 import { mountClearHead } from '../clear-head.js';
 import { mountPartners } from '../partners.js';
 import { mountWeeklyNote } from '../weekly-note.js';
@@ -230,7 +231,7 @@ function renderQuickHabits(items) {
   const focused = box.contains(document.activeElement) ? document.activeElement.dataset.habit : '';
   const buttons = items.map(({ habit, done }) => {
     const button = h('button', { type: 'button', class: 'quick-habit', 'data-habit': habit.id, 'aria-pressed': String(done) }, h('span', { 'aria-hidden': 'true' }, done ? '✓' : '○'), ` ${habit.title}`);
-    button.addEventListener('click', () => { if (done) clearHabitLog(habit.id); else { logHabit(habit.id, 'yes'); celebrate(habit.id); } });
+    button.addEventListener('click', () => { if (done) clearHabitLog(habit.id); else { tick(); logHabit(habit.id, 'yes'); celebrate(habit.id); } });
     return button;
   });
   const remaining = items.filter(item => !item.done);

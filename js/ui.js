@@ -4,6 +4,7 @@ import { initPageTransitions, initReveal, initScenes } from './motion.js';
 import { brandContents } from './brand.js';
 import { mountDock } from './dock.js';
 import { initInteractions, revealTheme } from './interactions.js';
+import { success as feelDone } from './haptics.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -243,7 +244,7 @@ export function mountShell() {
   if (!$('#toast-region')) document.body.append(h('div', { id: 'toast-region', class: 'toast-region', 'aria-live': 'polite', 'aria-atomic': 'false' }));
   let carried = null;
   try { carried = JSON.parse(sessionStorage.getItem(CARRIED)); sessionStorage.removeItem(CARRIED); } catch { /* none */ }
-  if (carried?.message) toast(carried.message, { success: Boolean(carried.success), detail: carried.detail || '' });
+  if (carried?.message) toast(carried.message, { success: Boolean(carried.success), detail: carried.detail || '', felt: false });
   applyTheme(getState(), { instant: true });
   // The top bar is taller on a computer and with bigger text: links to a spot on the page land below it.
   if (header && typeof ResizeObserver === 'function') new ResizeObserver(() => rememberLook()).observe(header);
@@ -307,7 +308,8 @@ const stay = (text, duration, offers) => Math.max(duration, 1400 + text.length *
  * A short message at the bottom. It waits while your finger, mouse or keyboard is on it, or while the page is in the
  * background. `passing`: a nudge, not an answer to something you did, so it leaves as soon as you start typing.
  */
-export function toast(message, { actionLabel, onAction, duration = 4000, success = false, detail = '', passing = false } = {}) {
+export function toast(message, { actionLabel, onAction, duration = 4000, success = false, detail = '', passing = false, felt = success } = {}) {
+  if (felt) feelDone();
   if (leaving && !actionLabel && typeof message === 'string') try { sessionStorage.setItem(CARRIED, JSON.stringify({ message, success, detail })); } catch { /* storage blocked: it's shown for as long as this page lasts */ }
   const region = $('#toast-region');
   if (!region) return;

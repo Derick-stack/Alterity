@@ -3,6 +3,7 @@ import { aiLocked, getDayKey, getState, markDevotionalRead, setWater, update } f
 import { isScheduled, parseHabitDate } from './habit-utils.js';
 import { threeStreak } from './streak.js';
 import { $, $$, h, toast } from './ui.js';
+import { success as feelDone } from './haptics.js';
 import { richText } from './rich-text.js';
 import { evaluate, resolveCalc } from './calc.js';
 import { excerptText, forgetFact, rememberFact, searchNotes, splitRemember, studyInfo } from './tutor-context.js';
@@ -696,6 +697,7 @@ export function mountNadir(root) {
     const yes = h('button', { type: 'button', class: 'nadir-action primary', 'data-confirm': '' }, proposal.confirm);
     const no = h('button', { type: 'button', class: 'nadir-action ghost', 'data-cancel': '' }, 'Cancel');
     yes.addEventListener('click', event => {
+      feelDone(); // confirmed, felt right away (an iPhone only lets a tap make it)
       tapped = { at: Date.now(), x: event.clientX, y: event.clientY };
       const settled = holdStill();
       let result;

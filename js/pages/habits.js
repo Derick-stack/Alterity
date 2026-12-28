@@ -3,6 +3,7 @@ import { habitDateKey, habitHistory, habitWeek, isScheduled, lastTwelveWeeks } f
 import { celebrate, missedMessage } from '../milestones.js';
 import { dailyCompletion, isStalled } from '../momentum.js';
 import { $, $$, h, saved, toast } from '../ui.js';
+import { tick } from '../haptics.js';
 import { burst, swipeActions } from '../interactions.js';
 
 // One formatter for every day square: toLocaleDateString builds a new one per call, which made a tap
@@ -201,6 +202,7 @@ export function initHabits() {
         const button = h('button', { type: 'button', class: 'ghost habit-status', 'aria-pressed': String(pressed) }, ...[check, label].filter(Boolean));
         button.addEventListener('click', () => {
           justChecked = value === 'yes' ? `${habit.id}:${logKey}` : '';
+          if (value === 'yes') tick();
           logHabit(habit.id, value, entry?.note || '', logKey);
           const when = dayOffset ? ' for yesterday' : '';
           if (value === 'yes') { burst(button); if (!celebrate(habit.id)) saved(`${habit.title} done${when}.`); }

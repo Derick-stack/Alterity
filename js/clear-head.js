@@ -1,6 +1,7 @@
 // The "Clear your head" box on Today: one thought per line, "Sort it", check what's right, "Add".
 import { saveThoughts, sortThoughts } from './brain-dump.js';
 import { $, h, toast } from './ui.js';
+import { success as feelDone } from './haptics.js';
 
 const DRAFT_KEY = 'alterity-clear-head';
 
@@ -27,6 +28,7 @@ export function mountClearHead() {
     rows.forEach(row => row.pick.addEventListener('change', count));
     add.addEventListener('click', () => {
       const picked = rows.filter(row => row.pick.checked).map(row => row.item);
+      feelDone();
       const undo = saveThoughts(picked);
       const before = input.value;
       input.value = '';
