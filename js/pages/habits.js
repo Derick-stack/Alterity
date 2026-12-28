@@ -199,7 +199,7 @@ export function initHabits() {
         const pressed = entry?.status === value && !(value === 'yes' && isFloor);
         // Yes gets a checkmark that draws itself, only right after you tap it (not on every re-render).
         const check = value === 'yes' && pressed ? checkMark(justChecked === `${habit.id}:${logKey}`) : null;
-        const button = h('button', { type: 'button', class: 'ghost habit-status', 'aria-pressed': String(pressed) }, ...[check, label].filter(Boolean));
+        const button = h('button', { type: 'button', class: 'ghost habit-status', ...(value === 'yes' ? { 'data-haptic': '' } : {}), 'aria-pressed': String(pressed) }, ...[check, label].filter(Boolean));
         button.addEventListener('click', () => {
           justChecked = value === 'yes' ? `${habit.id}:${logKey}` : '';
           if (value === 'yes') tick();
@@ -211,7 +211,7 @@ export function initHabits() {
         statusButtons.append(button);
       });
       if (habit.schedule.floor) {
-        const floor = h('button', { type: 'button', class: 'ghost habit-status habit-floor', 'aria-pressed': String(isFloor), title: habit.schedule.floor }, 'Floor rep');
+        const floor = h('button', { type: 'button', class: 'ghost habit-status habit-floor', 'data-haptic': '', 'aria-pressed': String(isFloor), title: habit.schedule.floor }, 'Floor rep');
         floor.addEventListener('click', () => {
           logHabit(habit.id, 'yes', entry?.note || '', logKey, { floor: true });
           saved(`Floor rep logged: ${habit.schedule.floor}. It counts.`);

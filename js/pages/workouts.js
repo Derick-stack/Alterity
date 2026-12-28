@@ -509,7 +509,7 @@ export function initWorkouts() {
       // The weight stays where you last left it for this exercise (this workout, then last time, then the routine) until you change it.
       const keptWeight = justDone ? justDone.weight : prior?.sets?.length ? prior.sets.at(-1).weight : entry.weight;
       const weight = h('input', { type: 'number', min: '0', max: '2000', step: '0.5', value: toDisplayWeight(keptWeight || 0), required: true, 'data-set-weight': '' });
-      form.append(h('label', {}, h('span', {}, entry.unit === 'seconds' ? 'Seconds done' : 'Reps done'), reps), h('label', { title: '0 for bodyweight' }, h('span', {}, `Weight (${weightUnit()})`, h('span', { class: 'sr' }, ', 0 for bodyweight')), weight), h('button', { type: 'submit' }, 'Log set'));
+      form.append(h('label', {}, h('span', {}, entry.unit === 'seconds' ? 'Seconds done' : 'Reps done'), reps), h('label', { title: '0 for bodyweight' }, h('span', {}, `Weight (${weightUnit()})`, h('span', { class: 'sr' }, ', 0 for bodyweight')), weight), h('button', { type: 'submit', 'data-haptic': '' }, 'Log set'));
       form.addEventListener('submit', event => {
         event.preventDefault();
         tick(); // a set done
@@ -533,7 +533,7 @@ export function initWorkouts() {
       });
       stage.append(form);
     } else {
-      const next = h('button', { type: 'button' }, activeRun.index === activeRun.exercises.length - 1 ? 'Finish workout' : 'Next exercise');
+      const next = h('button', { type: 'button', 'data-haptic': '' }, activeRun.index === activeRun.exercises.length - 1 ? 'Finish workout' : 'Next exercise');
       next.addEventListener('click', () => {
         if (activeRun.index === activeRun.exercises.length - 1) finishWorkout();
         else { activeRun.index += 1; keepRun(); renderSessionStage(); }
