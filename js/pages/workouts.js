@@ -1,5 +1,6 @@
 import { clearHabitLog, completeWorkoutHabit, getDayKey, getState, update } from '../store.js';
 import { $, $$, confirmDialog, h, saved, toast, unfold, emptyState, makeFold } from '../ui.js';
+import { celebrate, tick } from '../haptics.js';
 import { glide, growInto, holdToConfirm } from '../interactions.js';
 import { clearWorkoutRun, isStaleWorkout, readWorkoutRun, resumedWorkout, saveWorkoutRun, setsLabel, setsLogged, trainingSeconds } from '../in-progress.js';
 import { initWorship } from '../worship.js';
@@ -513,6 +514,7 @@ export function initWorkouts() {
       form.append(h('label', {}, h('span', {}, entry.unit === 'seconds' ? 'Seconds done' : 'Reps done'), reps), h('label', { title: '0 for bodyweight' }, h('span', {}, `Weight (${weightUnit()})`, h('span', { class: 'sr' }, ', 0 for bodyweight')), weight), h('button', { type: 'submit' }, 'Log set'));
       form.addEventListener('submit', event => {
         event.preventDefault();
+        tick(); // a set done
         const repsValue = Number.parseInt(reps.value, 10);
         const weightValue = fromDisplayWeight(weight.value);
         if (repsValue < 1 || !Number.isFinite(weightValue) || weightValue < 0) return;
@@ -599,6 +601,7 @@ export function initWorkouts() {
 
   function finishWorkout({ finishedAt = Date.now() } = {}) {
     if (!activeRun) return;
+    celebrate();
     window.clearInterval(restTimer);
     restTimer = null;
     const exerciseEntries = activeRun.exercises.filter(item => item.sets.length).map(item => ({ id: item.id, name: item.name || library.find(exercise => exercise.id === item.id)?.name || item.id, muscle: library.find(exercise => exercise.id === item.id)?.muscle || 'Other', unit: item.unit || 'reps', sets: item.sets }));

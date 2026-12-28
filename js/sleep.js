@@ -2,6 +2,7 @@
 // in), shown on Progress and asked about on Today in the morning. It's health data: never sent to an AI.
 import { getDayKey, getState, update } from './store.js';
 import { h } from './ui.js';
+import { tick } from './haptics.js';
 
 const DAY = 864e5;
 const keyOf = (now, back = 0) => getDayKey(new Date(now.getTime() - back * DAY));
@@ -65,7 +66,7 @@ export function renderSleepCard(box, now = new Date()) {
 export function sleepQuestion(onDone) {
   const today = getDayKey();
   if (getState().sleepLogs[today]) return null;
-  const pick = hours => { logSleep(hours, today); onDone?.(hours); };
+  const pick = hours => { tick(); logSleep(hours, today); onDone?.(hours); };
   const other = h('input', { type: 'number', min: '0.5', max: '24', step: '0.25', inputmode: 'decimal', 'aria-label': 'Other number of hours', placeholder: 'Other', class: 'sleep-other' });
   other.addEventListener('change', () => { if (Number(other.value) > 0) pick(other.value); });
   return h('div', { class: 'sleep-ask' }, h('span', {}, 'How long did you sleep?'), ...[6, 7, 8, 9].map(hours => { const button = h('button', { type: 'button', class: 'ghost small' }, `${hours}h`); button.addEventListener('click', () => pick(hours)); return button; }), other);

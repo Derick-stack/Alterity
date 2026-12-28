@@ -1,6 +1,7 @@
 import { getDayKey, getState, removeItem, update } from '../store.js';
 import { clearFocusRun, finishFocusRun, focusUnderway, noteFocusBack, noteFocusLeft, readFocusRun, saveFocusRun, secondsLeft } from '../in-progress.js';
 import { $, $$, arriveAt, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
+import { tick, success as feelDone } from '../haptics.js';
 import { addToParkingLot, dueCount, initNotes, initStudy } from '../study.js';
 import { mountMusic } from '../music.js';
 import { glide, replay } from '../interactions.js';
@@ -276,6 +277,8 @@ export function initFocus() {
   function announceFinished({ phase: finished, minutes, withered }) {
     if (finished === 'focus') {
       $('#note').textContent = withered ? 'Session complete, but your tree withered while you were away.' : `Well done! ${minutes} minutes of focus. Your tree has grown.`;
+      // Felt on Android even though no tap ended it; an iPhone can only feel it from a tap.
+      if (!withered) feelDone();
       toast(withered ? 'Focus complete. Tree withered.' : `Focus complete. Cycle ${cycles} saved.`);
       renderGarden();
       renderStats();
@@ -373,7 +376,7 @@ export function initFocus() {
     if (!state.focusTasks.length) list.append(emptyState('li', 'Add what you need to get done, then pick it on the timer.', 'Add a task', '#focus-task-title'));
     [...state.focusTasks].sort((a, b) => Number(a.done) - Number(b.done)).forEach(task => {
       const done = h('input', { type: 'checkbox', checked: task.done, 'aria-label': `${task.done ? 'Reopen' : 'Complete'} ${task.title}` });
-      done.addEventListener('change', () => { update(data => { const item = data.focusTasks.find(entry => entry.id === task.id); if (item) item.done = done.checked; }); toast(done.checked ? 'Nice, task done.' : 'Task reopened.'); renderTasks(); });
+      done.addEventListener('change', () => { if (done.checked) tick(); update(data => { const item = data.focusTasks.find(entry => entry.id === task.id); if (item) item.done = done.checked; }); toast(done.checked ? 'Nice, task done.' : 'Task reopened.'); renderTasks(); });
       const play = h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Focus on ${task.title}`, title: 'Focus on this' }, '▶');
       play.addEventListener('click', () => { select.value = task.id; if (!timer && phase === 'focus') startTimer(); $('#timer-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
       const remove = h('button', { type: 'button', class: 'x', 'aria-label': `Delete ${task.title}` }, '×');

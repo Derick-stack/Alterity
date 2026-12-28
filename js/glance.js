@@ -10,6 +10,7 @@ import { lineDays } from './one-line.js';
 import { hoursText } from './sleep.js';
 import { getDayKey, getState, setHabit, setWater, subscribe, update } from './store.js';
 import { h } from './ui.js';
+import { tick } from './haptics.js';
 import { wordYear } from './year-word.js';
 
 const DAY = 864e5;
@@ -45,13 +46,13 @@ const inText = minutes => (minutes < 1 ? 'now' : minutes < 60 ? `in ${minutes} m
 
 function body(now) {
   const data = glanceData(getState(), now);
-  const check = (label, done, onChange) => { const box = h('input', { type: 'checkbox', 'data-key': `check-${label}`, ...(done ? { checked: '' } : {}) }); box.addEventListener('change', () => onChange(box.checked)); return h('label', { class: `glance-check${done ? ' is-done' : ''}` }, box, h('span', {}, label)); };
+  const check = (label, done, onChange) => { const box = h('input', { type: 'checkbox', 'data-key': `check-${label}`, ...(done ? { checked: '' } : {}) }); box.addEventListener('change', () => { if (box.checked) tick(); onChange(box.checked); }); return h('label', { class: `glance-check${done ? ' is-done' : ''}` }, box, h('span', {}, label)); };
   const planRows = [['allDay', 'All day'], ['morning', 'Morning'], ['afternoon', 'Afternoon'], ['evening', 'Evening']].filter(([key]) => data.plan[key].length).map(([key, label]) =>
     h('div', { class: 'glance-part' }, h('p', { class: 'eyebrow' }, label), h('ul', {}, ...data.plan[key].map(item => h('li', { class: item.past ? 'is-past' : '' }, item.time ? h('small', {}, clock(item.time)) : null, h('span', {}, item.title))))));
   const minus = h('button', { type: 'button', class: 'ghost small', 'data-key': 'water-minus', 'aria-label': 'One less glass' }, '−');
   const plus = h('button', { type: 'button', class: 'ghost small', 'data-key': 'water-plus', 'aria-label': 'One more glass' }, '+');
   minus.addEventListener('click', () => setWater(Math.max(0, data.water - 1)));
-  plus.addEventListener('click', () => setWater(Math.min(99, data.water + 1)));
+  plus.addEventListener('click', () => { tick(); setWater(Math.min(99, data.water + 1)); });
   return [
     h('div', { class: 'glance-top' },
       h('div', {}, h('p', { class: 'eyebrow' }, now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })),

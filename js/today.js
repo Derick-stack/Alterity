@@ -5,6 +5,7 @@ import { leadFirst, partOfDay } from './lead.js';
 import { $, h, icon, toast } from './ui.js';
 import { hoursText, sleepQuestion } from './sleep.js';
 import { dayPercent } from './day-percent.js';
+import { celebrate, tick } from './haptics.js';
 
 const CIRCUMFERENCE = 2 * Math.PI * 15.9;
 
@@ -53,7 +54,7 @@ export function mountToday() {
         'aria-label': done ? `${info.label} done${auto ? '' : '. Undo'}` : `Mark ${info.label} done`,
         ...(auto ? { disabled: '', title: 'Done: logged automatically' } : {})
       }, done ? '✓' : '');
-      check.addEventListener('click', () => toggleDailyCheck(area, !done));
+      check.addEventListener('click', () => { if (!done) tick(); toggleDailyCheck(area, !done); });
       return h('li', { class: `today-item${done ? ' is-done' : ''}`, 'data-area': area },
         check,
         h('div', { class: 'today-text' },
@@ -92,6 +93,7 @@ export function mountToday() {
     // Celebrate once, when the third one lands while the page is open (or the first visit after).
     if (count === 3 && !state.dailyDone[day] && (lastCount === null || lastCount < 3)) {
       markDayComplete(day);
+      celebrate();
       showDayComplete(threeStreak(getState()));
     }
     lastCount = count;
