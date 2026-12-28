@@ -108,7 +108,7 @@ const touch = (page, points, selector) => page.evaluate(([points, selector]) => 
 
   // Skeleton loader while the cloud loads.
   await p.goto(BASE + 'index.html'); 
-  ok(await p.evaluate(() => typeof document.querySelector('.skeleton, [data-music-mount]') === 'object'), 'skeleton markup present');
+  ok(await p.evaluate(() => typeof document.querySelector('.skeleton') === 'object'), 'skeleton markup present');
   ok(!errors.length, 'no page errors', errors.join(' | '));
   await ctx.close();
 

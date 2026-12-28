@@ -3,7 +3,6 @@ import { $, confirmDialog, h, saved, toast, emptyState } from '../ui.js';
 import { mountSharedPrayers } from '../shared-prayers.js';
 import { BIBLE_PLANS, formatRanges, passageUrl, planStatus } from '../bible-plans.js';
 import { readPassage, readsInApp } from '../bible-reader.js';
-import { mountMusic } from '../music.js';
 import { clearDraft, keepDraft } from '../drafts.js';
 
 export function initFaith() {
@@ -281,4 +280,4 @@ function renderRosary() {
   today.textContent = `Today: the ${set} Mysteries`;
   $('#rosary-list').textContent = ROSARY[set].map((name, index) => `${index + 1}. ${name}`).join(' · ');
 }
-if (typeof document !== "undefined") { renderRosary(); mountMusic(); }
+if (typeof document !== "undefined") { renderRosary(); }

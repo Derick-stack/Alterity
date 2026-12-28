@@ -13,7 +13,6 @@ import { mountClearHead } from '../clear-head.js';
 import { mountPartners } from '../partners.js';
 import { mountWeeklyNote } from '../weekly-note.js';
 import { mountGroups } from '../groups.js';
-import { mountMusic } from '../music.js';
 
 const verses = [
   ['Trust in the LORD with all thine heart; and lean not unto thine own understanding.', 'Proverbs 3:5'],
@@ -192,12 +191,11 @@ export function initHome() {
     renderChallenge();
   });
 
-  mountMusic();
 
   const moreList = $('[data-more-list]');
   if (moreList) {
     const hidden = getState().hiddenSections;
-    moreList.textContent = ['coach', ['faith', 'devotional'], ['workouts', 'workout idea'], ['challenge', 'challenge'], ['motivation', 'quote'], ['music', 'music']]
+    moreList.textContent = ['coach', ['faith', 'devotional'], ['workouts', 'workout idea'], ['challenge', 'challenge'], ['motivation', 'quote']]
       .filter(item => !Array.isArray(item) || !hidden.includes(item[0])).map(item => (Array.isArray(item) ? item[1] : item)).join(', ');
   }
   const meridian = mountNadir($('#nadir'));

@@ -111,11 +111,11 @@ const measure = page => page.evaluate(() => {
 
     // Settings: a row answers anywhere, once.
     await go('settings');
-    const before = await page.locator('#section-music').isChecked();
-    const words = await page.locator('.setting-row', { has: page.locator('#section-music') }).locator('p').evaluate(text => { text.scrollIntoView({ block: 'center', behavior: 'instant' }); const box = text.getBoundingClientRect(); return { x: box.left + 40, y: box.top + box.height / 2 }; });
+    const before = await page.locator('#section-challenge').isChecked();
+    const words = await page.locator('.setting-row', { has: page.locator('#section-challenge') }).locator('p').evaluate(text => { text.scrollIntoView({ block: 'center', behavior: 'instant' }); const box = text.getBoundingClientRect(); return { x: box.left + 40, y: box.top + box.height / 2 }; });
     await page.waitForTimeout(100); await page.touchscreen.tap(words.x, words.y);
-    ok(await page.locator('#section-music').isChecked() !== before, 'a tap on a setting’s words flips its switch');
-    await page.locator('#section-music').tap(); ok(await page.locator('#section-music').isChecked() === before, 'and the switch itself still works, once per tap');
+    ok(await page.locator('#section-challenge').isChecked() !== before, 'a tap on a setting’s words flips its switch');
+    await page.locator('#section-challenge').tap(); ok(await page.locator('#section-challenge').isChecked() === before, 'and the switch itself still works, once per tap');
     ok(await page.locator('#profile-list button:disabled').count() === 0, 'the open profile has no button that does nothing');
 
     // Faith: read, then mark it read.

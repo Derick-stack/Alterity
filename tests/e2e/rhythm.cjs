@@ -101,13 +101,13 @@ const saved = page => page.evaluate(() => JSON.parse(localStorage.getItem('lassi
     await page.goto(BASE + 'settings.html#profile', { waitUntil: 'networkidle' });
     ok(await page.locator('#rest-day').inputValue() === '0', 'rest day shows in Settings');
     await page.locator('#rest-day').selectOption('6');
-    await page.getByRole('switch', { name: 'Music' }).uncheck();
+    await page.getByRole('switch', { name: 'Daily challenge' }).uncheck();
     await page.getByRole('switch', { name: 'Calendar' }).uncheck();
     const state = await saved(page);
-    ok(state.restDay === 6 && state.hiddenSections.includes('music') && state.hiddenSections.includes('calendar'), 'Settings saves rest day and hidden sections', JSON.stringify(state.hiddenSections));
+    ok(state.restDay === 6 && state.hiddenSections.includes('challenge') && state.hiddenSections.includes('calendar'), 'Settings saves rest day and hidden sections', JSON.stringify(state.hiddenSections));
     await page.goto(BASE + 'index.html', { waitUntil: 'networkidle' });
-    ok(await page.locator('[data-section="music"]').isHidden(), 'Music card is hidden');
-    ok(!/music/.test(await page.locator('[data-more-list]').innerText()), 'More for today summary drops it');
+    ok(await page.locator('[data-section="challenge"]').isHidden(), 'Challenge card is hidden');
+    ok(!/challenge/.test(await page.locator('[data-more-list]').innerText()), 'More for today summary drops it');
     ok(await page.locator('#main-nav a[href="calendar.html"]').count() === 0, 'Calendar leaves the menu');
     await page.goto(BASE + 'calendar.html', { waitUntil: 'networkidle' });
     ok(await page.locator('#main-nav a[href="calendar.html"]').count() === 1, 'a hidden page still works when opened directly');

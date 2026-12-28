@@ -289,8 +289,8 @@ test('weekly note: counts only, and an offline note for everyone', () => {
 
 test('sections can be hidden; unknown names and bad rest days are dropped', () => {
   store.clearData();
-  store.update(draft => { draft.hiddenSections = ['music', 'nope', 'music']; draft.restDay = 9; draft.tomorrowPlan = { date: 'x', text: 5 }; });
-  assert.deepEqual(store.getState().hiddenSections, ['music']);
+  store.update(draft => { draft.hiddenSections = ['challenge', 'nope', 'challenge']; draft.restDay = 9; draft.tomorrowPlan = { date: 'x', text: 5 }; });
+  assert.deepEqual(store.getState().hiddenSections, ['challenge']);
   assert.equal(store.getState().restDay, -1);
   assert.deepEqual(store.getState().tomorrowPlan, { date: '', text: '' });
 });
@@ -663,56 +663,12 @@ test('tutor: miss labels, sure-but-wrong first, rest nudge, study options', asyn
   assert.deepEqual([loaded.studyMissed[0].reasons, loaded.studyMissed[0].sureWrong], [{ concept: 0, careless: 3, misread: 0 }, false]);
 });
 
-test('music: share links are parsed to IDs and rebuilt from fixed templates', async () => {
-  const music = await import(new URL('js/music-links.js', root));
-  const sp = '37i9dQZF1DX4sWSpwq3LiO';
-  const good = [
-    [`https://open.spotify.com/playlist/${sp}?si=abc123`, { service: 'spotify', kind: 'playlist', ref: sp }],
-    [`https://open.spotify.com/intl-fr/album/${sp}/`, { service: 'spotify', kind: 'album', ref: sp }],
-    [`spotify:playlist:${sp}`, { service: 'spotify', kind: 'playlist', ref: sp }],
-    ['https://www.youtube.com/playlist?list=PLabcdefghij123', { service: 'youtube', kind: 'playlist', ref: 'PLabcdefghij123' }],
-    ['https://music.youtube.com/playlist?list=OLAK5uy_abcdefghijkl', { service: 'youtube', kind: 'playlist', ref: 'OLAK5uy_abcdefghijkl' }],
-    ['https://m.youtube.com/watch?v=xyz&list=PLabcdefghij123', { service: 'youtube', kind: 'playlist', ref: 'PLabcdefghij123' }],
-    ['https://music.apple.com/us/playlist/study-mix/pl.u-abc123', { service: 'apple', kind: 'playlist', ref: 'pl.u-abc123', region: 'us', slug: 'study-mix' }],
-    ['https://music.apple.com/gb/album/some-album/1440857781', { service: 'apple', kind: 'album', ref: '1440857781', region: 'gb', slug: 'some-album' }]
-  ];
-  for (const [link, expected] of good) assert.deepEqual(music.parsePlaylistLink(link), expected, link);
-  const bad = [
-    'javascript:alert(1)', `data:text/html,${sp}`, `http://open.spotify.com/playlist/${sp}`, `https://open.spotify.com.evil.com/playlist/${sp}`,
-    `https://evil.com/open.spotify.com/playlist/${sp}`, `https://user@open.spotify.com/playlist/${sp}`, `https://open.spotify.com:8443/playlist/${sp}`,
-    'https://open.spotify.com/playlist/short', `https://open.spotify.com/track/${sp}`, `https://open.spotify.com/playlist/${sp}/extra`,
-    'https://www.youtube.com/playlist?list=RDabcdefghij123', 'https://www.youtube.com/playlist?list=PL<script>abcdef', 'https://youtu.be/abc?list=PLabcdefghij123',
-    'https://www.youtube.com/embed/videoseries?list=PLabcdefghij123', 'https://soundcloud.com/a/sets/b', 'https://spoti.fi/abc', 'https://music.apple.com/us/song/x/123',
-    `https://open.spotify.com/playlist/${sp}?${'a'.repeat(500)}`, '', null, 42
-  ];
-  for (const link of bad) assert.equal(music.parsePlaylistLink(link), null, String(link).slice(0, 80));
-  assert.equal(music.embedUrl({ service: 'spotify', kind: 'playlist', ref: sp }), `https://open.spotify.com/embed/playlist/${sp}`);
-  assert.equal(music.embedUrl({ service: 'youtube', kind: 'playlist', ref: 'PLabcdefghij123' }), 'https://www.youtube-nocookie.com/embed/videoseries?list=PLabcdefghij123&rel=0');
-  assert.equal(music.embedUrl({ service: 'apple', kind: 'playlist', ref: 'pl.u-abc123', region: 'us', slug: '"><x' }), 'https://embed.music.apple.com/us/playlist/x/pl.u-abc123');
-  assert.equal(music.embedUrl({ service: 'spotify', kind: 'playlist', ref: '../../evil' }), '', 'tampered IDs build nothing');
-  assert.equal(music.openUrl({ service: 'evil', kind: 'playlist', ref: sp }), '');
-  for (const item of music.BUILT_IN) assert.ok(music.validItem(item), item.name);
-});
-
-test('music: saved playlists and preferences are cleaned on load', () => {
-  const sp = '37i9dQZF1DX4sWSpwq3LiO';
-  const item = (ref, extra = {}) => ({ id: `p-${ref.slice(0, 4)}`, service: 'spotify', kind: 'playlist', ref, name: 'Mix', for: ['focus'], ...extra });
-  store.restoreData({ musicPlaylists: [
-    item(sp, { name: `  A   very long name ${'x'.repeat(60)}`, for: ['focus', 'party', 'focus'], extra: 'dropped' }),
-    item(sp),
-    item('bad'),
-    { service: 'youtube', kind: 'playlist', ref: 'javascript:alert(1)' },
-    ...Array.from({ length: 20 }, (_, index) => item(`${String(index).padStart(2, '0')}${'A'.repeat(20)}`))
-  ], musicPrefs: { pick: { focus: 'p-37i9', evil: 'x', workout: '<img>' }, large: 'yes' }, appPrefs: { music: 'everything' } });
+test('music is gone: playlists saved before are dropped on load', () => {
+  store.restoreData({ musicPlaylists: [{ id: 'p-1', service: 'spotify', kind: 'playlist', ref: '37i9dQZF1DX4sWSpwq3LiO', name: 'Mine', for: ['focus'] }], musicPrefs: { pick: {} }, hiddenSections: ['music', 'calendar'] });
   const state = store.getState();
-  assert.equal(state.musicPlaylists.length, 12, 'at most 12, duplicates and bad IDs dropped');
-  assert.equal(state.musicPlaylists[0].name.length, 40);
-  assert.deepEqual(state.musicPlaylists[0].for, ['focus']);
-  assert.equal('extra' in state.musicPlaylists[0], false);
-  assert.deepEqual(state.musicPrefs, { pick: { focus: 'p-37i9' }, large: false });
-  assert.equal(state.appPrefs.music, 'on');
-  store.restoreData({ appPrefs: { music: 'worship' } });
-  assert.equal(store.getState().appPrefs.music, 'worship');
+  assert.equal('musicPlaylists' in state, false);
+  assert.equal('musicPrefs' in state, false);
+  assert.deepEqual(state.hiddenSections, ['calendar']);
 });
 
 test('focus sounds: pink, white and drone fill a loop with sound in range', async () => {
@@ -983,7 +939,7 @@ test('premium details: greeting, memories, smart reminders, readable export', as
 
   const layout = extras.homeLayout({ appPrefs: { homeOrder: ['devotional', 'today'], homePinned: ['devotional'] } });
   assert.deepEqual(layout.slice(0, 3).map(card => `${card.id}:${card.shown}`), ['devotional:true', 'today:true', 'habits:true']);
-  assert.equal(layout.find(card => card.id === 'music').shown, false);
+  assert.equal(layout.some(card => card.id === 'music'), false, 'no music card');
 
   const state = { ...base, name: '', studyNotes: [{ title: 'Ohm', notebook: 'Physics', body: 'V = IR' }], glossary: [{ term: 'Ohm', definition: 'Unit of resistance', deck: 'Physics' }], goals: [{ title: 'Build a radio', done: false, steps: [{ title: 'Buy parts', done: true }] }], journal: [{ date: '2027-01-01', text: 'private thought' }], vision: [], studyCards: {}, gratitude: [], prayerEntries: [] };
   const text = readableExport(state, { now });
@@ -1439,8 +1395,8 @@ test('Meridian: the way people really type', async () => {
   check('is my data private', 'show', /this device/);
   check('whats new', 'show', /New in Alterity/);
   check('i found a bug', 'show', /report/i);
-  check('play some music', 'show', /music/i);
-  check('play worship music', 'show', /Worship music/);
+  check('play some music', 'show', /doesn’t play music/);
+  check('play worship music', 'show', /music app/);
   check('make me a workout plan', 'show', /strength or your sport/i);
   check('make me a workout plan', null, null, { ai: true });
   check('my knee hurts', 'show', /doctor/);
