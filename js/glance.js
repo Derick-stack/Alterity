@@ -50,7 +50,7 @@ function body(now) {
   const planRows = [['allDay', 'All day'], ['morning', 'Morning'], ['afternoon', 'Afternoon'], ['evening', 'Evening']].filter(([key]) => data.plan[key].length).map(([key, label]) =>
     h('div', { class: 'glance-part' }, h('p', { class: 'eyebrow' }, label), h('ul', {}, ...data.plan[key].map(item => h('li', { class: item.past ? 'is-past' : '' }, item.time ? h('small', {}, clock(item.time)) : null, h('span', {}, item.title))))));
   const minus = h('button', { type: 'button', class: 'ghost small', 'data-key': 'water-minus', 'aria-label': 'One less glass' }, '−');
-  const plus = h('button', { type: 'button', class: 'ghost small', 'data-key': 'water-plus', 'aria-label': 'One more glass' }, '+');
+  const plus = h('button', { type: 'button', class: 'ghost small', 'data-haptic': '', 'data-key': 'water-plus', 'aria-label': 'One more glass' }, '+');
   minus.addEventListener('click', () => setWater(Math.max(0, data.water - 1)));
   plus.addEventListener('click', () => { tick(); setWater(Math.min(99, data.water + 1)); });
   return [

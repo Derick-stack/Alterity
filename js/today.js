@@ -50,7 +50,7 @@ export function mountToday() {
       const auto = autoDone(area, state, day);
       const tip = suggestion(area, state);
       const check = h('button', {
-        type: 'button', class: 'today-check', 'aria-pressed': String(done),
+        type: 'button', class: 'today-check', 'data-haptic': '', 'aria-pressed': String(done),
         'aria-label': done ? `${info.label} done${auto ? '' : '. Undo'}` : `Mark ${info.label} done`,
         ...(auto ? { disabled: '', title: 'Done: logged automatically' } : {})
       }, done ? '✓' : '');

@@ -4,7 +4,7 @@ import { initPageTransitions, initReveal, initScenes } from './motion.js';
 import { brandContents } from './brand.js';
 import { mountDock } from './dock.js';
 import { initInteractions, revealTheme } from './interactions.js';
-import { success as feelDone } from './haptics.js';
+import { success as feelDone, watchHaptics } from './haptics.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -246,6 +246,7 @@ export function mountShell() {
   try { carried = JSON.parse(sessionStorage.getItem(CARRIED)); sessionStorage.removeItem(CARRIED); } catch { /* none */ }
   if (carried?.message) toast(carried.message, { success: Boolean(carried.success), detail: carried.detail || '', felt: false });
   applyTheme(getState(), { instant: true });
+  watchHaptics();
   // The top bar is taller on a computer and with bigger text: links to a spot on the page land below it.
   if (header && typeof ResizeObserver === 'function') new ResizeObserver(() => rememberLook()).observe(header);
   initMesh();
