@@ -57,10 +57,10 @@ async function aiQuestions(text, difficulty, count) {
   }
 }
 
-/** Asks once before the first AI study tool sends a note to an AI company. Google is named because it may still read study text (see supabase/README.md, section 7). */
+/** Asks once before the first AI study tool sends a note to an AI company. */
 export async function confirmAiStudy() {
   if (localStorage.getItem('alterity-ai-cards-ok') === '1') return true;
-  const ok = await confirmDialog({ title: 'Send this to an AI company?', message: 'AI study tools (tutor, flashcards, practice tests, note clean-up, reading files) send your study text or file to Google Gemini, Groq or Anthropic (Claude). If Google reads it, Google may use it to improve its products, and people may review it. Use them for study notes, not prayers or personal entries.', confirmLabel: 'Allow', cancelLabel: 'No thanks' });
+  const ok = await confirmDialog({ title: 'Send this to an AI company?', message: 'AI study tools (tutor, flashcards, practice tests, note clean-up, reading files) send your study text or file to Groq or, if Groq is unavailable, Anthropic (Claude). Use them for study notes, not prayers or personal entries.', confirmLabel: 'Allow', cancelLabel: 'No thanks' });
   if (ok) localStorage.setItem('alterity-ai-cards-ok', '1');
   return ok;
 }

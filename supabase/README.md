@@ -114,7 +114,7 @@ Meridian's AI replies and "Improve with AI" flashcards run in the `nadir-coach` 
 | `GROQ_MODEL` | Optional | Defaults to `openai/gpt-oss-120b`. If replies fail with a model error, set it to a current model from Groq's models page. |
 | `GROQ_VISION_MODEL` | Optional | The Groq model that reads photos sent in the coach chat. If photos fail, set it to a model that Groq’s vision docs (console.groq.com/docs/vision) list as taking images. Without a working one, photos go to Claude if `ANTHROPIC_API_KEY` is set. |
 
-**Don't use Gemini.** Older versions of this function sent study text to it. Its API terms rule out apps that people under 18 are likely to use. Deploy the current function and delete the `GEMINI_API_KEY` secret; then the sentence about Google in `privacy.html` (AI study tools) can go too.
+**Don't use Gemini.** Older versions of this function sent study text to it. Its API terms rule out apps that people under 18 are likely to use. The key was deleted and the current function deployed on December 28, 2026. In Supabase the function is one line that imports `index.ts` from this repository at a fixed commit: after changing `index.ts`, put the new commit's code in that line and deploy.
 
 After setting secrets, redeploy: `npx --yes supabase functions deploy nadir-coach`. When a daily free limit runs out, chat falls back to the built-in coach and flashcards to automatic cards, so nothing breaks.
 
