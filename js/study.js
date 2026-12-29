@@ -1,3 +1,4 @@
+import { checkRework, NOTE_LIMIT, splitNote } from './note-parts.js';
 import { studyClasses } from './skill-tree.js';
 import { supabaseConfigured } from './config.js';
 import { extractCards } from './card-maker.js';
@@ -42,6 +43,7 @@ import { clearStudyRun, readStudyRun, saveStudyRun } from './in-progress.js';
 
 const KIND_LABELS = { manual: 'Your card', definition: 'Definition', verse: 'Verse', qa: 'Q&A', cloze: 'Fill in', date: 'Date', list: 'List', ai: 'AI' };
 
+const RETRY_MS = 15_000;
 const NOTE_TOOLS = [
   ['organize', 'Organize', 'Headings and bullets, related ideas grouped'],
   ['fix', 'Fix mistakes', 'Spelling, grammar and typos; nothing else changes'],
@@ -49,16 +51,36 @@ const NOTE_TOOLS = [
   ['summarize', 'Summarize', 'The main ideas and key terms, short']
 ];
 
-async function aiEditNote(text, action) {
+const NOTE_ERRORS = {
+  'signed-out': 'Sign in to use AI on your notes.',
+  locked: 'AI is turned off in Settings › Family controls.',
+  busy: 'The AI is busy right now. Try again in a minute. Your note is unchanged.',
+  failed: 'AI couldn’t do that right now. Your note is unchanged.'
+};
+const pause = ms => new Promise(resolve => { window.setTimeout(resolve, ms); });
+/** Reworks a note with AI. A long note goes in parts, so all of it is read; if any part fails, nothing is returned. */
+async function aiEditNote(text, action, { onStatus = () => {}, stopped = () => false } = {}) {
   if (!supabaseConfigured) return { error: 'unavailable' };
   if (aiLocked()) return { error: 'locked' };
   try {
     const { supabase } = await import('./auth.js');
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return { error: 'signed-out' };
-    const { data, error } = await supabase.functions.invoke('nadir-coach', { body: { task: 'notes', action, text: text.slice(0, 12000) } });
-    if (error || typeof data?.text !== 'string' || !data.text.trim()) return { error: 'failed' };
-    return { text: data.text };
+    const parts = splitNote(text);
+    const done = [];
+    for (const [index, part] of parts.entries()) {
+      for (let attempt = 0; ; attempt += 1) {
+        if (stopped()) return { error: 'failed' };
+        onStatus(parts.length > 1 ? `Working on part ${index + 1} of ${parts.length}…` : 'Working on it…');
+        const { data, error } = await supabase.functions.invoke('nadir-coach', { body: { task: 'notes', action, text: part } });
+        if (!error && typeof data?.text === 'string' && data.text.trim()) { done.push(data.text.trim()); break; }
+        const busy = error?.context?.status === 429;
+        if (!busy || attempt >= 2) return { error: busy ? 'busy' : 'failed' };
+        onStatus('The AI is busy. Trying again in a few seconds…');
+        await pause(RETRY_MS);
+      }
+    }
+    return { text: done.join('\n\n') };
   } catch {
     return { error: 'failed' };
   }
@@ -75,20 +97,29 @@ function openNoteTools(body, onApply) {
       if (!(await confirmAiStudy())) return;
       options.querySelectorAll('button').forEach(item => { item.disabled = true; });
       button.setAttribute('aria-busy', 'true');
-      status.textContent = `${label}…`;
-      const result = await aiEditNote(body.value, action);
+      const original = body.value;
+      const result = await aiEditNote(original, action, { onStatus: words => { status.textContent = words; }, stopped: () => !dialog.isConnected });
+      if (!dialog.isConnected) return;
       options.querySelectorAll('button').forEach(item => { item.disabled = false; });
       button.removeAttribute('aria-busy');
-      if (!result.text) { status.textContent = result.error === 'signed-out' ? 'Sign in to use AI on your notes.' : result.error === 'locked' ? 'AI is turned off in Settings › Family controls.' : 'AI couldn’t do that right now. Your note is unchanged.'; return; }
+      if (!result.text) { status.textContent = NOTE_ERRORS[result.error] || NOTE_ERRORS.failed; return; }
       const preview = h('textarea', { class: 'note-body note-ai-preview', 'aria-label': 'AI version (you can edit it)', rows: '12' });
       preview.value = result.text;
       const replace = h('button', { type: 'button' }, 'Replace my note');
       const below = h('button', { type: 'button', class: 'ghost' }, 'Add below my note');
       const discard = h('button', { type: 'button', class: 'ghost' }, 'Discard');
-      replace.addEventListener('click', () => { onApply(preview.value, 'replace'); dialog.close(); });
-      below.addEventListener('click', () => { onApply(`${body.value.trimEnd()}\n\n---\n\n${preview.value}`, 'append'); dialog.close(); });
+      const doubt = action === 'summarize' || action === 'terms' ? '' : checkRework(original, result.text);
+      const note = h('p', { class: `field-note${doubt ? ' note-doubt' : ''}`, 'aria-live': 'polite' }, doubt || 'Edit anything below before you use it.');
+      // A note holds up to 20,000 characters. Say so instead of cutting the end off.
+      const use = (text, how) => {
+        if (text.length > NOTE_LIMIT) { note.textContent = `That’s too long for one note (${text.length.toLocaleString()} of ${NOTE_LIMIT.toLocaleString()} characters). ${how === 'append' ? 'Use “Replace my note”, or shorten' : 'Shorten'} it first.`; note.classList.add('note-doubt'); return; }
+        onApply(text, how);
+        dialog.close();
+      };
+      replace.addEventListener('click', () => use(preview.value, 'replace'));
+      below.addEventListener('click', () => use(`${body.value.trimEnd()}\n\n---\n\n${preview.value}`, 'append'));
       discard.addEventListener('click', () => dialog.close());
-      dialog.replaceChildren(h('h2', { id: 'note-tools-title' }, `${label}: check it first`), h('p', { class: 'field-note' }, 'Edit anything below before you use it.'), preview, h('div', { class: 'dialog-actions' }, discard, below, replace));
+      dialog.replaceChildren(h('h2', { id: 'note-tools-title' }, `${label}: check it first`), note, preview, h('div', { class: 'dialog-actions' }, discard, below, replace));
       preview.focus();
     });
     return button;
@@ -177,16 +208,50 @@ export function openPasteDialog({ upload = false } = {}) {
   const update_ = () => {
     const cards = extractCards(text.value);
     create.disabled = !text.value.trim();
+    create.textContent = text.value.trim() && !cards.length ? 'Save note' : 'Make flashcards';
     found.textContent = !text.value.trim() ? 'Alterity will find definitions, key terms, verses, dates and questions in your notes.' : cards.length ? `Found ${cards.length} flashcard${cards.length === 1 ? '' : 's'}. You can review and hide any of them after saving.` : 'No flashcards found yet. The note will still be saved, and you can add cards by hand.';
     preview.replaceChildren(...cards.slice(0, 3).map(card => h('li', {}, h('strong', {}, card.front), h('span', {}, card.back.split('\n')[0]))));
     if (cards.length > 3) preview.append(h('li', { class: 'more' }, `+ ${cards.length - 3} more`));
   };
   text.addEventListener('input', update_);
+  // Paste, one tap, done: AI puts the notes in order right here. "Put mine back" undoes it.
+  const organize = supabaseConfigured ? h('button', { type: 'button', class: 'ghost', 'data-paste-organize': '' }, '✨ Organize it for me') : null;
+  const putBack = h('button', { type: 'button', class: 'link-btn', 'data-paste-undo': '', hidden: true }, 'Put mine back');
+  const organizeNote = h('p', { class: 'field-note', 'aria-live': 'polite' }, 'Adds headings and bullets and groups what belongs together.');
+  let mine = null;
+  organize?.addEventListener('click', async () => {
+    const before = text.value;
+    if (before.trim().length < 20) { organizeNote.textContent = 'Paste or write some notes first.'; text.focus(); return; }
+    if (!(await confirmAiStudy())) return;
+    const busy = [organize, uploadButton, create];
+    busy.forEach(button => { button.disabled = true; });
+    putBack.hidden = true;
+    text.readOnly = true;
+    organize.setAttribute('aria-busy', 'true');
+    organizeNote.classList.remove('note-doubt');
+    const result = await aiEditNote(before, 'organize', { onStatus: words => { organizeNote.textContent = words; }, stopped: () => !dialog.isConnected });
+    if (!dialog.isConnected) return;
+    busy.forEach(button => { button.disabled = false; });
+    text.readOnly = false;
+    organize.removeAttribute('aria-busy');
+    if (!result.text) { organizeNote.textContent = (NOTE_ERRORS[result.error] || NOTE_ERRORS.failed).replace('Your note is', 'Your notes are'); return; }
+    if (result.text.length > NOTE_LIMIT) { organizeNote.textContent = 'The organized version is too long for one note. Paste half at a time. Your notes are unchanged.'; return; }
+    mine = before;
+    text.value = result.text;
+    text.scrollTop = 0;
+    putBack.hidden = false;
+    const doubt = checkRework(before, result.text);
+    organizeNote.classList.toggle('note-doubt', Boolean(doubt));
+    organizeNote.textContent = doubt || 'Organized. Read it over, change anything, then save.';
+    update_();
+  });
+  putBack.addEventListener('click', () => { text.value = mine; putBack.hidden = true; organizeNote.classList.remove('note-doubt'); organizeNote.textContent = 'Your own version is back.'; update_(); text.focus(); });
   const form = h('form', { method: 'dialog' },
     h('h2', { id: 'paste-title' }, 'Add notes'),
-    h('p', {}, 'Paste notes in any format, or upload a file. Flashcards are made automatically.'),
+    h('p', {}, 'Paste notes in any format, or upload a file. AI can put them in order, and flashcards are made automatically.'),
     h('div', { class: 'paste-upload' }, uploadButton, fileInput, uploadNote),
-    text, h('div', { class: 'paste-fields' }, title, notebook, unit, unitList), found, preview,
+    text, organize ? h('div', { class: 'paste-organize' }, organize, putBack, organizeNote) : null,
+    h('div', { class: 'paste-fields' }, title, notebook, unit, unitList), found, preview,
     h('div', { class: 'dialog-actions' }, h('button', { value: 'cancel', class: 'ghost', formnovalidate: true }, 'Cancel'), create));
   dialog.append(form);
   document.body.append(dialog);
@@ -528,7 +593,7 @@ export function initNotes() {
     const aiTools = supabaseConfigured ? h('button', { type: 'button', class: 'ghost small-btn', 'data-note-ai': '' }, '✨ AI') : null;
     aiTools?.addEventListener('click', () => openNoteTools(body, (text, how) => {
       const before = body.value;
-      body.value = text.slice(0, 20000);
+      body.value = text;
       queueSave(0);
       toast(how === 'replace' ? 'Note updated by AI' : 'AI version added below', { actionLabel: 'Undo', duration: 6000, onAction: () => { body.value = before; queueSave(0); } });
     }));

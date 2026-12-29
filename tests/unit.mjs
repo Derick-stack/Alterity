@@ -3322,3 +3322,19 @@ test('opening a page: every file it starts with is named up front, so they all a
   assert.deepEqual(files.slice(0, 3), ['js/boot.js', 'js/pages/home.js', 'js/extras.js']);
   assert.equal(new Set(files).size, files.length);
 });
+
+test('long notes go to AI in parts that add up to the whole note, and missing numbers are pointed out', async () => {
+  const { checkRework, splitNote } = await import(new URL('js/note-parts.js', root));
+  const squash = text => text.replace(/\s+/g, '');
+  const paragraphs = Array.from({ length: 160 }, (_, i) => `Fact ${i}: the thing number ${i} happened in ${1500 + i}. It mattered because of reason ${i}.`);
+  for (const text of ['short note', '', paragraphs.join('\n\n'), paragraphs.join('\n'), paragraphs.join(' '), 'x'.repeat(20000), 'a b '.repeat(5000)]) {
+    const parts = splitNote(text);
+    assert.ok(parts.every(part => part && part.length <= 9000));
+    assert.equal(squash(parts.join('')), squash(text));
+  }
+  assert.equal(splitNote(paragraphs.join('\n\n')).every(part => /^Fact/.test(part) && /\.$/.test(part)), true, 'cut between paragraphs');
+  assert.equal(checkRework('1. Civil War 1861-1865\n2. 13th amendment', '## Civil War\n- 13th amendment\n- 1861-1865'), '', 'list numbers may change');
+  assert.match(checkRework('War ended 1865, 620,000 died', '## War\n- 620000 died'), /1865/);
+  assert.equal(checkRework('Molar mass 18.02 g', '- 18.02 g'), '');
+  assert.match(checkRework('word '.repeat(100), 'word '.repeat(30)), /shorter/);
+});
