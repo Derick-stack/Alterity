@@ -101,7 +101,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
     await page.evaluate(() => document.querySelectorAll('details.card-panel').forEach(d => { d.open = true; }));
     await page.getByRole('button', { name: /Improve with AI/ }).click();
     const dialog = page.locator('dialog[open]');
-    ok(/Google Gemini, Groq or Anthropic/.test(await dialog.innerText()) && /not prayers/.test(await dialog.innerText()), 'AI flashcards name the AI companies first');
+    ok(/Groq or, if Groq is unavailable, Anthropic/.test(await dialog.innerText()) && !/Google/.test(await dialog.innerText()) && /not prayers/.test(await dialog.innerText()), 'AI flashcards name the AI companies first');
     await dialog.getByRole('button', { name: 'No thanks' }).click();
     await page.waitForTimeout(300);
     ok(sent === 0 && await page.evaluate(() => localStorage.getItem('alterity-ai-cards-ok')) === null, 'cancelling sends nothing and asks again next time');

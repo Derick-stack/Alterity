@@ -225,7 +225,7 @@ export function tutorSection({ root, back }) {
       reasonsLine(missed),
       h('div', { class: 'tutor-actions' }, review, clear)) : null,
     h('details', { class: 'tutor-checker', id: 'work-checker' }, h('summary', {}, 'Check my work'), h('p', { class: 'field-note' }, 'Type a problem and your steps, or snap a photo of handwritten work. The tutor finds the exact step that went wrong.'), checkForm),
-    h('p', { class: 'field-note' }, 'AI can be wrong: check anything odd with your teacher. Study text goes to an AI company: Google Gemini, Groq or Anthropic (', h('a', { href: 'privacy.html' }, 'Privacy'), ').'));
+    h('p', { class: 'field-note' }, 'AI can be wrong: check anything odd with your teacher. Study text goes to an AI company: Groq or Anthropic (', h('a', { href: 'privacy.html' }, 'Privacy'), ').'));
 }
 
 function reasonsLine(missed) {
