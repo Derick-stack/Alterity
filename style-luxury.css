@@ -1643,8 +1643,8 @@ main:focus{outline:none}
 .unit-chips{display:flex;flex-wrap:wrap;gap:.4rem;padding:.3rem 0 .1rem}
 .unit-chip{min-height:32px!important;font-size:.8rem}
 .note-unit{max-width:9rem}
-.paste-upload{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin:.4rem 0}
-.paste-upload .field-note{margin:0;flex:1 1 12rem}
+.paste-upload,.paste-organize{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin:.4rem 0}
+.paste-upload .field-note,.paste-organize .field-note{margin:0;flex:1 1 12rem}
 .tutor-checker{margin-top:.6rem;border-top:1px solid var(--line)}
 .tutor-checker>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}
 .tutor-check{display:grid;gap:.35rem}
@@ -2846,3 +2846,6 @@ section.workout-section[data-folded]+.journal-link{margin-top:1.2rem}
 
 /* The question before the first AI answer: two short facts, no bullets. */
 .ai-consent ul { list-style: none; margin: 0 0 .9rem; padding: 0; display: grid; gap: .6rem; }
+
+/* AI reworked a note and something may be missing. */
+.note-doubt { color: var(--gold2); font-weight: 600; }
