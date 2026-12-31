@@ -2,7 +2,7 @@
 // needs these; the Daily Three streak is the one number to follow.
 import { getState, subscribe } from './store.js';
 import { focusTree, renderSkillTree, skillSummary, studyClasses, studyTree, workoutTree } from './skill-tree.js';
-import { allCards } from './study.js';
+import { allCards } from './study-cards.js';
 import { emptyState, h } from './ui.js';
 
 export function mountLevels(box) {

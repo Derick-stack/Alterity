@@ -15,7 +15,8 @@ import { safetyReply, stillHere } from './safety.js';
 import { canSpeak, stopSpeaking, toggleSpeak } from './speak.js';
 import { firstWord, markSaid } from './meridian-first.js';
 import { saveThoughts, sortThoughts } from './brain-dump.js';
-import { allChatKeys, deleteOpenChat, everyChat, listChats, newChat, switchChat } from './chats.js';
+import { SPEED_KEY, allChatKeys, chatMessageCount, deleteOpenChat, everyChat, listChats, newChat, replySpeed, switchChat } from './chats.js';
+export { chatMessageCount, replySpeed };
 import { aboutCard, fixTypos, understand } from './meridian-answers.js';
 import { CRISIS_ACTIONS, CRISIS_TEXT, isCrisis } from './crisis.js';
 import { workoutForDay } from './workout-plan.js';
@@ -23,6 +24,7 @@ import { allowedTools, buildAction, connections, earlierSummary, logAction, rele
 import { playCue } from './sounds.js';
 import { dueCount } from './study.js';
 import { TODAY_ONLY, clearDraft, keepDraft } from './drafts.js';
+import { STARTERS } from './meridian-starters.js';
 
 /** Several lines at once ("dentist tue 4pm / gym every mon 7pm / buy flowers"): one card that adds them all. */
 function severalThoughts(text, now = new Date()) {
@@ -46,16 +48,7 @@ const WELCOMED_KEY = 'lassitude-nadir-welcomed';
 const MAX_HISTORY = 40;
 // Starter buttons. "fill" puts the start of a sentence in the box for you to finish ("Remind me to …");
 // "send" asks straight away; "tutor" switches tutor mode on first.
-export const STARTERS = [
-  { label: '📅 Add an event', fill: 'Add to my calendar: ' },
-  { label: '⏰ Remind me', fill: 'Remind me to ' },
-  { label: '🎯 Add a goal', fill: 'Add to my goals: ' },
-  { label: 'Plan my day', send: 'Plan my day' },
-  { label: 'Today’s workout', send: 'What’s my workout today?' },
-  { label: 'Quiz me', send: 'Quiz me', tutor: true },
-  { label: 'How am I doing?', send: 'How am I doing?' },
-  { label: 'What can you do?', send: 'help' }
-];
+export { STARTERS };
 const SUGGESTIONS = STARTERS;
 /** "help", "what can you do?" → a list of what Meridian does, with examples you can tap. */
 /** "What's my workout today?" (or tomorrow, or Friday): answered from your real plan, like the Workouts coach. */
@@ -579,17 +572,8 @@ async function aiReply(history, context, tutor = false, onText = null, signal = 
 }
 
 // How fast replies are on this device (time to first word and total, last 20), for Settings.
-const SPEED_KEY = 'alterity-ai-speed';
 function noteSpeed(first, total) {
   try { localStorage.setItem(SPEED_KEY, JSON.stringify([...JSON.parse(localStorage.getItem(SPEED_KEY) || '[]'), { first: Math.round(first), total: Math.round(total) }].slice(-20))); } catch { /* Optional. */ }
-}
-export function replySpeed() {
-  try {
-    const list = JSON.parse(localStorage.getItem(SPEED_KEY) || '[]');
-    if (!list.length) return null;
-    const middle = values => { const sorted = values.filter(Boolean).sort((a, b) => a - b); return sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0; };
-    return { count: list.length, first: middle(list.map(item => item.first)), total: middle(list.map(item => item.total)) };
-  } catch { return null; }
 }
 
 // 👎 on an AI reply: saved on this device and, when signed in, to your account (only you and the
@@ -619,7 +603,6 @@ function saveHistory(history) {
 }
 
 /** Messages in all of your chats, not just the open one. */
-export const chatMessageCount = () => everyChat().reduce((sum, chat) => sum + chat.messages.length, 0);
 /* ---------- Cards ---------- */
 // The words over a card name its button: people look for (and type) whatever the message tells them to.
 const LEADS = { first: 'Here’s what I’d do.', change: 'Here’s the change.', changed: 'Here it is with that change.', again: 'Here it is again.', off: 'I can take it off your calendar.' };

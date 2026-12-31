@@ -9,8 +9,9 @@
 import { addCalendarEvent, getDayKey, getState, logHabit, recordWorkout, update } from './store.js';
 import { deleteProposal, findEvent, moveProposal, parseCommand, parseDay, parseTime } from './commands.js';
 import { understand } from './meridian-answers.js';
+import { LOG_KEY, clearLog, readLog } from './action-log.js';
+export { clearLog, readLog };
 
-const LOG_KEY = 'alterity-ai-actions';
 const PAGES = {
   today: ['index.html', 'Today'], habits: ['habits.html', 'Habits'], workouts: ['workouts.html', 'Workouts'], focus: ['focus.html', 'Focus'],
   study: ['focus.html#study', 'Study'], faith: ['faith.html', 'Faith'], calendar: ['calendar.html', 'Calendar'], goals: ['future.html', 'Goals'],
@@ -78,13 +79,11 @@ export function splitReply(text) {
   return { text: kept.join('\n').trim(), action, next };
 }
 
-export function readLog() { try { return JSON.parse(localStorage.getItem(LOG_KEY) || '[]'); } catch { return []; } }
 export function logAction(tool, summary, status, reason = '') {
   const entry = { at: Date.now(), tool: clean(tool, 30), summary: clean(summary, 200), status, ...(reason ? { reason: clean(reason, 120) } : {}) };
   try { localStorage.setItem(LOG_KEY, JSON.stringify([...readLog(), entry].slice(-100))); } catch { /* Log is best-effort. */ }
   return entry;
 }
-export const clearLog = () => localStorage.removeItem(LOG_KEY);
 
 const refuse = (tool, reason) => { logAction(tool || 'unknown', '', 'rejected', reason); return { error: reason }; };
 

@@ -47,7 +47,7 @@ const measure = page => page.evaluate(() => {
 
   const texts = []; const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (walk.nextNode()) { const at = walk.currentNode.parentElement; if (walk.currentNode.data.trim() && at && seen(at) && !at.closest('svg,script,style,.sr,kbd,sup')) texts.push(at); }
-  const tiny = [...new Set(texts.filter(el => parseFloat(getComputedStyle(el).fontSize) < (el.closest('.tabbar') ? 11 : 12)).map(el => `${getComputedStyle(el).fontSize} ${name(el)}`))];
+  const tiny = [...new Set(texts.filter(el => parseFloat(getComputedStyle(el).fontSize) < 12).map(el => `${getComputedStyle(el).fontSize} ${name(el)}`))];
   const zooms = [...document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]),select,textarea')].filter(seen).filter(el => parseFloat(getComputedStyle(el).fontSize) < 16).map(name);
   const long = [...document.querySelectorAll('main :is(p,li,dd,small)')].filter(seen).filter(el => el.innerText.length > 100 && !el.querySelector('p,li,div')).map(el => { const range = document.createRange(); range.selectNodeContents(el); const rows = new Set([...range.getClientRects()].map(box => Math.round(box.top / 8))); return { per: Math.round(el.innerText.length / Math.max(1, rows.size)), what: name(el) }; }).filter(({ per }) => per > 82).map(({ per, what }) => `${per} ${what}`);
   return { together, first, small: [...new Set(small)], tiny, zooms, long, screens: document.documentElement.scrollHeight / innerHeight };

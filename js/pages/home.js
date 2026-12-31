@@ -4,7 +4,7 @@ import { EQUIPMENT_LABELS } from '../fitness.js';
 import { $, $$, h, saved, toast } from '../ui.js';
 import { activeDayCount, activeDays, isRestDay } from '../streak.js';
 import { plusMenu } from '../interactions.js';
-import { mountNadir, STARTERS } from '../nadir.js';
+import { STARTERS } from '../meridian-starters.js';
 import { announceWorkout } from '../workout-habit.js';
 import { celebrate } from '../milestones.js';
 import { mountToday } from '../today.js';
@@ -198,7 +198,7 @@ export function initHome() {
     moreList.textContent = ['coach', ['faith', 'devotional'], ['workouts', 'workout idea'], ['challenge', 'challenge'], ['motivation', 'quote']]
       .filter(item => !Array.isArray(item) || !hidden.includes(item[0])).map(item => (Array.isArray(item) ? item[1] : item)).join(', ');
   }
-  const meridian = mountNadir($('#nadir'));
+  const meridian = lazyMeridian($('#nadir'));
   mountAskBox(meridian);
   renderRing();
   subscribe(renderRing);
@@ -259,6 +259,18 @@ function renderRing() {
 
 // "Ask Meridian" at the top of Today: type one sentence and it goes straight into the chat (which opens
 // and scrolls into view), so nobody has to find the coach three screens down.
+/**
+ * Meridian is the biggest part of the app: Today shows first, and it starts loading right after. Anything asked
+ * before it has arrived waits for it, then goes through.
+ */
+function lazyMeridian(root) {
+  if (!root) return null;
+  let ready = null;
+  const load = () => (ready ??= import('../nadir.js').then(module => module.mountNadir(root)));
+  void load();
+  return { send: text => load().then(chat => chat?.send(text)), ask: starter => load().then(chat => chat?.ask(starter)) };
+}
+
 function mountAskBox(meridian) {
   const form = $('[data-ask-form]');
   if (!form || !meridian) return;
