@@ -1,4 +1,4 @@
-import { getDayKey, getState, subscribe } from './store.js';
+import { getDayKey, getSaveProblem, getState, onSaveProblem, subscribe } from './store.js';
 import { initMesh } from './mesh.js';
 import { initPageTransitions, initReveal, initScenes } from './motion.js';
 import { brandContents } from './brand.js';
@@ -247,6 +247,8 @@ export function mountShell() {
   if (carried?.message) toast(carried.message, { success: Boolean(carried.success), detail: carried.detail || '', felt: false });
   applyTheme(getState(), { instant: true });
   watchHaptics();
+  showSaveProblem(getSaveProblem());
+  onSaveProblem(showSaveProblem);
   // The top bar is taller on a computer and with bigger text: links to a spot on the page land below it.
   if (header && typeof ResizeObserver === 'function') new ResizeObserver(() => rememberLook()).observe(header);
   initMesh();
@@ -351,8 +353,35 @@ export function goTo(url) {
   spot?.scrollIntoView({ behavior: document.documentElement.dataset.motion === 'reduce' || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth', block: 'start' });
 }
 
-// A save confirmation that also says where the data went.
+// When this browser isn't keeping what you do, a note at the top of every page says so, plainly, until it is.
+const SAVE_PROBLEMS = {
+  blocked: ['This browser isn’t letting Alterity save.', 'Anything you add will be gone when you reload or close this page. Turn off private browsing, or allow site data for this site, then reload.'],
+  full: ['Your last change wasn’t saved: this browser’s space for Alterity is full.', 'Export a backup, then delete old journal photos to make room.'],
+  'nearly-full': ['This browser’s space for Alterity is nearly full.', 'Export a backup, and delete old journal photos to make room, before changes stop saving.']
+};
+function showSaveProblem(problem) {
+  const old = document.getElementById('save-problem');
+  let dismissed = false;
+  try { dismissed = problem === 'nearly-full' && sessionStorage.getItem('alterity-nearly-full-seen') === '1'; } catch { /* not kept */ }
+  if (!SAVE_PROBLEMS[problem] || dismissed) { old?.remove(); return; }
+  const [title, detail] = SAVE_PROBLEMS[problem];
+  const actions = h('div', { class: 'save-problem-actions' });
+  if (problem !== 'blocked') actions.append(h('a', { class: 'btn ghost-btn', href: 'settings.html#data' }, 'Export a backup'));
+  if (problem === 'nearly-full') {
+    const close = h('button', { type: 'button', class: 'ghost' }, 'Not now');
+    close.addEventListener('click', () => { try { sessionStorage.setItem('alterity-nearly-full-seen', '1'); } catch { /* not kept */ } note.remove(); });
+    actions.append(close);
+  }
+  const note = h('section', { id: 'save-problem', class: `save-problem save-problem-${problem}`, role: problem === 'nearly-full' ? 'status' : 'alert', 'aria-label': 'Saving' },
+    h('p', { class: 'save-problem-title' }, title), h('p', { class: 'save-problem-detail' }, detail), actions.childElementCount ? actions : '');
+  if (old) old.replaceWith(note); else (document.querySelector('main') || document.body).prepend(note);
+}
+
+// A save confirmation that also says where the data went, and never says "saved" when it wasn't.
 export function saved(message, options = {}) {
+  const problem = getSaveProblem();
+  if (problem === 'full') { toast('That wasn’t saved: this browser’s space for Alterity is full.', { ...options, success: false, felt: false }); return; }
+  if (problem === 'blocked') { toast(message, { ...options, success: false, detail: 'Only until you reload or close this page: this browser isn’t saving' }); return; }
   const where = document.documentElement.dataset.account === 'signed-in' ? 'Saved and syncing to your account' : 'Saved to this browser';
   toast(message, { success: true, detail: where, ...options });
 }

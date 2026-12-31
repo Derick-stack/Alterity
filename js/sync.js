@@ -115,7 +115,9 @@ function markSent(userId, snapshot, sent = snapshot, halfway = false) {
  * change goes up first and it starts over. Someone who keeps going is left alone: `later` says to send it in a moment.
  */
 async function exchange(client, userId) {
+  let sentThisRound = false;
   for (let round = 0; round < 5; round += 1) {
+    sentThisRound = false;
     const snapshot = getState();
     const known = snapshot.accountSync || {};
     // (A device that lost track of its last sync sends everything once: better twice in the account than gone.)
@@ -123,9 +125,18 @@ async function exchange(client, userId) {
       const sent = await uploadState(client, userId, snapshot, true);
       if (!sent.ok) return { ...sent, sending: true };
       markSent(userId, snapshot, snapshot, true);
+      sentThisRound = true;
       if (syncSignature(getState()) !== lastSyncSignature) continue;
     }
     const before = syncSignature(getState());
+    // Read the account's change number first (one tiny row): unchanged since the last full download here, and
+    // nothing was sent this round, means there's nothing new to take, so the whole account isn't pulled again.
+    const mark = await readMark(client, userId);
+    const seen = getState().accountSync || {};
+    if (mark && seen.cloudMark === mark && seen.cloudMarkUser === userId && sentThisRound === false) {
+      update(state => { state.accountSync = { ...state.accountSync, lastSyncedAt: new Date().toISOString() }; });
+      return { ok: true, merged: false, unchanged: true };
+    }
     const downloaded = await downloadState(client);
     if (!downloaded.ok) return downloaded;
     // Nothing in the account yet: that's as synced as it gets.
@@ -133,6 +144,8 @@ async function exchange(client, userId) {
     if (syncSignature(getState()) !== before) continue;
     mergeCloudState(downloaded.data, userId);
     lastSyncSignature = syncSignature(getState());
+    // The number read before this download: a change made elsewhere since then moves it, so it's taken next time.
+    if (mark) update(state => { state.accountSync = { ...state.accountSync, cloudMark: mark, cloudMarkUser: userId }; });
     return { ok: true, merged: true };
   }
   return { ok: true, later: true };
@@ -542,6 +555,16 @@ async function readTable(client, table) {
     const before = found.size;
     (data || []).forEach(row => found.set(rowKey(columns, row), row));
     if (!data || data.length < PAGE || found.size === before) return { data: [...found.values()], error: null };
+  }
+}
+
+/** The account's change number (supabase/schema.sql: sync_marks), or '' when it can't be read: then everything is downloaded as before. */
+async function readMark(client, userId) {
+  try {
+    const { data, error } = await client.from('sync_marks').select('version').eq('user_id', userId).limit(1);
+    return !error && data?.[0]?.version != null ? String(data[0].version) : '';
+  } catch {
+    return '';
   }
 }
 

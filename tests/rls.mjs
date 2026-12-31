@@ -229,6 +229,42 @@ ok(!(await as(A, `delete from public.calendar_feeds where user_id = $1`, [A])).e
   let twice = ''; try { await db.exec(part); await db.exec(schema); } catch (error) { twice = error.message; }
   ok(!twice, 'the new part runs by itself and again', twice);
 }
+// Problem reports: each sender gets 5 an hour, so one person can't block everyone else's.
+{
+  const send = async (ip, uid = '') => {
+    await db.exec(`reset role; select set_config('request.uid', '${uid}', false); select set_config('request.headers', '${JSON.stringify({ 'x-forwarded-for': `${ip}, 10.0.0.1` })}', false); set role ${uid ? 'authenticated' : 'anon'};`);
+    try { await db.query(`insert into public.problem_reports (message) values ('it broke')`); return ''; } catch (error) { return error.message; } finally { await db.exec(`reset role; select set_config('request.headers', '', false)`); }
+  };
+  await db.exec('delete from public.report_throttle');
+  const five = []; for (let i = 0; i < 5; i++) five.push(await send('203.0.113.9'));
+  ok(five.every(error => !error), 'a visitor can send 5 reports', five.join(' | '));
+  ok(/try again in an hour/.test(await send('203.0.113.9')), 'the 6th in an hour is refused, kindly');
+  ok(!(await send('198.51.100.4')), 'someone else can still send theirs');
+  ok(!(await send('203.0.113.9', A)), 'and a signed-in person counts as themselves, not their network');
+  ok(!(await db.query(`select sender from public.report_throttle`)).rows.some(row => /203\.0\.113/.test(row.sender)), 'the network address is never kept as it is');
+  ok(/permission denied/.test((await as(A, `select * from public.report_throttle`)).error || ''), 'nobody can read who sent what');
+}
+// Sync marks: one number per account that moves whenever its synced rows change.
+{
+  const mark = async uid => Number((await as(uid, `select version from public.sync_marks where user_id = $1`, [uid])).rows?.[0]?.version || 0);
+  const m0 = await mark(D);
+  ok(!(await as(D, `insert into public.habit_logs (user_id, habit_id, log_date, status) select $1, 'h' || n, '2026-12-01', 'yes' from generate_series(1, 300) n`, [D])).error, 'a big upload works');
+  const m1 = await mark(D);
+  ok(m1 === m0 + 1, 'one upload of 300 rows moves the mark once, not 300 times', `${m0} → ${m1}`);
+  await as(D, `update public.habit_logs set note = 'x' where user_id = $1 and habit_id = 'h1'`, [D]);
+  const m2 = await mark(D);
+  ok(m2 > m1, 'a change moves it', `${m1} → ${m2}`);
+  await as(D, `delete from public.habit_logs where user_id = $1 and habit_id = 'h2'`, [D]);
+  ok(await mark(D) > m2, 'a delete moves it');
+  const before = await mark(D);
+  await as(D, `update public.habit_logs set note = 'y' where user_id = $1 and habit_id = 'nothing-here'`, [D]);
+  ok(await mark(D) === before, 'a change that touches nothing leaves it');
+  ok((await as(E, `select * from public.sync_marks where user_id = $1`, [D])).rows?.length === 0, 'nobody else can read it');
+  ok(/permission denied/.test((await as(D, `update public.sync_marks set version = 1 where user_id = $1`, [D])).error || ''), 'it can’t be set by hand');
+  ok(/permission denied/.test((await as(D, `insert into public.sync_marks (user_id) values ($1)`, [D])).error || ''), 'or made by hand');
+  await db.exec(`reset role; delete from auth.users where id = '${D}'`).catch(error => ok(false, 'deleting an account still works', error.message));
+  ok((await db.query(`select count(*)::int as n from public.sync_marks where user_id = $1`, [D])).rows[0].n === 0, 'deleting an account still works, mark and all');
+}
 const open = (await db.query(`select tablename from pg_tables where schemaname = 'public' and not rowsecurity`)).rows.map(row => row.tablename);
 ok(open.length === 0, 'row level security is on for every public table', open.join(', '));
 const anonGrants = (await db.query(`select distinct table_name from information_schema.role_table_grants where grantee = 'anon' and table_schema = 'public' and privilege_type in ('INSERT','UPDATE','DELETE')`)).rows.map(row => row.table_name).filter(name => name !== 'problem_reports'); // guests may file a problem report (rate-limited)

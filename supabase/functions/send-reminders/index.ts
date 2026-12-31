@@ -178,7 +178,14 @@ async function run(admin: any, siteUrl: string, now: Date) {
     const payload = JSON.stringify({ title: 'Alterity', body, url: siteUrl ? `${siteUrl}/index.html` : 'index.html' });
     if (await push(job, payload)) await admin.from('push_subscriptions').update({ last_sent_date: job.local_date }).eq('id', job.id);
   });
-  return { mode, events, nudges: dailyJobs.length, sent, removed };
+  // Old "already sent" records: only today and yesterday are ever checked, so anything older than 3 days goes.
+  // Once an hour is plenty; a failure here never stops reminders.
+  let cleared = false;
+  if (now.getUTCMinutes() < 5) {
+    const cutoff = new Date(now.getTime() - 3 * 864e5).toISOString().slice(0, 10);
+    try { const { error } = await admin.from('reminder_sends').delete().lt('day', cutoff); cleared = !error; } catch { /* next hour */ }
+  }
+  return { mode, events, nudges: dailyJobs.length, sent, removed, cleared };
 }
 
 /** The slow path, for before the SQL functions exist: every subscription, a page at a time. */

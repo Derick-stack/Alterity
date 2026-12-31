@@ -734,13 +734,31 @@ $$;
 revoke all on function public.use_ai_quota(integer, integer) from public, anon;
 grant execute on function public.use_ai_quota(integer, integer) to authenticated;
 
--- "Report a problem" can't be used to flood the table: at most 60 reports in any 10 minutes.
+-- "Report a problem" can't be used to flood the table, or to block everyone else's reports: each sender gets
+-- 5 an hour (a signed-in account, or else a scrambled form of the network address, kept for a day), and the
+-- whole app takes at most 500 in any 10 minutes as a backstop.
+create table if not exists public.report_throttle (
+  sender text not null,
+  at timestamptz not null default now()
+);
+create index if not exists report_throttle_idx on public.report_throttle(sender, at);
+alter table public.report_throttle enable row level security;
+revoke all on public.report_throttle from anon, authenticated;
 create or replace function public.limit_problem_reports() returns trigger
 language plpgsql security definer set search_path = public as $$
+declare
+  headers json := coalesce(nullif(current_setting('request.headers', true), ''), '{}')::json;
+  address text := coalesce(headers->>'cf-connecting-ip', split_part(coalesce(headers->>'x-forwarded-for', ''), ',', 1), '');
+  who text := md5('alterity-report:' || coalesce(auth.uid()::text, nullif(trim(address), ''), 'unknown'));
 begin
-  if (select count(*) from public.problem_reports where created_at > now() - interval '10 minutes') >= 60 then
+  delete from public.report_throttle where at < now() - interval '1 day';
+  if (select count(*) from public.report_throttle where sender = who and at > now() - interval '1 hour') >= 5 then
+    raise exception 'You’ve sent a few reports already. Please try again in an hour.';
+  end if;
+  if (select count(*) from public.problem_reports where created_at > now() - interval '10 minutes') >= 500 then
     raise exception 'Too many reports right now. Please try again later.';
   end if;
+  insert into public.report_throttle (sender) values (who);
   return new;
 end;
 $$;
@@ -970,3 +988,53 @@ begin
   end loop;
 end;
 $$;
+
+-- Sync: one small number per account that goes up whenever any of its synced rows change. The app reads it
+-- before downloading the whole account (every page open, every return to the app, every 2 minutes) and skips
+-- the download when it hasn't moved, so 50,000 people don't each pull their whole account all day.
+-- Written only by the triggers below; a person can read their own.
+create table if not exists public.sync_marks (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  version bigint not null default 1,
+  changed_at timestamptz not null default now()
+);
+alter table public.sync_marks enable row level security;
+revoke all on public.sync_marks from anon, authenticated;
+grant select on public.sync_marks to authenticated;
+drop policy if exists sync_marks_own on public.sync_marks;
+create policy sync_marks_own on public.sync_marks for select to authenticated using (user_id = auth.uid());
+
+create or replace function public.bump_sync_mark() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'DELETE' then
+    -- Only an update: while an account is being deleted its mark may already be gone, and inserting one
+    -- for a user who no longer exists would stop the deletion.
+    update public.sync_marks set version = version + 1, changed_at = now() where user_id in (select distinct user_id from gone);
+  else
+    insert into public.sync_marks (user_id) select distinct user_id from changed
+      on conflict (user_id) do update set version = public.sync_marks.version + 1, changed_at = now();
+  end if;
+  return null;
+end;
+$$;
+revoke all on function public.bump_sync_mark() from public, anon, authenticated;
+do $$
+declare spot text;
+begin
+  foreach spot in array array['profiles', 'settings', 'habits', 'habit_logs', 'workouts', 'workout_sessions', 'workout_posts',
+    'calendar_events', 'goals', 'journal_entries', 'prayer_entries', 'prayer_requests', 'scripture_cards', 'gratitude_entries',
+    'focus_sessions', 'focus_tasks', 'focus_garden', 'water_logs', 'prayer_time_logs', 'future_items'] loop
+    execute format('drop trigger if exists sync_mark_insert on public.%I', spot);
+    execute format('drop trigger if exists sync_mark_update on public.%I', spot);
+    execute format('drop trigger if exists sync_mark_delete on public.%I', spot);
+    execute format('create trigger sync_mark_insert after insert on public.%I referencing new table as changed for each statement execute function public.bump_sync_mark()', spot);
+    execute format('create trigger sync_mark_update after update on public.%I referencing new table as changed for each statement execute function public.bump_sync_mark()', spot);
+    execute format('create trigger sync_mark_delete after delete on public.%I referencing old table as gone for each statement execute function public.bump_sync_mark()', spot);
+  end loop;
+end;
+$$;
+
+-- Reminders already sent: only the last couple of days matter (a reminder is never sent twice for a day),
+-- so older ones are cleared by send-reminders. The index keeps that quick.
+create index if not exists reminder_sends_day_idx on public.reminder_sends(day);

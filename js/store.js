@@ -445,13 +445,34 @@ function clone(value) {
 
 // The saved text as this tab last read or wrote it. Anything else in storage came from another tab.
 let lastSaved = null;
+// Whether this browser is keeping what you do: '' (yes), 'blocked' (private browsing or site data turned off: nothing
+// lasts past this page), 'full' (the last change didn't fit) or 'nearly-full'. The page shows it (ui.js).
+let saveProblem = '';
+const problemListeners = new Set();
+// Browsers give a site about 5 MB here, counted as 2 bytes a character: past 2 million characters, say so early.
+const NEARLY_FULL = 2_000_000;
+function setSaveProblem(problem) {
+  if (problem === saveProblem) return;
+  saveProblem = problem;
+  problemListeners.forEach(listener => listener(problem));
+}
+/** '' when saving works; else 'blocked', 'full' or 'nearly-full'. */
+export function getSaveProblem() { return saveProblem; }
+export function onSaveProblem(listener) { problemListeners.add(listener); return () => problemListeners.delete(listener); }
+// A tiny test save: refused too means this browser saves nothing for the site, not that it's full.
+function canSaveAtAll() {
+  try { localStorage.setItem('alterity-probe', '1'); localStorage.removeItem('alterity-probe'); return true; } catch { return false; }
+}
+
 function persist() {
   try {
     const text = JSON.stringify(state);
     localStorage.setItem(STORAGE_KEY, text);
     lastSaved = text;
+    setSaveProblem(text.length > NEARLY_FULL ? 'nearly-full' : '');
     return true;
   } catch {
+    setSaveProblem(canSaveAtAll() ? 'full' : 'blocked');
     return false;
   }
 }
@@ -507,6 +528,8 @@ function readInitialState() {
 }
 
 let state = readInitialState();
+if (!canSaveAtAll()) saveProblem = 'blocked';
+else if ((lastSaved || '').length > NEARLY_FULL) saveProblem = 'nearly-full';
 
 export function getState() {
   return state;

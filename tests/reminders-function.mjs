@@ -84,6 +84,19 @@ await call(); await call();
 ok(pushes.length === 1 && pushes[0].tag === 'event-late-2026-12-27', 'and one just before midnight goes out once, just after it', JSON.stringify(pushes));
 globalThis.Date = RealDate;
 
+// Old "already sent" records are cleared once an hour, so the table doesn't grow forever with 50,000 people.
+const at = iso => class extends RealDate { constructor(...args) { super(...(args.length ? args : [new RealDate(iso).getTime()])); } static now() { return new RealDate(iso).getTime(); } };
+const sends = () => [{ user_id: U, event_id: 'a', day: '2026-12-20' }, { user_id: U, event_id: 'b', day: '2026-12-26' }, { user_id: U, event_id: 'c', day: '2026-12-28' }];
+tables = { push_subscriptions: [], reminder_sends: sends(), daily_status: [] };
+globalThis.fakeDb = makeDb(tables, { due_event_reminders: () => ({ data: [], error: null }), due_daily_nudges: () => ({ data: [], error: null }) });
+globalThis.Date = at('2026-12-28T05:30:00Z');
+await call();
+ok(tables.reminder_sends.length === 3, 'not every run clears them', tables.reminder_sends.length);
+globalThis.Date = at('2026-12-28T06:02:00Z');
+out = await call();
+ok(tables.reminder_sends.map(r => r.event_id).join() === 'b,c' && out.body.cleared === true, 'the first run of an hour clears ones older than 3 days, and keeps the rest', JSON.stringify(tables.reminder_sends));
+globalThis.Date = RealDate;
+
 // The function has its own copy of "does this event fall on this day": it has to agree with the app's.
 const { occursOn: server } = await import(join(dir, 'fn.mjs')); const app = await import(new URL('../js/calendar-utils.js', import.meta.url));
 let checked = 0; const differ = [];

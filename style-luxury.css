@@ -2849,3 +2849,8 @@ section.workout-section[data-folded]+.journal-link{margin-top:1.2rem}
 
 /* AI reworked a note and something may be missing. */
 .note-doubt { color: var(--gold2); font-weight: 600; }
+/* "This browser isn't saving": at the top of every page until it's fixed (ui.js showSaveProblem). */
+.save-problem{margin:0 0 1rem;padding:1rem 1.1rem;border:1px solid color-mix(in srgb,var(--danger,#ff8a80) 55%,var(--line));border-radius:14px;background:color-mix(in srgb,var(--danger,#ff8a80) 10%,var(--card))}
+.save-problem-nearly-full{border-color:var(--line);background:var(--card)}
+.save-problem p{margin:0}.save-problem-title{font-weight:650}.save-problem-detail{color:var(--muted);margin-top:.25rem!important}
+.save-problem-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.7rem}.save-problem-actions>*{min-height:44px;width:auto;flex:0 0 auto}
