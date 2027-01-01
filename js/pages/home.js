@@ -265,8 +265,19 @@ function renderRing() {
  */
 function lazyMeridian(root) {
   if (!root) return null;
+  // Sent in the moment before it's here: held, then sent the usual way once it is, so nothing typed is lost.
+  const form = $('[data-nadir-form]', root);
+  let held = false;
+  const hold = event => { event.preventDefault(); event.stopImmediatePropagation(); held = true; };
+  form?.addEventListener('submit', hold, true);
   let ready = null;
-  const load = () => (ready ??= import('../nadir.js').then(module => module.mountNadir(root)));
+  const load = () => (ready ??= import('../nadir.js').then(module => {
+    const chat = module.mountNadir(root);
+    form?.removeEventListener('submit', hold, true);
+    root.dataset.ready = '';
+    if (held) form.requestSubmit();
+    return chat;
+  }));
   void load();
   return { send: text => load().then(chat => chat?.send(text)), ask: starter => load().then(chat => chat?.ask(starter)) };
 }

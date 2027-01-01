@@ -16,7 +16,7 @@ const errors = [];
     const page = await ctx.newPage();
     await page.clock.install({ time: new Date(when) }); // runs from there, like a real one
     page.on('pageerror', error => { if (!/^Transition was/.test(error.message)) errors.push(error.message); });
-    const visit = async (at = '') => { if (at) await page.clock.setSystemTime(new Date(at)); await page.goto(BASE + 'about.txt').catch(() => {}); await page.goto(BASE + 'index.html#nadir'); await page.locator('#chatInput').waitFor(); await page.waitForFunction(() => document.documentElement.dataset.ready === 'true'); };
+    const visit = async (at = '') => { if (at) await page.clock.setSystemTime(new Date(at)); await page.goto(BASE + 'about.txt').catch(() => {}); await page.goto(BASE + 'index.html#nadir'); await page.locator('#nadir[data-ready]').waitFor({ state: 'attached' }); await page.waitForFunction(() => document.documentElement.dataset.ready === 'true'); };
     await visit();
     let lastSaid = ''; // the same words twice within 0.6 seconds count once
     const bot = () => page.locator('#nadir .nadir-bot').last();

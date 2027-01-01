@@ -36,6 +36,7 @@ const SHOTS = process.env.SHOTS || '';
   await page.fill('#clear-input', 'dentist tue 4pm\ngym every mon wed fri 7pm\nbuy flowers');
   await page.click('#clear-head button[type=submit]');
   const rows = page.locator('#clear-head .clear-row');
+  await rows.first().waitFor({ timeout: 5000 }).catch(() => {});
   ok(await rows.count() === 3, 'three lines, three rows', await rows.count());
   const texts = await rows.allInnerTexts();
   ok(/Dentist/.test(texts[0]) && /every Monday, Wednesday and Friday/.test(texts[1]) && /to-do/.test(texts[2]), 'each one says where it goes', texts.join(' | '));
