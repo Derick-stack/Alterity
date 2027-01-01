@@ -1,5 +1,4 @@
 // The "Clear your head" box on Today: one thought per line, "Sort it", check what's right, "Add".
-import { saveThoughts, sortThoughts } from './brain-dump.js';
 import { $, h, toast } from './ui.js';
 import { success as feelDone } from './haptics.js';
 
@@ -14,8 +13,12 @@ export function mountClearHead() {
   const settle = () => sort.classList.remove('ghost');
   try { input.value = localStorage.getItem(DRAFT_KEY) || ''; } catch { /* nothing saved */ }
   input.addEventListener('input', () => { try { localStorage.setItem(DRAFT_KEY, input.value); } catch { /* still works */ } });
-  $('[data-clear-form]', box).addEventListener('submit', event => {
+  // The sorter knows dates, places and the calendar (about half a megabyte): it's fetched when you start typing, not with the page.
+  const sorter = () => import('./brain-dump.js');
+  input.addEventListener('focus', () => { void sorter(); }, { once: true });
+  $('[data-clear-form]', box).addEventListener('submit', async event => {
     event.preventDefault();
+    const { saveThoughts, sortThoughts } = await sorter();
     const items = sortThoughts(input.value);
     if (!items.length) { results.replaceChildren(h('p', { class: 'field-note' }, 'Write one thing per line, like “dentist Tuesday at 4” or “buy flowers”.')); input.focus(); return; }
     const rows = items.map((item, index) => {

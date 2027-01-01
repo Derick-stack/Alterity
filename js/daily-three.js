@@ -3,7 +3,7 @@
 // (a devotional, a logged workout, a focus session, a study review), or by a manual check-off.
 // What counts as done, and the streak, live in js/streak.js.
 import { getDayKey, getState } from './store.js';
-import { daysUntilTest, dueCount } from './study.js';
+import { daysUntilTest, dueCount } from './study-cards.js';
 import { weeklyPlan } from './workout-plan.js';
 import { formatRanges, planStatus } from './bible-plans.js';
 import { isScheduled } from './habit-utils.js';

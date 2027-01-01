@@ -11,6 +11,7 @@ export function makeDb(tables, rpcs) {
       select() { return q; }, order() { return q; }, limit(n) { range = [0, n - 1]; return q; },
       range(a, b) { range = [a, b]; return q; },
       eq(k, v) { filters.push(r => String(r[k]) === String(v)); return q; },
+      lt(k, v) { filters.push(r => String(r[k]) < String(v)); return q; },
       in(k, vs) { filters.push(r => vs.map(String).includes(String(r[k]))); return q; },
       maybeSingle() { single = true; return q; },
       insert(row) { action = 'insert'; payload = row; return q; },

@@ -2,7 +2,7 @@
 // today's calendar by morning, afternoon and evening, to-dos, habits, water, sleep, focus, your one line and
 // your word of the year. Habits, water and to-dos can be checked off right here.
 import { occursOn } from './calendar-utils.js';
-import { clock } from './commands.js';
+const clock = time => new Date(`2000-01-01T${time}`).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 import { AREA_INFO, isDone } from './daily-three.js';
 import { dayPercent } from './day-percent.js';
 import { isScheduled } from './habit-utils.js';

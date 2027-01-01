@@ -76,7 +76,7 @@ export function initWorkoutCoach({ getLibrary, programs, startRoutine, showGroup
       const rests = exercises.map(item => item.rest);
       const reps = [...new Set(exercises.map(item => item.repRange || `${item.reps}${item.unit === 'seconds' ? 's' : ''}`))];
       const starts = isToday && startToday;
-      const start = interactive ? h('button', { type: 'button', class: starts ? 'small-btn' : 'ghost small-btn' }, starts ? 'Start' : 'Preview') : null;
+      const start = interactive ? h('button', { type: 'button', class: starts ? 'small-btn' : 'ghost small-btn', 'aria-label': `${starts ? 'Start' : 'Preview'} ${WEEKDAYS[day]}’s workout` }, starts ? 'Start' : 'Preview') : null;
       start?.addEventListener('click', () => (starts ? startRoutine(sessions[0].id) : reply(dayCard(day))));
       return h('tr', { class: `plan-train${isToday ? ' is-today' : ''}` }, label,
         h('td', {},

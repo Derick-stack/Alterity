@@ -4,13 +4,15 @@
 const jsonb = value => Array.isArray(value) ? value.map(jsonb) : value && typeof value === 'object'
   ? Object.fromEntries(Object.keys(value).sort((a, b) => a.length - b.length || (a < b ? -1 : 1)).map(key => [key, jsonb(value[key])])) : value;
 const PAGE = 1000;
+// The tables whose changes move the account's change number (supabase/schema.sql: sync_marks).
+const SYNCED = new Set(['profiles', 'settings', 'habits', 'habit_logs', 'workouts', 'workout_sessions', 'workout_posts', 'calendar_events', 'goals', 'journal_entries', 'prayer_entries', 'prayer_requests', 'scripture_cards', 'gratitude_entries', 'focus_sessions', 'focus_tasks', 'focus_garden', 'water_logs', 'prayer_time_logs', 'future_items']);
 const NOT_FILTERS = ['select', 'on_conflict', 'order', 'limit', 'offset', 'columns'];
 
 // "eq.value" or 'in.(a,"b,c")' → the values that match.
 const wanted = value => value.startsWith('in.(') ? [...value.slice(4, -1).matchAll(/"((?:[^"\\]|\\.)*)"|([^,]+)/g)].map(match => (match[1] ?? match[2]).replace(/\\(.)/g, '$1')) : [value.replace(/^eq\./, '')];
 
 module.exports = function fakeDatabase() {
-  const cloud = { db: {}, failWrites: false, log: [], rest }; // log: what was asked, for tests that count requests
+  const cloud = { db: {}, failWrites: false, log: [], rest, marks: true }; // marks: keep sync_marks the way the real triggers do // log: what was asked, for tests that count requests
   return cloud;
   async function rest(route) {
     const { db } = cloud;
@@ -20,6 +22,8 @@ module.exports = function fakeDatabase() {
     const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
     if (table.startsWith('rpc/')) return json([]);
     db[table] ??= [];
+    // Like the triggers in supabase/schema.sql: a write to someone's rows moves their change number.
+    const bump = ids => { if (!cloud.marks || !SYNCED.has(table)) return; db.sync_marks ??= []; for (const id of new Set(ids.filter(Boolean).map(String))) { const mark = db.sync_marks.find(row => row.user_id === id); if (mark) mark.version += 1; else db.sync_marks.push({ user_id: id, version: 1 }); } };
     const filters = [...url.searchParams].filter(([key]) => !NOT_FILTERS.includes(key)).map(([key, value]) => [key, wanted(value)]);
     const match = row => filters.every(([key, values]) => values.includes(String(row[key])));
     if (req.method() === 'GET') {
@@ -42,10 +46,12 @@ module.exports = function fakeDatabase() {
         const index = db[table].findIndex(existing => keys.every(key => String(existing[key]) === String(row[key])));
         if (index >= 0) db[table][index] = { ...db[table][index], ...row }; else db[table].push(row);
       }
+      bump(rows.map(row => row.user_id));
       return route.fulfill({ status: 201, contentType: 'application/json', body: '' });
     }
     if (req.method() === 'DELETE') {
       const kept = db[table].filter(row => !match(row));
+      bump(db[table].filter(match).map(row => row.user_id));
       cloud.log.push({ method: 'DELETE', table, removed: db[table].length - kept.length });
       db[table] = kept;
       return route.fulfill({ status: 204, body: '' });

@@ -71,6 +71,7 @@ export function openReport() {
     send.disabled = true;
     status.textContent = 'Sending…';
     const sent = await submit({ message: message.slice(0, 2000), ...reportDetails() });
+    if (sent === 'limited') { send.disabled = false; status.textContent = 'You’ve sent a few reports already. Please try again in an hour.'; return; }
     if (sent) { dialog.close(); toast('Thanks. Your report was sent.', { success: true }); return; }
     send.disabled = false;
     // Offline or not set up: let the person copy it instead of losing what they wrote.
@@ -88,6 +89,8 @@ async function submit(report) {
   try {
     const { supabase } = await import('./auth.js');
     const { error } = await supabase.from('problem_reports').insert(report);
+    // Each sender gets 5 an hour (supabase/schema.sql: limit_problem_reports).
+    if (error && /try again in an hour/i.test(error.message || '')) return 'limited';
     return !error;
   } catch {
     return false;

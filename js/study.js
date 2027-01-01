@@ -2,6 +2,8 @@ import { checkRework, NOTE_LIMIT, splitNote } from './note-parts.js';
 import { studyClasses } from './skill-tree.js';
 import { supabaseConfigured } from './config.js';
 import { extractCards } from './card-maker.js';
+import { DAY, NEW_PER_SESSION, allCards, cardsFromNote, daysUntilTest, dueCount, hash, isDue, isLearned, isMastered, noteCardCandidates } from './study-cards.js';
+export { allCards, cardsFromNote, daysUntilTest, dueCount, isLearned, isMastered, noteCardCandidates };
 import { aiLocked, getDayKey, getState, logStudyReview, update } from './store.js';
 import { $, confirmDialog, h, saved, toast, emptyState } from './ui.js';
 import { selectionToolbar } from './interactions.js';
@@ -11,8 +13,6 @@ import { dailyTenButton, openSharedQuiz, studyToolsSection } from './study-tools
 // Notes and spaced-repetition flashcards for the Focus page.
 // Flashcards are made automatically from whatever is in a note (see card-maker.js).
 
-const DAY = 864e5;
-const NEW_PER_SESSION = 20;
 const PARKING_ID = 'parking-lot';
 const TEMPLATES = [
   { id: 'blank', label: 'Blank note', title: '', body: '' },
@@ -22,20 +22,7 @@ const TEMPLATES = [
 ];
 
 const uid = prefix => `${prefix}-${crypto.randomUUID()}`;
-const hash = text => [...text].reduce((value, char) => (Math.imul(31, value) + char.charCodeAt(0)) | 0, 0).toString(36);
 
-// Every card a note produces, including ones the person has hidden (marked `skipped`).
-// AI-written cards, when present, replace the automatic ones; "::" lines are always kept.
-export function noteCardCandidates(note) {
-  const automatic = extractCards(note.body);
-  const source = note.aiCards?.length ? [...automatic.filter(card => card.kind === 'manual'), ...note.aiCards.map(card => ({ ...card, kind: 'ai' }))] : automatic;
-  const skipped = new Set(note.skipCards || []);
-  return source.map(card => {
-    const id = `n:${note.id}:${hash(card.front.toLowerCase())}`;
-    return { id, front: card.front, back: card.back, kind: card.kind, deck: note.notebook, noteId: note.id, skipped: skipped.has(id) };
-  });
-}
-export const cardsFromNote = note => noteCardCandidates(note).filter(card => !card.skipped);
 
 import { confirmAiStudy, masterySection, runTest } from './mastery.js';
 import { runTutor, tutorSection } from './tutor.js';
@@ -347,33 +334,8 @@ export async function confirmDeleteClass(name, after = () => {}) {
   return true;
 }
 
-export function allCards(state = getState()) {
-  const fromNotes = state.studyNotes.flatMap(cardsFromNote);
-  const manual = Object.entries(state.studyCards).filter(([, card]) => card.manual).map(([id, card]) => ({ id, front: card.front, back: card.back, deck: card.deck || 'General' }));
-  return [...fromNotes, ...manual].map(card => ({ ...card, schedule: state.studyCards[card.id] || null }));
-}
 
-const isDue = (card, now = Date.now()) => !card.schedule?.due || card.schedule.due <= now;
-export function dueCount(state = getState()) {
-  const cards = allCards(state);
-  const reviews = cards.filter(card => card.schedule?.reps && isDue(card)).length;
-  const fresh = Math.min(NEW_PER_SESSION, cards.filter(card => !card.schedule?.reps).length);
-  return reviews + fresh;
-}
 
-// Days until a deck's test date (counting the test day), or null when no upcoming test is set.
-export function daysUntilTest(deck, state = getState(), now = Date.now()) {
-  const date = state.studyExams?.[deck];
-  if (!date) return null;
-  const [year, month, day] = date.split('-').map(Number);
-  const today = new Date(now); today.setHours(12, 0, 0, 0);
-  // Whole calendar days, so "Friday" is 3 days away on Tuesday at any hour.
-  const days = Math.round((new Date(year, month - 1, day, 12).getTime() - today.getTime()) / DAY);
-  return days >= 0 ? days : null;
-}
-// "Learned" = answered correctly at least twice in a row; "mastered" = scheduled three weeks out.
-export const isLearned = card => (card.schedule?.reps || 0) >= 2;
-export const isMastered = card => (card.schedule?.interval || 0) >= 21;
 
 // Simplified SM-2, the algorithm behind Anki's scheduling. With a test coming up, intervals are
 // capped so every card comes back at least once more before the test day.

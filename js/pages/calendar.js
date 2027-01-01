@@ -225,7 +225,7 @@ export function initCalendar() {
     events.forEach(event => list.append(renderEvent(event, date)));
     if (view === 'month' && events.length > 3) {
       list.replaceChildren(...events.slice(0, 3).map(event => renderEvent(event, date)));
-      list.append(h('li', { class: 'calendar-more' }, `+${events.length - 3} more`));
+      list.append(h('li', { class: 'calendar-more' }, `+${events.length - 3}`, h('span', { class: 'calendar-more-word' }, ' more')));
     }
     cell.append(list);
     cell.addEventListener('dragover', event => { if (event.dataTransfer?.types.includes('text/plain')) event.preventDefault(); });

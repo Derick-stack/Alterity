@@ -1,6 +1,8 @@
 import { AREA_PAGES, DAILY_AREAS, HIDEABLE, THEMES, clearData, exportData, getDayKey, getState, pickThree, restoreData, update, validateBackup } from '../store.js';
 import { mayHaveSession, supabaseConfigured } from '../config.js';
-import { chatMessageCount, chatTranscript, clearChatHistory, replySpeed } from '../nadir.js';
+import { chatMessageCount, replySpeed } from '../chats.js';
+// Meridian itself (about a megabyte) only comes when you export or clear its chats.
+const meridian = () => import('../nadir.js');
 import { $, $$, applyTheme, arriveAt, confirmDialog, h, toast } from '../ui.js';
 import { activeProfile, addProfile, deleteProfile, homeLayout, profiles, renameProfile, setPrivateMode, signedIn, switchProfile } from '../extras.js';
 import { playCue } from '../sounds.js';
@@ -11,7 +13,7 @@ import { pickThreeOptions } from '../pick-three.js';
 import { disablePush, enablePush } from '../push.js';
 import { askToNotify, niceTime } from '../reminders.js';
 import { addToPhoneCalendar, dailyEvent } from '../phone-calendar.js';
-import { clearLog, readLog } from '../meridian-actions.js';
+import { clearLog, readLog } from '../action-log.js';
 import { clearPersonal } from '../device-data.js';
 import { askToSignOut } from '../auth-ui.js';
 import { aiChoice, askAiConsent, setAiChoice } from '../ai-consent.js';
@@ -263,12 +265,14 @@ function setupChat() {
     $('#chat-clear').disabled = !count;
   };
   renderCount();
-  $('#chat-export').addEventListener('click', () => {
+  $('#chat-export').addEventListener('click', async () => {
+    const { chatTranscript } = await meridian();
     download(`meridian-chat-${getDayKey()}.txt`, chatTranscript(), 'text/plain');
     toast('Transcript downloaded');
   });
   $('#chat-clear').addEventListener('click', async () => {
     if (!await confirmDialog({ title: 'Clear chat history?', message: 'This deletes all your chats with Meridian from this browser.', confirmLabel: 'Clear history', danger: true })) return;
+    const { clearChatHistory } = await meridian();
     clearChatHistory();
     renderCount();
     toast('Chat history cleared');

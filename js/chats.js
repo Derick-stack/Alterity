@@ -93,3 +93,16 @@ export const everyChat = () => listChats().map(chat => ({ id: chat.id, title: ch
 
 /** Every chat's keys (for "clear chat history"). */
 export function allChatKeys() { return [OPEN_KEY, INDEX_KEY, ...index().list.map(item => keyOf(item.id))]; }
+
+// Read by Settings, which shouldn't have to load Meridian itself to show them.
+export const chatMessageCount = () => everyChat().reduce((sum, chat) => sum + chat.messages.length, 0);
+export const SPEED_KEY = 'alterity-ai-speed';
+/** How fast the AI has answered on this device lately (middle of the last few). */
+export function replySpeed() {
+  try {
+    const list = JSON.parse(localStorage.getItem(SPEED_KEY) || '[]');
+    if (!list.length) return null;
+    const middle = values => { const sorted = values.filter(Boolean).sort((a, b) => a - b); return sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0; };
+    return { count: list.length, first: middle(list.map(item => item.first)), total: middle(list.map(item => item.total)) };
+  } catch { return null; }
+}
